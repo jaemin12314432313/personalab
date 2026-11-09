@@ -339,7 +339,7 @@ export function mountMockup(root: HTMLElement) {
     el('startRun').textContent = '실행 시작'; workspaceSidebar.show('tests'); location.hash = '#product'; notice('');
   }
   // Boards for tests that only exist on the server: load the selected one on demand with the existing APIs.
-  const serverDetail = new Map<number, { people: WorkspacePerson[]; roundList: WorkspaceRound[]; at: number }>();
+  const serverDetail = new Map<number, { people: WorkspacePerson[]; roundList: WorkspaceRound[]; at: number; screens?: number; personas?: number }>();
   const serverDetailLoading = new Set<number>();
   const roundState = (status: string): [WorkspaceRound['state'], string] => status === 'done' ? ['done', '완료'] : status === 'running' || status === 'pending' ? ['running', '실행 중'] : status === 'failed' ? ['failed', '중단'] : status === 'ready' ? ['ready', '준비 완료'] : ['draft', '작성 중'];
   async function ensureServerDetail(key: string) {
@@ -382,7 +382,7 @@ export function mountMockup(root: HTMLElement) {
       const allStats = await Promise.all(sortedRevisions.map(statsOf));
       if (!sameSession(owner)) return;
       const roundList: WorkspaceRound[] = sortedRevisions.map((r, i) => { const [state, stateLabel] = roundState(r.status); return { label: `R${i + 1}`, state, stateLabel, date: r.created_at?.slice(0, 10) || undefined, studyId: r.study_id, note: r.note || undefined, stats: allStats[i], site: siteRound }; });
-      serverDetail.set(id, { people, roundList, at: Date.now() });
+      serverDetail.set(id, { people, roundList, at: Date.now(), screens: screens.length, personas: src.personas.length });
       renderWorkspace();
     } catch { /* leave the board empty; opening the test shows the actual error */ } finally { serverDetailLoading.delete(id); }
   }
@@ -445,7 +445,7 @@ export function mountMockup(root: HTMLElement) {
     for (const s of [...serverStudies].sort((a,b)=>(b.revision||1)-(a.revision||1))) if (!rows.has(`server:${s.root_study_id||s.id}`)) rows.set(`server:${s.root_study_id||s.id}`, { productId:s.product_id||undefined,testTitle:s.test_title||undefined,note:s.round_note||undefined,key:`server:${s.root_study_id||s.id}`,archived:s.workspace?.archived,trashed:s.workspace?.trashed,manageable:Boolean(capabilities?.workspace_management_ready&&serverReady),rounds:serverStudies.filter(r=>(r.root_study_id||r.id)===(s.root_study_id||s.id)).length,name:s.workspace?.display_name||testName(s.name), description: '서버에 저장된 테스트입니다. 열어서 화면과 탐색 기록을 확인하세요.', state: s.status, server: s.id, source: '서버에 저장됨' });
     for (const row of rows.values()) {
       const extra = row.server ? serverDetail.get(row.server) : undefined;
-      if (extra) { if (extra.people.length) { row.people = extra.people; row.records = extra.people.filter(p => p.state && p.state !== 'pending').length; } if (extra.roundList.length) row.roundList = extra.roundList; }
+      if (extra) { if (extra.people.length) { row.people = extra.people; row.records = extra.people.filter(p => p.state && p.state !== 'pending').length; } if (extra.roundList.length) row.roundList = extra.roundList; if (extra.screens) row.screens = extra.screens; if (extra.personas) row.personas = extra.personas; }
       if (!row.roundList?.length) { const date = row.startedAt || row.created; if (date) { const [state, stateLabel] = roundState(row.state === 'pending' ? 'running' : row.state); row.roundList = [{ label: `R${row.rounds || 1}`, state, stateLabel, date, dateKind: row.startedAt ? 'started' : 'created' }]; } }
       else if (row.startedAt) { const last = row.roundList[row.roundList.length - 1]; last.date = row.startedAt; last.dateKind = 'started'; }
     }
