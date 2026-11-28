@@ -61,6 +61,8 @@
   .chip.flag { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
   .sec h4 { margin: 0 0 4px; font-size: 11px; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
   .story { background: var(--story); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .hyp { border: 1.5px dashed var(--muted); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .hyp p { margin: 0 0 4px; }
   .story p, .beh p { margin: 0 0 4px; }
   .beh p { padding-left: 10px; border-left: 3px solid var(--accent); }
   .foot { color: var(--muted); font-size: 12px; border-top: 1px dashed var(--line); padding-top: 6px; }
@@ -142,6 +144,7 @@ function card(r) {
     <div class="chips">${chips}</div>
     <div class="sec"><h4>NVIDIA 서술</h4><div class="story">${ps(r.card.story) || "<p>-</p>"}</div></div>
     <div class="sec beh"><h4>행동 문장 (미디어패널 응답자 기반)</h4>${ps(r.card.behavior)}</div>
+    ${(r.card.rules || []).length ? `<div class="sec"><h4>설계 가설 · 행동 규칙</h4><div class="hyp">${ps(r.card.rules)}</div></div>` : ""}
     <div class="foot">매칭 level ${r.match_level} · 후보 ${r.pool_size}명${r.over_cap ? " · 재사용 상한 초과" : ""}</div>
   </article>`;
 }
@@ -155,7 +158,7 @@ function render() {
   const rows = d.rows.filter(r =>
     (!ps || r.le_grade === ps) && (!da || r.ot_grade === da) && (!ott || r.ai_familiarity === ott) &&
     (!fl || r.flags.length) &&
-    (!q || [r.occupation, r.province, ...r.card.head, ...r.card.story, ...r.card.behavior].join(" ").includes(q)));
+    (!q || [r.occupation, r.province, ...r.card.head, ...r.card.story, ...r.card.behavior, ...(r.card.rules || [])].join(" ").includes(q)));
   $("grid").innerHTML = rows.length ? rows.map(card).join("") : `<div class="empty">조건에 맞는 카드가 없습니다.</div>`;
 }
 

@@ -95,6 +95,33 @@ def test_parquet_csv_viewer_are_checked_before_import(tmp_path):
         prepare_directory(path.parent, COMMIT, 2)
 
 
+def test_rule_block_is_kept_in_card_and_stored_separately(tmp_path):
+    """점수 v0.4: 카드 끝의 행동 규칙(설계 가설)은 card_text에 남고, 뷰어와 같아야 하며, rule_lines로도 저장된다."""
+    path = fixture_panel(tmp_path)
+    header = "화면에서의 행동 규칙(설계 가설):"
+    rules = ["막히면 도움말이나 주변에 물어보며 계속한다.", "입력 단계가 길어지면 부담을 느끼고 그만둘 수 있다."]
+    frame = pd.read_parquet(path)
+    frame["card_text"] = frame["card_text"] + "\n" + header + "\n" + "\n".join(rules)
+    frame.to_parquet(path, index=False)
+    frame.to_csv(path.with_suffix(".csv"), index=False)
+    viewer = path.parent / "viewer.html"
+    data = json.loads(viewer.read_text(encoding="utf-8").removeprefix("const DATA = ").removesuffix(";"))
+    for row in data[path.stem]["rows"]:
+        row["card"]["rules_head"] = [header]
+        row["card"]["rules"] = rules
+    viewer.write_text("const DATA = " + json.dumps(data, ensure_ascii=False) + ";", encoding="utf-8")
+    attributes = prepare_directory(path.parent, COMMIT, 2)[0]["entries"][0]["attributes_json"]
+    assert attributes["rule_lines"] == rules
+    assert attributes["card_text"].endswith(rules[-1])
+    assert header not in attributes["behavior_lines"]
+    # 뷰어와 규칙 줄이 다르면 가져오기를 거부한다
+    for row in data[path.stem]["rows"]:
+        row["card"]["rules"] = ["다른 규칙"]
+    viewer.write_text("const DATA = " + json.dumps(data, ensure_ascii=False) + ";", encoding="utf-8")
+    with pytest.raises(ValueError, match="카드 문구"):
+        prepare_directory(path.parent, COMMIT, 2)
+
+
 def test_viewer_mismatch_and_duplicate_ids_are_rejected(tmp_path):
     path = fixture_panel(tmp_path)
     viewer = path.parent / "viewer.html"
