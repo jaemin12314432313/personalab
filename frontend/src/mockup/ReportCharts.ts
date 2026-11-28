@@ -1,7 +1,7 @@
 // 리포트 지표와 분포 차트. 이미 저장된 기록(경로·종료·관찰)을 세기만 한다. 새 AI 호출이나 저장 구조는 쓰지 않는다.
 // 체류 시간·시선·감정·만족도는 측정하지 않는다. 비율(%)은 쓰지 않고 명수만 보여 준다(AI 구성의 기록 수이지 실제 고객 비율이 아니다).
 import type { Study } from '../studio/model';
-import { OBS_DIMENSIONS, personaId } from '../studio/model';
+import { FLOW_CRITERIA, OBS_DIMENSIONS, personaId } from '../studio/model';
 import { displayAttributes, portraitMarkup } from './DisplayPersona';
 import { dropLabel, goalFlow, outcome, screenTitle, type analyzeReport } from './ReportModel';
 import { journeyMarkup, journeyRows } from './ReportJourney';
@@ -154,37 +154,35 @@ function dropAnalysis(study: Study, model: Model) {
     ['성별', p => String(p.attributes.profile.sex || '')],
     ['연령대', p => ageBand(p.attributes.profile.age)],
   ];
+  // 비율(%)은 쓰지 않고 명수로 보여 준다. 막대 길이만 그 그룹 안의 중단 비중을 따른다.
+  const row = (name: string, dropped: number, total: number) => `<div class="rc-drop-row"><span>${esc(name)}</span><div class="rc-drop-bar"><i style="width:${total ? dropped / total * 100 : 0}%"></i></div><strong>${dropped}<small> / ${total}명</small></strong></div>`;
   if (study.source === 'demo') {
     const examples: [string, [string, number, number][]][] = [
-      ['\ub514\uc9c0\ud138 \uc218\uc6a9\ub3c4', [['\uc911\uac04',1,2],['\ub192\uc74c',1,3]]],
-      ['\uac00\uaca9 \ubbfc\uac10\ub3c4', [['\ub0ae\uc74c',1,2],['\uc911\uac04',1,1],['\ub192\uc74c',0,2]]],
-      ['\uac1c\uc778\uc815\ubcf4 \uc6b0\ub824', [['\ub0ae\uc74c',1,1],['\ub192\uc74c',0,2],['\ub9e4\uc6b0 \ub192\uc74c',1,2]]],
-      ['\uc131\ubcc4', [['\ub0a8',1,3],['\uc5ec',1,2]]],
-      ['\uc5f0\ub839\ub300', [['19~21\uc138',2,4],['22~24\uc138',0,1]]],
+      ['새 서비스 적응', [['중간', 1, 2], ['높음', 1, 3]]],
+      ['가격 민감도', [['낮음', 1, 2], ['중간', 1, 1], ['높음', 0, 2]]],
+      ['개인정보 우려', [['낮음', 1, 1], ['높음', 0, 2], ['매우 높음', 1, 2]]],
+      ['성별', [['남', 1, 3], ['여', 1, 2]]],
+      ['연령대', [['19~21세', 2, 4], ['22~24세', 0, 1]]],
     ];
-    const cards = examples.map(([label, rows]) => `<article class="rc-drop-group"><h4>${label}</h4>${rows.map(([name,n,total]) => { const rate=Math.round(n/total*100); return `<div class="rc-drop-row"><span>${name}</span><div class="rc-drop-bar"><i style="width:${rate}%"></i><b style="left:40%"></b></div><strong>${rate}%<small>${n}/${total}\uba85</small></strong></div>`; }).join('')}<small>\uc804\uccb4 \ud3c9\uade0 40%</small></article>`).join('');
-    return `<section class="rc-card rc-wide"><h3>\uc774\ud0c8 \uc6d0\uc778 \ubd84\uc11d</h3><p class="rc-sub">\uc774\ubbf8\uc9c0\uc5d0 \uc81c\uc2dc\ub41c \uc608\uc2dc \uc218\uce58\uc608\uc694. \uc2e4\uc81c \uc2e4\ud589 \uae30\ub85d\uc758 \uc9d1\uacc4\uac00 \uc544\ub2d9\ub2c8\ub2e4.</p><div class="rc-drop-grid">${cards}</div></section>`;
+    const cards = examples.map(([label, rows]) => `<article class="rc-drop-group"><h4>${label}</h4>${rows.map(([name, n, total]) => row(name, n, total)).join('')}<small>예시 수치</small></article>`).join('');
+    return `<section class="rc-card rc-wide"><h3>이탈 원인 분석</h3><p class="rc-sub">이미지에 제시된 예시 수치예요. 실제 실행 기록의 집계가 아닙니다.</p><div class="rc-drop-grid">${cards}</div></section>`;
   }
-  const average = Math.round(model.dropped.length / records.length * 100);
   const cards = dims.map(([label, keyOf]) => {
-    const groups = new Map<string, {total:number; dropped:number}>();
+    const groups = new Map<string, { total: number; dropped: number }>();
     for (const r of records) {
       const p = study.personas.find(person => person.id === r.id);
       if (!p) continue;
       const key = keyOf(p);
       if (!key || key === '미등록') continue;
-      const group = groups.get(key) || {total:0, dropped:0};
+      const group = groups.get(key) || { total: 0, dropped: 0 };
       group.total++; if (outcome(r) === 'drop') group.dropped++;
       groups.set(key, group);
     }
-    if (!groups.size) return `<article class="rc-drop-group"><h4>${esc(label)}</h4><p class="rc-drop-empty">\uae30\ub85d\ub41c \uc18d\uc131 \uc815\ubcf4\uac00 \uc5c6\uc5b4\uc694.</p></article>`;
-    const rows = [...groups].map(([key, g]) => {
-      const rate = Math.round(g.dropped / g.total * 100);
-      return `<div class="rc-drop-row"><span>${esc(key)}</span><div class="rc-drop-bar"><i style="width:${rate}%"></i><b style="left:${average}%" title="전체 중단률 ${average}%"></b></div><strong>${rate}%<small>${g.dropped}/${g.total}명</small></strong></div>`;
-    }).join('');
-    return `<article class="rc-drop-group"><h4>${esc(label)}</h4>${rows}<small>전체 중단률 ${average}%</small></article>`;
+    if (!groups.size) return `<article class="rc-drop-group"><h4>${esc(label)}</h4><p class="rc-drop-empty">기록된 속성 정보가 없어요.</p></article>`;
+    const rows = [...groups].map(([key, g]) => row(key, g.dropped, g.total) + (g.total < SMALL_GROUP ? '<em class="rc-flag" title="이 그룹은 인원이 적어 비교가 아니라 참고용이에요">표본 부족</em>' : '')).join('');
+    return `<article class="rc-drop-group"><h4>${esc(label)}</h4>${rows}<small>전체 ${model.dropped.length} / ${records.length}명 중단</small></article>`;
   }).join('');
-  return `<section class="rc-card rc-wide"><h3>이탈 원인 분석</h3><p class="rc-sub">종료 기록이 있는 AI 페르소나의 속성별 중단 비율이에요. 소수 기록의 분포이며 중단 원인이나 실제 사용자의 경향을 입증하지 않아요.</p>${cards ? `<div class="rc-drop-grid">${cards}</div>` : '<p class="rc-sub">비교할 속성 기록이 없어요.</p>'}</section>`;
+  return `<section class="rc-card rc-wide"><h3>이탈 원인 분석</h3><p class="rc-sub">종료 기록이 있는 AI 페르소나의 속성별 중단 인원이에요. ${SMALL_GROUP}명 미만 그룹은 '표본 부족'으로 표시해요. 소수 기록의 분포이며 중단 원인이나 실제 사용자의 경향을 입증하지 않아요.</p>${cards ? `<div class="rc-drop-grid">${cards}</div>` : '<p class="rc-sub">비교할 속성 기록이 없어요.</p>'}</section>`;
 }
 
 function reasonAndObservation(study: Study, model: Model) {
@@ -198,14 +196,27 @@ function reasonAndObservation(study: Study, model: Model) {
   return parts.join('') || `<section class="rc-card"><h3>\uba48\ucd98 \uc774\uc720</h3><p class="rc-sub">\uae30\ub85d\ub41c \uc911\ub2e8 \uc774\uc720\uac00 \uc5c6\uc5b4\uc694.</p></section>`;
 }
 
+/** 사용성 기준(7개) 구역. 실제 실행에서는 저장된 흐름 평가를 기준별로 센다. 점수는 만들지 않는다. */
 function usabilityCriteria(study: Study) {
-  const rows: [string,number,number,number,string][] = [
-    ['\ub2e8\uc21c\ud568',0,48,38,'\ub098\uc068 100%'], ['\uc0c1\ud0dc \ubc0f \ud53c\ub4dc\ubc31',21,27,31,'\ub098\uc068 56%'],
-    ['\ud1b5\uc81c',30,18,33,'\ubcf4\ud1b5 63%'], ['\uc774\ud574',42,6,60,'\ubcf4\ud1b5 88%'],
-    ['\uc77c\uad00\uc131',41,7,6,'\ubcf4\ud1b5 85%'], ['\uc624\ub958 \uc608\ubc29 \ubc0f \ubcf5\uad6c',0,48,73,'\ub098\uc068 100%'], ['\uc720\uc5f0\uc131 \ubc0f \ub3c4\uc6c0',0,48,60,'\ub098\uc068 100%']
-  ];
-  if (study.source !== 'demo') return `<section class="rc-card rc-wide"><h3>\uc0ac\uc6a9\uc131 \uae30\uc900</h3><p class="rc-sub">\uc774 \uc2e4\ud589\uc5d0\ub294 7\uac1c \uae30\uc900\uc758 \ub77c\ubca8\uacfc \uc911\uc694\ub3c4 \uae30\ub85d\uc774 \uc5c6\uc5b4\uc694.</p></section>`;
-  return `<section class="rc-card rc-wide"><h3>\uc0ac\uc6a9\uc131 \uae30\uc900</h3><p class="rc-sub">\uc774\ubbf8\uc9c0\uc5d0 \uc81c\uc2dc\ub41c 48\uba85\uc758 \uc608\uc2dc \uc218\uce58\uc608\uc694. \ud604\uc7ac \uc2e4\ud589 \uae30\ub85d\uc758 \uc9d1\uacc4\uac00 \uc544\ub2d9\ub2c8\ub2e4.</p><div class="rc-use-scroll"><div class="rc-use-table"><div class="rc-use-row rc-use-head"><span>\uae30\uc900</span><span>\ub77c\ubca8 \ubd84\ud3ec</span><span>\ub300\ud45c \ub77c\ubca8</span><span>\uc911\uc694\ub3c4 \ub192\uc74c</span></div>${rows.map(([name,neutral,bad,importance,label])=>`<div class="rc-use-row"><strong>${name}</strong><div class="rc-use-bar">${neutral?`<i class="neutral" style="width:${neutral/48*100}%">${neutral}</i>`:''}${bad?`<i class="bad" style="width:${bad/48*100}%">${bad}</i>`:''}</div><span>${label}</span><div class="rc-use-importance"><i style="width:${importance}%"></i><span>${importance}%</span></div></div>`).join('')}</div></div></section>`;
+  const NOTE = 'AI 판정은 전문가 평가를 대체하지 않는 단서예요. 입력에 없는 정보는 “판단불가”로 두고, 심각도는 확정하지 않아요.';
+  if (study.source === 'demo') {
+    // [기준, 그 외(좋음·보통·판단불가), 나쁨, 중요도 높음 인원]. 이미지에 제시된 48명의 예시 수치다.
+    const rows: [string, number, number, number][] = [['단순함', 0, 48, 18], ['상태 및 피드백', 21, 27, 15], ['통제', 30, 18, 16], ['이해', 42, 6, 29], ['일관성', 41, 7, 3], ['오류 예방 및 복구', 0, 48, 35], ['유연성 및 도움', 0, 48, 29]];
+    return `<section class="rc-card rc-wide"><h3>사용성 기준</h3><p class="rc-sub">이미지에 제시된 48명의 예시 수치예요. 현재 실행 기록의 집계가 아닙니다.</p><div class="rc-use-scroll"><div class="rc-use-table"><div class="rc-use-row rc-use-head"><span>기준</span><span>나쁨 / 그 외</span><span>나쁨으로 본 인원</span><span>중요도 높음</span></div>${rows.map(([name, other, bad, imp]) => `<div class="rc-use-row"><strong>${name}</strong><div class="rc-use-bar">${other ? `<i class="neutral" style="width:${other / 48 * 100}%">${other}</i>` : ''}${bad ? `<i class="bad" style="width:${bad / 48 * 100}%">${bad}</i>` : ''}</div><span>${bad}명</span><div class="rc-use-importance"><i style="width:${imp / 48 * 100}%"></i><span>${imp}명</span></div></div>`).join('')}</div></div></section>`;
+  }
+  const evals = Object.values(study.flowEvals || {}).filter(e => e && e.criteria);
+  if (!evals.length) return `<section class="rc-card rc-wide"><h3>사용성 기준</h3><p class="rc-sub">이 실행에는 7개 기준의 라벨과 중요도 기록이 없어요. AI 판단 실행에서 탐색이 끝난 뒤 평가가 저장된 경우에만 보여요.</p></section>`;
+  const total = evals.length;
+  const rows = FLOW_CRITERIA.map(([key, name]) => {
+    const cells = evals.map(e => e.criteria[key]).filter(Boolean);
+    const count = (label: string) => cells.filter(c => c.label === label).length;
+    const bad = count('나쁨'), unknown = count('판단불가'), other = cells.length - bad;
+    const important = cells.filter(c => c.label === '나쁨' && c.importance === '높음').length;
+    const quote = cells.find(c => c.label === '나쁨' && c.evidence)?.evidence || '';
+    return { name, bad, unknown, other, important, quote, n: cells.length };
+  });
+  const body = rows.map(r => `<div class="rc-use-row"><strong>${esc(r.name)}</strong><div class="rc-use-bar" role="img" aria-label="${esc(`${r.name}: 나쁨 ${r.bad}명, 그 외 ${r.other}명`)}">${r.other ? `<i class="neutral" style="width:${r.other / Math.max(1, r.n) * 100}%">${r.other}</i>` : ''}${r.bad ? `<i class="bad" style="width:${r.bad / Math.max(1, r.n) * 100}%">${r.bad}</i>` : ''}</div><span title="${esc(r.quote)}">나쁨 ${r.bad}명${r.unknown ? ` · 판단불가 ${r.unknown}명` : ''}</span><div class="rc-use-importance"><i style="width:${r.bad ? r.important / r.bad * 100 : 0}%"></i><span>${r.important}명</span></div></div>`).join('');
+  return `<section class="rc-card rc-wide"><h3>사용성 기준</h3><p class="rc-sub">${total}명의 AI 페르소나가 지나간 화면 흐름을 7개 기준으로 평가했어요. “나쁨”으로 본 인원만 세고 점수는 만들지 않아요. ${esc(NOTE)}</p><div class="rc-use-scroll"><div class="rc-use-table"><div class="rc-use-row rc-use-head"><span>기준</span><span>나쁨 / 그 외</span><span>나쁨으로 본 인원</span><span>그중 중요도 높음</span></div>${body}</div></div></section>`;
 }
 
 function tables(screens: ReturnType<typeof screenRows>['rows'], attrs: { dim: string; groups: Group[] }[], paths: (string | number)[][]) {

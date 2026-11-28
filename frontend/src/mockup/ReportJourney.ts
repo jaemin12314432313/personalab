@@ -80,7 +80,7 @@ function flowChart(study: Study, model: Model) {
   const stepMarkup = stepCounts.map((count, col) => {
     const names = [...new Set(seqs.filter(seq => seq.length > col).map(seq => screenTitle(study, seq[col])))];
     const next = stepCounts[col + 1];
-    const continued = next === undefined ? '' : `<div class="rc-step-transition"><b>${Math.round(next / count * 100)}%</b><span>다음 화면으로 이어감</span>${count > next ? `<small>${count - next}명 기록 종료</small>` : ''}</div>`;
+    const continued = next === undefined ? '' : `<div class="rc-step-transition"><b>${next}<small> / ${count}명</small></b><span>다음 화면으로 이어감</span>${count > next ? `<small>${count - next}명 기록 종료</small>` : ''}</div>`;
     return `<div class="rc-step-item"><div class="rc-step-chart"><strong>${count}명</strong><div class="rc-step-bar" style="height:${Math.max(4, count / maxStep * 120)}px"></div></div><div class="rc-step-name"><b>${col + 1}번째 화면</b><span>${esc(names.join(' \u00b7 '))}</span></div>${continued}</div>`;
   }).join('');
   const stepSummary = `<div class="rc-step-summary"><h4>화면을 지날 때마다 남은 사람</h4><p>순서별 화면 기록이 있는 인원과 다음 기록으로 이어진 비율을 보여줍니다. 같은 순서에 서로 다른 화면이 포함될 수 있어요.</p><div class="rc-step-scroll"><div class="rc-step-list">${stepMarkup}</div></div></div>`;
