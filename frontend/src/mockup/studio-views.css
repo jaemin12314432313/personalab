@@ -93,6 +93,7 @@
 #liveReport .rv-empty-small{background:var(--sv-surface);border:1px solid var(--sv-line);border-radius:18px}
 
 /* ───────── 1대1 인터뷰 ───────── */
+#v-report.studio-view,
 #v-interview.studio-view {
   --sv-bg: #f7fafe;
   --sv-surface: #fff;
