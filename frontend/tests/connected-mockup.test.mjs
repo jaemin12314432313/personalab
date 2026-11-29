@@ -272,6 +272,25 @@ test('history quota retries with compression and restores the full draft',async(
   });
 });
 
+test('a draft that cannot be saved stays open without a storage error popup',async()=>{
+  await environment(async({dom,mount})=>{
+    const storage=dom.window.Storage.prototype, original=storage.setItem;
+    storage.setItem=function(key,value){
+      if(key==='personalab-connected-mockup-v1:user:7')throw new dom.window.DOMException('Forced quota', 'QuotaExceededError');
+      return original.call(this,key,value);
+    };
+    globalThis.fetch=async(url)=>new Response(JSON.stringify(url.endsWith('/capabilities')?{missing:[]}:[]));
+    dom.window.location.hash='#workspace';mount();const d=dom.window.document;
+    await until(()=>d.getElementById('v-workspace').classList.contains('on'));
+    startNew(d,undefined,'작성 중인 테스트');await until(()=>dom.window.location.hash==='#product');
+    const field=d.getElementById('pdesc');field.value='현재 수정 사항';
+    field.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    assert.equal(field.value,'현재 수정 사항');
+    assert.equal(d.getElementById('studioSaveState').textContent,'이 탭에서만 유지 중');
+    assert.equal(d.getElementById('liveNotice').textContent,'');
+  });
+});
+
 test('workspace opens stored server inputs and results',async()=>{
   await environment(async({dom,mount})=>{
     const calls=[];
@@ -902,7 +921,7 @@ test('customer audience searches across cards and explicitly selects, replaces, 
 test('customer audience blocks insufficient selection and unsaved configuration without model calls',async()=>{
  await environment(async({dom,mount})=>{const calls=[];globalThis.fetch=audienceFetch(calls);mount();const d=dom.window.document;await until(()=>d.querySelectorAll('.ab-person').length===4);
  registerFixtureScreens(dom);dom.window.location.hash='#panel';await until(()=>d.getElementById('v-panel').classList.contains('on'));
- d.getElementById('audienceCount').value='20';d.querySelector('[data-audience-action="auto"]').click();await until(()=>d.getElementById('audienceError').textContent.includes('4명만'));
+ d.getElementById('audienceCount').value='20';d.querySelector('[data-audience-action="auto"]').click();await until(()=>d.getElementById('audienceShortfall').textContent.includes('4명만'));
  assert.equal(d.getElementById('audienceSelectedCount').textContent,'0');assert.ok(!calls.some(c=>c.url.endsWith('/panel/select')));
  d.getElementById('audienceDescription').value='직접 입력한 대상';d.getElementById('audienceDescription').dispatchEvent(new dom.window.Event('input',{bubbles:true}));
  dom.window.location.hash='#run';await until(()=>d.getElementById('liveNotice').textContent.includes('먼저 저장'));assert.equal(dom.window.location.hash,'#panel');assert.ok(d.getElementById('liveNotice').textContent.includes('아직 열 수 없어요'));

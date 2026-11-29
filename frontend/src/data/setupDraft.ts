@@ -41,6 +41,17 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
   return result;
 }
 
+export async function readWorkspaceCache(key: string): Promise<unknown> {
+  await pendingWrite;
+  return transact('readonly', store => store.get(`workspace:${key}`));
+}
+
+export function writeWorkspaceCache(key: string, value: unknown): Promise<void> {
+  return enqueue(async () => {
+    await transact('readwrite', store => store.put(value, `workspace:${key}`));
+  });
+}
+
 export function getSetupDraftMeta(): DraftMeta | null {
   try {
     const meta = JSON.parse(localStorage.getItem(META_KEY) || "null") as DraftMeta | null;

@@ -72,9 +72,27 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 
 .topbar { height: 64px; display: flex; align-items: center; gap: 24px; padding: 0 40px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.95); backdrop-filter: blur(8px); }
 .logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 21px; letter-spacing: -.045em; text-decoration: none; color: var(--ink); white-space: nowrap; }
-.brand-symbol { display: block; width: 29px; height: 29px; flex: none; }
-.brand-wordmark { line-height: 1; font-weight: 700; }
-.brand-wordmark>span { font-weight: 500; }
+.brand-logo {
+  display: block;
+  flex: none;
+  position: relative;
+  width: clamp(126px, 38vw, 166px);
+  aspect-ratio: 1936 / 308;
+  overflow: hidden;
+}
+/* Crop the supplied PNG's outer margins without resampling the artwork. */
+.brand-logo img {
+  display: block;
+  position: absolute;
+  top: -68.2%;
+  left: -6.4%;
+  width: 112.2%;
+  max-width: none;
+  height: auto;
+}
+@media (max-width: 420px) {
+  .rv-sample-shell .topbar { gap: 12px; padding-inline: 16px; }
+}
 .topnav { display: flex; gap: 20px; font-size: 14px; color: var(--ink-2); }
 .topnav a { text-decoration: none; }
 .topnav a:hover { color: var(--ink); text-decoration: underline; }

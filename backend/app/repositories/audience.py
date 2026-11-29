@@ -50,7 +50,10 @@ def matches(row, filters):
             else p.get(field) not in values
         ):
             return False
-    if filters.digital and a.get("traits", {}).get("digital") not in filters.digital:
+    traits = a.get("traits") or {}
+    if filters.digital and traits.get("digital") not in filters.digital:
+        return False
+    if any(values and traits.get(trait) not in values for trait, values in filters.traits.items()):
         return False
     text = (
         a.get("card_text", "")
