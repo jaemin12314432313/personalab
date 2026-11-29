@@ -78,10 +78,10 @@ export function sourceRecognitionMarkup(study:Study,state:SourceCheckState={phas
  const size=meta?`${meta.viewport.width} × ${meta.viewport.height}`:'';
  const captureLabel=web?`${(source?.viewport||study.workflow?.scope.viewport)==='mobile'?'모바일 브라우저':'데스크톱 브라우저'} · ${size||'브라우저 캡처'}`:'직접 등록한 시안';
  return `${header}${error}<div class="ri-source"><h3>${esc(web?source?.title||screen.label:screen.label)}</h3><small>${esc(screen.url||source?.url||source?.entry||'등록된 화면')}</small>${!image?`<small class="ri-capture-meta">${esc(captureLabel)}</small>`:''}</div>
+ <div class="ri-review-brief ${r.attention.length?'is-partial':''}"><div><strong>${sourceNeedsReconnect(study)?'선택한 크기로 다시 연결해 주세요.':r.attention.length?'확인되지 않은 범위가 있어요.':web?'시작 화면이 연결됐어요.':'원하는 시작 화면이 맞나요?'}</strong><p>${r.attention.length?'일부 요소나 화면은 읽지 못했어요. 다음 페이지에서 확인 범위를 살펴보세요.':web?'다음 페이지에서 연결 범위와 구조 탐색 진행을 확인하세요.':'등록한 이미지와 설명을 확인해 주세요. 이미지에서 구조를 자동 추론한 결과가 아닙니다.'}</p></div></div>
  ${!web?`<label class="ri-screen-select">등록한 화면<select class="select" id="sourceScreenSelect">${study.screens.map(s=>`<option value="${esc(s.id)}" ${s.id===screen.id?'selected':''}>${esc(s.label)}${study.screens[0].id===s.id?' · 시작':''}</option>`).join('')}</select></label>`:''}
  ${web?`<button type="button" class="ri-refresh-capture" data-capture-refresh ${study.runs?.act||study.runs?.ask?'disabled':''}>캡처 새로고침 ↻</button>`:''}
- ${image?`<figure class="ri-capture"><button type="button" data-source-zoom aria-label="${esc(screen.label)} 화면 크게 보기"><img src="${esc(image)}" alt="${esc(screen.label)} ${web?'연결 시점 캡처':'등록 이미지'}"><span>크게 보기 ↗</span></button><figcaption><span>${web?'시작 화면 캡처':'등록한 이미지'}</span><span>${esc(captureLabel)}</span></figcaption></figure>`:'<div class="ri-no-image">확인할 화면 이미지가 없습니다.</div>'}
- <div class="ri-review-brief ${r.attention.length?'is-partial':''}"><div><strong>${sourceNeedsReconnect(study)?'선택한 크기로 다시 연결해 주세요.':r.attention.length?'확인되지 않은 범위가 있어요.':web?'시작 화면이 연결됐어요.':'원하는 시작 화면이 맞나요?'}</strong><p>${r.attention.length?'일부 요소나 화면은 읽지 못했어요. 다음 페이지에서 확인 범위를 살펴보세요.':web?'다음 페이지에서 연결 범위와 구조 탐색 진행을 확인하세요.':'등록한 이미지와 설명을 확인해 주세요. 이미지에서 구조를 자동 추론한 결과가 아닙니다.'}</p></div></div>`;
+ ${image?`<figure class="ri-capture"><button type="button" data-source-zoom aria-label="${esc(screen.label)} 화면 크게 보기"><img src="${esc(image)}" alt="${esc(screen.label)} ${web?'연결 시점 캡처':'등록 이미지'}"><span>크게 보기 ↗</span></button><figcaption><span>${web?'시작 화면 캡처':'등록한 이미지'}</span><span>${esc(captureLabel)}</span></figcaption></figure>`:'<div class="ri-no-image">확인할 화면 이미지가 없습니다.</div>'}`;
 }
 
 

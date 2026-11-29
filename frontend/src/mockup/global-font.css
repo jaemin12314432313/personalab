@@ -1,7 +1,6 @@
-/* ???? ??? ?? ??? ??? ??? ????. */
-#root#root :is(#workspaceHome, #workspaceList, #v-source-review, #workflowScope, #v-interview, #audienceBuilder[data-page=personas]),
-#root#root :is(#workspaceHome, #workspaceList, #v-source-review, #workflowScope, #v-interview, #audienceBuilder[data-page=personas]) *,
-#root#root :is(#workspaceHome, #workspaceList, #v-source-review, #workflowScope, #v-interview, #audienceBuilder[data-page=personas]) *::before,
-#root#root :is(#workspaceHome, #workspaceList, #v-source-review, #workflowScope, #v-interview, #audienceBuilder[data-page=personas]) *::after {
+/* 모든 페이지와 입력 요소에 같은 글꼴을 적용한다. */
+html, body,
+#root#root#root#root, #root#root#root#root *,
+#root#root#root#root *::before, #root#root#root#root *::after {
   font-family: 'Noto Sans KR', sans-serif !important;
 }

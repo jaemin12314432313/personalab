@@ -8,7 +8,7 @@ import { mountWorkspaceManager } from './WorkspaceManager';
 import { unzipSync } from 'fflate';
 import { sourceMarkup, scopeMarkup, overviewMarkup, comparisonMarkup, browserSource, defaultScope, productKindLabel } from './WorkflowView';
 import { mountWorkspaceSidebar } from './WorkspaceSidebar';
-import { workspaceContent, workspaceSideList, workspaceTable, toggleWorkspaceAskAll, selectWorkspace, selectedWorkspaceKey, shiftCalendar, calendarToday, setWorkspaceTab, getWorkspaceTab, toggleWorkspaceFinished, visibleTabs, type WorkspaceEntry, type WorkspacePerson, type WorkspaceRound } from './WorkspaceView';
+import { workspaceContent, workspaceSideList, workspaceTable, toggleWorkspaceAskAll, selectWorkspace, selectedWorkspaceKey, shiftCalendar, calendarToday, setWorkspaceTab, getWorkspaceTab, toggleWorkspaceFinished, calendarProjectEntries, calendarNeedsDates, type WorkspaceEntry, type WorkspacePerson, type WorkspaceRound } from './WorkspaceView';
 import { demoEnabled, demoEntries } from './WorkspaceDemo';
 import { mountReport } from './ReportView';
 import template from './template.html?raw';
@@ -72,7 +72,9 @@ export function mountMockup(root: HTMLElement) {
   let workspaceChecked = false;
   let serverStudies: api.StudyListEntry[] = [];
   let workspaceView='active',workspaceEntries=new Map<string,WorkspaceEntry>();
-  let workspaceScreen: 'home' | 'list' | 'calendar' | 'trash' | 'testing' = 'home';
+  let workspaceScreen: 'home' | 'list' | 'trash' | 'testing' = 'home';
+  const calendarRounds = new Map<number, WorkspaceRound[] | 'loading' | 'error'>();
+  let calendarRequest = 0;
   let previewOriginal: Study | null = null;
   const audienceBuilder=mountAudienceBuilder(el('audienceBuilder'),{
     get:()=>study,key:()=>`${sessionEpoch}:${study.id}:${Boolean(user&&capabilities?.audience_builder_ready)}:${study.runs?.act||study.runs?.ask||''}`,ready:()=>Boolean(user&&serverReady&&capabilities?.audience_builder_ready),
@@ -104,6 +106,8 @@ export function mountMockup(root: HTMLElement) {
     const capture=el<HTMLDialogElement>('sourceCaptureDialog');if(capture.open)capture.close();el<HTMLImageElement>('sourceCaptureImage').removeAttribute('src');
     sessionEpoch++;returnAfterRunCheck=undefined;runRefreshPaused=false; clearPlayback(); user = value; running = false; busy = false; serverStudies = []; capabilities = null; serverReady = false; workspaceChecked = false;
     libraryPanels = [];
+    calendarRequest++;
+    calendarRounds.clear();
     input('workspaceSearch').value = ''; input('workspaceSort').value = 'status';input('workspaceFilter').value='all';workspaceView='active';workspaceEntries.clear();workspaceManager.reset();
     closeAccountMenus();
     KEY = value ? `${STORAGE_PREFIX}:user:${value.id}` : STORAGE_PREFIX + ':guest';
@@ -351,6 +355,21 @@ export function mountMockup(root: HTMLElement) {
   const serverDetail = new Map<number, { people: WorkspacePerson[]; roundList: WorkspaceRound[]; at: number; screens?: number; personas?: number }>();
   const serverDetailLoading = new Set<number>();
   const roundState = (status: string): [WorkspaceRound['state'], string] => status === 'done' ? ['done', '완료'] : status === 'running' || status === 'pending' ? ['running', '실행 중'] : status === 'failed' ? ['failed', '중단'] : status === 'ready' ? ['ready', '준비 완료'] : ['draft', '작성 중'];
+  async function ensureCalendarDates(entry: WorkspaceEntry, entries: WorkspaceEntry[]) {
+    const pending = calendarProjectEntries(entry, entries).filter(row => calendarNeedsDates(row) && !calendarRounds.has(row.server!));
+    if (!pending.length) return;
+    const owner = sessionEpoch, request = calendarRequest;
+    for (const row of pending) calendarRounds.set(row.server!, 'loading');
+    await Promise.all(pending.map(async row => {
+      const id = row.server!;
+      const dates = await api.getRevisions(id).then(revisions => revisions.map((revision): WorkspaceRound => {
+        const [state, stateLabel] = roundState(revision.status);
+        return { label: `R${revision.revision}`, state, stateLabel, date: revision.created_at || undefined, dateKind: 'created', studyId: revision.study_id };
+      })).catch(() => 'error' as const);
+      if (sameSession(owner) && request === calendarRequest) calendarRounds.set(id, dates);
+    }));
+    if (sameSession(owner) && request === calendarRequest && workspaceScreen === 'testing' && getWorkspaceTab() === 'cal') renderWorkspace();
+  }
   async function ensureServerDetail(key: string) {
     const entry = workspaceEntries.get(key), id = entry?.server;
     const cached = id ? serverDetail.get(id) : undefined;
@@ -470,19 +489,28 @@ export function mountMockup(root: HTMLElement) {
     el('v-workspace').dataset.workspaceScreen = workspaceScreen;
     el('workspaceHome').hidden = workspaceScreen !== 'home'; el('workspaceList').hidden = !listScreen; el('workspaceStudies').hidden = listScreen || workspaceScreen === 'home';
     if (workspaceScreen === 'home') el('workspaceHome').innerHTML = workspaceHome([...rows.values()], !workspaceChecked);
-    root.querySelector<HTMLElement>('.ws-tabbar')!.hidden = listScreen || workspaceScreen === 'home' || workspaceScreen === 'calendar' || workspaceScreen === 'testing';
-    el('workspaceListTitle').textContent = workspaceScreen === 'trash' ? 'Trash' : 'Projects';
+    el('workspaceListTitle').textContent = workspaceScreen === 'trash' ? 'Trash' : '프로젝트';
     input('workspaceListView').hidden = workspaceScreen === 'trash';
     root.querySelector<HTMLElement>('.ws-list-create')!.hidden = workspaceScreen === 'trash';
     el('workspaceListRows').innerHTML = workspaceTable([...rows.values()], query, input('workspaceSort').value, workspaceView, !workspaceChecked, user?.email);
-    el('workspaceStudies').innerHTML = workspaceContent([...rows.values()].filter(row => row.key !== 'web-ui-sample'), query, input('workspaceSort').value, serverReady, !workspaceChecked,workspaceView,input('workspaceFilter').value);
-    root.querySelectorAll<HTMLElement>('[data-ws-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.wsTab === getWorkspaceTab())));
-    const shown = root.querySelector<HTMLElement>('.ws-it.sel')?.dataset.wsSelect; if (shown) void ensureServerDetail(shown);
-    { const open = visibleTabs(shown ? workspaceEntries.get(shown) : undefined); root.querySelectorAll<HTMLElement>('[data-ws-tab]').forEach(b => { b.hidden = !open.includes(b.dataset.wsTab as never); b.setAttribute('aria-selected', String(b.dataset.wsTab === getWorkspaceTab())); }); }
+    const projects = [...rows.values()].filter(row => row.key !== 'web-ui-sample');
+    const projectDetail = el('workspaceStudies');
+    const focused = projectDetail.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    const tabFocus = focused?.dataset.wsTab;
+    const calFocus = focused?.dataset.wsCal;
+    const readCalendar = workspaceScreen === 'testing' && getWorkspaceTab() === 'cal' && serverReady && !demoEnabled();
+    projectDetail.innerHTML = workspaceContent(projects, query, input('workspaceSort').value, serverReady, !workspaceChecked,workspaceView,input('workspaceFilter').value, readCalendar ? calendarRounds : undefined);
+    if (tabFocus) projectDetail.querySelector<HTMLElement>(`[data-ws-tab="${tabFocus}"]`)?.focus({preventScroll:true});
+    if (calFocus) projectDetail.querySelector<HTMLElement>(`[data-ws-cal="${calFocus}"]`)?.focus({preventScroll:true});
+    const projectKey = projectDetail.querySelector<HTMLElement>('[data-project-test-key]')?.dataset.projectTestKey;
+    const project = projectKey ? rows.get(projectKey) : undefined;
+    if (readCalendar && project) void ensureCalendarDates(project, projects);
+    const shown = root.querySelector<HTMLElement>('.ws-it.sel')?.dataset.wsSelect;
+    if (shown && !readCalendar) void ensureServerDetail(shown);
     workspaceSidebar.render();
     const onTestsPage = !el('workspaceTestsPanel').hidden;
-    root.querySelectorAll<HTMLElement>('[data-ws-home], [data-ws-list], [data-ws-calendar], [data-ws-testing], [data-ws-trash]').forEach(b => {
-      const active = onTestsPage && ((b.hasAttribute('data-ws-home') && workspaceScreen === 'home') || (b.hasAttribute('data-ws-list') && (workspaceScreen === 'list' || workspaceScreen === 'testing')) || (b.hasAttribute('data-ws-calendar') && workspaceScreen === 'calendar') || (b.hasAttribute('data-ws-testing') && workspaceScreen === 'testing') || (b.hasAttribute('data-ws-trash') && workspaceScreen === 'trash'));
+    root.querySelectorAll<HTMLElement>('[data-ws-home], [data-ws-list], [data-ws-testing], [data-ws-trash]').forEach(b => {
+      const active = onTestsPage && ((b.hasAttribute('data-ws-home') && workspaceScreen === 'home') || (b.hasAttribute('data-ws-list') && (workspaceScreen === 'list' || workspaceScreen === 'testing')) || (b.hasAttribute('data-ws-testing') && workspaceScreen === 'testing') || (b.hasAttribute('data-ws-trash') && workspaceScreen === 'trash'));
       if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
   }
@@ -662,8 +690,13 @@ export function mountMockup(root: HTMLElement) {
     el('runBackLink').textContent='← 이전 · 탐색 범위';el('runBackLink').hidden=executed;
     el('runPreparation').classList.toggle('is-compact',executed);
     const chip=el('runStateChip'),recorded=study.results.filter(r=>r.act).length,people=study.personas.length;
-    chip.hidden=!executed;chip.dataset.kind=study.status==='running'?'run':study.status==='failed'?'bad':'ok';
-    chip.innerHTML=executed?`<i aria-hidden="true"></i><b>${study.status==='running'?'실행 중':study.status==='failed'?'중단됐어요 · 확인이 필요해요':records?'탐색이 끝났어요':'종료됐지만 기록이 없어요'}</b><span>${people?`${people}명 중 ${recorded}명의 종료 기록`:''}</span><em>${study.status==='running'?'화면은 행동마다 갱신되는 캡처예요. 이 화면을 나가도 실행은 계속돼요.':'지금 보는 것은 저장된 기록이에요.'}</em>`:'';
+    const live=study.status==='running';
+    const interrupted=study.status==='failed';
+    const runLabel=live?'탐색 중':interrupted?'탐색 중단':records?'탐색 종료':'종료 기록 없음';
+    chip.hidden=!executed;
+    chip.dataset.kind=live?'run':interrupted?'bad':records?'ok':'empty';
+    const summary=executed?`<b>${runLabel}</b>${people?`<span>종료 기록 ${recorded} / ${people}명</span>`:''}${live?'<em>이 화면을 나가도 탐색은 계속돼요.</em>':''}`:'';
+    if(chip.innerHTML!==summary)chip.innerHTML=summary;
     el('cancelRun').hidden=!capabilities?.workflow_ready||!hasRun||study.status!=='running';
     el<HTMLButtonElement>('cancelRun').disabled=cancelRequestedRun===study.runs?.act;
     el('cancelRun').textContent=cancelRequestedRun===study.runs?.act?'취소 요청됨':'실행 취소';
@@ -883,22 +916,38 @@ export function mountMockup(root: HTMLElement) {
     if (landingAnchor) el(key).scrollIntoView({ behavior: media.matches ? 'auto' : 'smooth', block: 'start' }); else if(!blocked?.focus)window.scrollTo(0,0);
   }
   root.addEventListener('input', event => { if ((event.target as HTMLElement).closest('#v-product,#task,#workflowScope')) { readInputs(); } });
+  function openWorkspaceTab(tab: string) {
+    if (tab === 'cal' && getWorkspaceTab() !== 'cal') {
+      calendarRequest++;
+      calendarRounds.clear();
+    }
+    setWorkspaceTab(tab);
+    renderWorkspace();
+  }
   const pickWorkspace = (event: Event) => {
     const target = event.target as HTMLElement;
-    if (event instanceof KeyboardEvent && (event.key === 'ArrowRight' || event.key === 'ArrowLeft') && target.closest('[data-ws-tab]')) {
-      const tabs = [...root.querySelectorAll<HTMLElement>('[data-ws-tab]')], at = tabs.indexOf(target.closest<HTMLElement>('[data-ws-tab]')!), next = tabs[(at + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-      event.preventDefault(); setWorkspaceTab(next.dataset.wsTab!); renderWorkspace(); root.querySelector<HTMLElement>(`[data-ws-tab="${next.dataset.wsTab}"]`)?.focus(); return;
-    }
-    if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return;
+    const key = event.type === 'keydown' ? (event as KeyboardEvent).key : undefined;
     const tabButton = target.closest<HTMLElement>('[data-ws-tab]');
-    if (tabButton?.dataset.wsTab) { setWorkspaceTab(tabButton.dataset.wsTab); renderWorkspace(); return; }
+    if (key && tabButton && ['ArrowRight','ArrowLeft','Home','End'].includes(key)) {
+      const tabs = [...(tabButton.parentElement?.querySelectorAll<HTMLElement>('[data-ws-tab]') || [])];
+      const at = tabs.indexOf(tabButton);
+      const next = tabs[key==='Home'?0:key==='End'?tabs.length-1:(at + (key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      if (next?.dataset.wsTab) {
+        event.preventDefault();
+        openWorkspaceTab(next.dataset.wsTab);
+        root.querySelector<HTMLElement>(`[data-ws-tab="${next.dataset.wsTab}"]`)?.focus();
+      }
+      return;
+    }
+    if (key && (key !== 'Enter' && key !== ' ' || target.closest('button,a,input,select'))) return;
+    if (tabButton?.dataset.wsTab) { openWorkspaceTab(tabButton.dataset.wsTab); return; }
     if (target.closest('[data-ws-only]')) { toggleWorkspaceFinished(); renderWorkspace(); return; }
     const cal = target.closest<HTMLElement>('[data-ws-cal]');
     if (cal) { if (cal.dataset.wsCal === 'today') calendarToday(); else shiftCalendar(cal.dataset.wsCal === 'next' ? 1 : -1); renderWorkspace(); return; }
     if (target.closest('.wm-menu,button,a,input,select')) return;
     const item = target.closest<HTMLElement>('[data-ws-select]'); if (!item?.dataset.wsSelect) return;
-    if (event instanceof KeyboardEvent) event.preventDefault();
-    selectWorkspace(item.dataset.wsSelect); workspaceSidebar.show('tests'); renderWorkspace();
+    if (key) event.preventDefault();
+    selectWorkspace(item.dataset.wsSelect); workspaceScreen='testing'; setWorkspaceTab('overview'); workspaceSidebar.show('tests'); renderWorkspace();
     const backdrop = root.querySelector<HTMLElement>('.ws-sidebar-backdrop'); if (backdrop && !backdrop.hidden) backdrop.click();
     root.querySelector<HTMLElement>(`[data-ws-select="${CSS.escape(item.dataset.wsSelect)}"]`)?.focus();
   };
@@ -907,19 +956,18 @@ export function mountMockup(root: HTMLElement) {
   root.querySelector<HTMLElement>('[data-studio-sidebar-toggle]')?.addEventListener('click', () => setStudioSidebar(true));
   root.querySelectorAll<HTMLElement>('[data-studio-sidebar-close]').forEach(button => button.addEventListener('click', () => { setStudioSidebar(false); root.querySelector<HTMLElement>('[data-studio-sidebar-toggle]')?.focus(); }));
   root.querySelectorAll<HTMLElement>('[data-studio-nav]').forEach(button => button.addEventListener('click', () => {
-    const selectors: Record<string, string> = {home:'[data-ws-home]', library:'[data-ws-page="library"]', list:'[data-ws-list]', calendar:'[data-ws-calendar]', testing:'[data-ws-testing]', trash:'[data-ws-trash]', history:'[data-ws-page="history"]'};
+    const selectors: Record<string, string> = {home:'[data-ws-home]', library:'[data-ws-page="library"]', list:'[data-ws-list]', testing:'[data-ws-testing]', trash:'[data-ws-trash]', history:'[data-ws-page="history"]'};
     const selector = selectors[button.dataset.studioNav || ''];
     if (selector) root.querySelector<HTMLElement>(selector)?.click();
     setStudioSidebar(false);
     location.hash = '#workspace';
   }));
   root.addEventListener('keydown', event => { if (event.key === 'Escape' && !el('studioSidebar').hidden) { setStudioSidebar(false); root.querySelector<HTMLElement>('[data-studio-sidebar-toggle]')?.focus(); } });
-  root.querySelector<HTMLElement>('[data-ws-calendar]')?.addEventListener('click', () => { workspaceScreen = 'calendar'; workspaceView = 'active'; input('workspaceSearch').value = ''; setWorkspaceTab('cal'); workspaceSidebar.show('tests'); renderWorkspace(); });
   root.querySelector<HTMLElement>('[data-ws-testing]')?.addEventListener('click', () => { workspaceScreen = 'testing'; workspaceView = 'active'; input('workspaceSearch').value = ''; setWorkspaceTab('overview'); workspaceSidebar.show('tests'); renderWorkspace(); });
   el('workspaceHome').addEventListener('click', event => {
     const target=(event.target as HTMLElement).closest<HTMLElement>('[data-home-nav], [data-home-project]'); if (!target) return;
     if(target.dataset.homeProject){selectWorkspace(target.dataset.homeProject);workspaceScreen='testing';workspaceView='active';input('workspaceSearch').value='';setWorkspaceTab('overview');renderWorkspace();return;}
-    const selector:Record<string,string>={projects:'[data-ws-list]',personas:'[data-ws-page="library"]',calendar:'[data-ws-calendar]'};
+    const selector:Record<string,string>={projects:'[data-ws-list]',personas:'[data-ws-page="library"]'};
     const next=selector[target.dataset.homeNav||''];if(next)root.querySelector<HTMLElement>(next)?.click();
   });
   root.querySelector<HTMLElement>('[data-ws-list]')?.addEventListener('click', () => { workspaceScreen = 'list'; workspaceView = 'active'; input('workspaceListView').value = 'active'; input('workspaceSearch').value = ''; input('workspaceListSearch').value = ''; workspaceSidebar.show('tests'); renderWorkspace(); });
@@ -1174,7 +1222,7 @@ export function mountMockup(root: HTMLElement) {
     el<HTMLAnchorElement>('panelBackLink').href='#'+info.back;el('panelBackLink').textContent='← 이전 · '+info.backLabel;
     el('audienceBuilder').hidden=page==='scope';audienceBuilder.showPage(page==='personas'?'personas':'people');el('workflowScope').hidden=page!=='scope';
     el('panelActionSelection').textContent=page==='panel'?'3 대상 사용자':page==='personas'?`4 참여 구성 ${state.selected}명`:'5 탐색 범위';
-    el('panelActionState').textContent=panelContinuing||state.saving?'설정을 저장하고 있어요.':locked?'실행한 회차의 설정입니다.':page==='panel'?'작성한 설명은 이전 화면으로 이동해도 유지돼요.':page==='personas'?state.loading?'조건과 구성을 확인하고 있어요.':!state.selected?'구성을 추천받거나 직접 선택으로 참여자를 추가하세요.':state.dirty?'선택한 구성을 저장하고 다음으로 이동합니다.':'선택한 페르소나로 탐색 범위를 설정하세요.':!panelScopeReady()?'선택한 탐색 방식과 핵심 확인 항목을 확인해 주세요.':'탐색 범위를 저장하고 실행 전 마지막 확인으로 이동합니다.';
+    el('panelActionState').textContent=panelContinuing||state.saving?'설정을 저장하고 있어요.':locked?'실행한 회차의 설정입니다.':page==='panel'?'작성한 설명은 이전 화면으로 이동해도 유지돼요.':page==='personas'?state.loading?'조건과 구성을 확인하고 있어요.':!state.selected?'구성을 추천받거나 직접 선택으로 참여자를 추가하세요.':state.dirty?'선택한 구성을 저장하고 다음으로 이동합니다.':'선택한 페르소나로 탐색 범위를 설정하세요.':!panelScopeReady()?'선택한 탐색 방식과 핵심 확인 항목을 확인해 주세요.':'탐색 범위를 지정하고 실행 화면으로 이동합니다.';
     const button=el<HTMLButtonElement>('panelContinue');button.disabled=panelContinuing||state.saving||(page==='personas'&&state.loading);
     button.textContent=panelContinuing||state.saving?'저장 중…':page==='scope'&&!locked?'실행 시작 →':'다음 · '+info.next+' →';renderRunControls();renderCarryOffer();
   }
