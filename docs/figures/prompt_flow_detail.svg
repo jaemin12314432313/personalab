@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+  <defs>
+    <marker id="ar" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 L11 6 L1 11 Z" fill="#2F5D46"/>
+    </marker>
+    <marker id="arg" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 L11 6 L1 11 Z" fill="#8A8F8A"/>
+    </marker>
+  </defs>
+  <rect width="1600" height="900" fill="#ffffff"/>
+
+  <!-- 제목 -->
+  <text x="60" y="68" font-size="34" font-weight="700" fill="#2F5D46">프롬프트가 결과물이 되기까지</text>
+  <text x="60" y="102" font-size="19" fill="#666">카드는 코드가 만들고, 판단은 AI가 하고, 검증과 실행은 다시 코드가 한다</text>
+
+  <!-- 범례 -->
+  <rect x="1215" y="52" width="22" height="22" rx="4" fill="#2F5D46"/>
+  <text x="1245" y="70" font-size="18" fill="#333">AI가 판단</text>
+  <rect x="1355" y="52" width="22" height="22" rx="4" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="1385" y="70" font-size="18" fill="#333">코드가 처리</text>
+
+  <!-- ① 카드 만들기 -->
+  <text x="60" y="165" font-size="24" font-weight="700" fill="#2F5D46">① 카드 만들기</text>
+  <text x="60" y="190" font-size="16" fill="#777">AI 호출 없음 (페르소나 엔진)</text>
+
+  <rect x="60" y="210" width="320" height="95" rx="12" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="220" y="248" font-size="22" font-weight="700" fill="#222" text-anchor="middle">사용 데이터 2종</text>
+  <text x="220" y="278" font-size="16" fill="#555" text-anchor="middle">NVIDIA 페르소나 + 미디어패널 응답</text>
+
+  <rect x="60" y="355" width="320" height="95" rx="12" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="220" y="393" font-size="22" font-weight="700" fill="#222" text-anchor="middle">데이터 결합 · 특성 점수</text>
+  <text x="220" y="423" font-size="16" fill="#555" text-anchor="middle">같은 조건의 실제 응답자 값 연결</text>
+
+  <rect x="60" y="500" width="320" height="95" rx="12" fill="#E6EFE9" stroke="#2F5D46" stroke-width="3"/>
+  <text x="220" y="538" font-size="22" font-weight="700" fill="#2F5D46" text-anchor="middle">페르소나 카드</text>
+  <text x="220" y="568" font-size="16" fill="#555" text-anchor="middle">숫자 없이 문장으로 변환</text>
+
+  <line x1="220" y1="305" x2="220" y2="353" stroke="#8A8F8A" stroke-width="3" marker-end="url(#arg)"/>
+  <line x1="220" y1="450" x2="220" y2="498" stroke="#8A8F8A" stroke-width="3" marker-end="url(#arg)"/>
+
+  <!-- ② 한 턴 컨테이너 -->
+  <rect x="430" y="150" width="740" height="650" rx="18" fill="#F7F9F7" stroke="#CBD6CF" stroke-width="2"/>
+  <text x="460" y="190" font-size="24" font-weight="700" fill="#2F5D46">② 한 턴</text>
+  <text x="580" y="190" font-size="17" fill="#777">사람마다 반복</text>
+
+  <!-- 입력 칩 -->
+  <rect x="460" y="215" width="250" height="62" rx="10" fill="#ffffff" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="585" y="252" font-size="19" fill="#222" text-anchor="middle">시스템 지시 (역할·규칙)</text>
+
+  <rect x="460" y="295" width="250" height="62" rx="10" fill="#E6EFE9" stroke="#2F5D46" stroke-width="3"/>
+  <text x="585" y="332" font-size="19" font-weight="700" fill="#2F5D46" text-anchor="middle">페르소나 카드</text>
+
+  <rect x="460" y="375" width="250" height="62" rx="10" fill="#ffffff" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="585" y="412" font-size="19" fill="#222" text-anchor="middle">과제</text>
+
+  <rect x="460" y="455" width="250" height="62" rx="10" fill="#ffffff" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="585" y="483" font-size="19" fill="#222" text-anchor="middle">현재 화면 + 지나온 화면</text>
+  <text x="585" y="505" font-size="14" fill="#777" text-anchor="middle">(이미지 · 버튼 목록)</text>
+
+  <!-- 카드 → 입력 칩 -->
+  <path d="M380 548 L420 548 L420 326 L458 326" fill="none" stroke="#2F5D46" stroke-width="3" marker-end="url(#ar)"/>
+
+  <!-- 칩 → 프롬프트 조립 -->
+  <path d="M710 246 C735 246 735 318 758 318" fill="none" stroke="#8A8F8A" stroke-width="2.5" marker-end="url(#arg)"/>
+  <path d="M710 326 L758 330" fill="none" stroke="#2F5D46" stroke-width="3" marker-end="url(#ar)"/>
+  <path d="M710 406 C735 406 735 342 758 342" fill="none" stroke="#8A8F8A" stroke-width="2.5" marker-end="url(#arg)"/>
+  <path d="M710 486 C740 486 740 354 758 354" fill="none" stroke="#8A8F8A" stroke-width="2.5" marker-end="url(#arg)"/>
+
+  <rect x="760" y="285" width="150" height="110" rx="12" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="835" y="333" font-size="21" font-weight="700" fill="#222" text-anchor="middle">프롬프트</text>
+  <text x="835" y="362" font-size="21" font-weight="700" fill="#222" text-anchor="middle">조립</text>
+
+  <!-- AI 모델 -->
+  <line x1="910" y1="340" x2="948" y2="340" stroke="#2F5D46" stroke-width="3" marker-end="url(#ar)"/>
+  <rect x="950" y="285" width="180" height="110" rx="12" fill="#2F5D46"/>
+  <text x="1040" y="333" font-size="24" font-weight="700" fill="#ffffff" text-anchor="middle">AI 모델</text>
+  <text x="1040" y="364" font-size="16" fill="#E6EFE9" text-anchor="middle">행동 하나를 고른다</text>
+
+  <!-- 행동 하나 -->
+  <line x1="1040" y1="395" x2="1040" y2="448" stroke="#2F5D46" stroke-width="3" marker-end="url(#ar)"/>
+  <rect x="950" y="450" width="180" height="78" rx="12" fill="#E6EFE9" stroke="#2F5D46" stroke-width="2"/>
+  <text x="1040" y="485" font-size="20" font-weight="700" fill="#2F5D46" text-anchor="middle">행동 하나</text>
+  <text x="1040" y="510" font-size="13" fill="#555" text-anchor="middle">클릭·입력·스크롤·그만두기</text>
+
+  <!-- 코드 검증 -->
+  <line x1="1040" y1="528" x2="1040" y2="568" stroke="#8A8F8A" stroke-width="3" marker-end="url(#arg)"/>
+  <rect x="950" y="570" width="180" height="82" rx="12" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="1040" y="604" font-size="21" font-weight="700" fill="#222" text-anchor="middle">코드 검증</text>
+  <text x="1040" y="630" font-size="13" fill="#555" text-anchor="middle">버튼 목록·이탈 이유 8개</text>
+
+  <!-- 재시도 -->
+  <path d="M950 611 L860 611 L860 397" fill="none" stroke="#C0392B" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#ar)"/>
+  <text x="850" y="600" font-size="16" fill="#C0392B" text-anchor="end">틀리면 다시 묻기</text>
+  <text x="850" y="621" font-size="14" fill="#C0392B" text-anchor="end">(최대 3회)</text>
+
+  <!-- 실행 -->
+  <path d="M1040 652 L1040 722 L942 722" fill="none" stroke="#8A8F8A" stroke-width="3" marker-end="url(#arg)"/>
+  <text x="1055" y="690" font-size="15" fill="#555">맞으면 실행</text>
+  <rect x="722" y="685" width="218" height="74" rx="12" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="831" y="718" font-size="20" font-weight="700" fill="#222" text-anchor="middle">브라우저 실행</text>
+  <text x="831" y="743" font-size="15" fill="#555" text-anchor="middle">새 화면 이동 · 캡처</text>
+
+  <!-- 종료 확인 -->
+  <line x1="722" y1="722" x2="654" y2="722" stroke="#8A8F8A" stroke-width="3" marker-end="url(#arg)"/>
+  <rect x="460" y="685" width="192" height="74" rx="12" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="556" y="718" font-size="20" font-weight="700" fill="#222" text-anchor="middle">종료 조건 확인</text>
+  <text x="556" y="743" font-size="13" fill="#555" text-anchor="middle">목표·이탈·턴 초과·같은 화면</text>
+
+  <!-- 다음 턴 -->
+  <path d="M460 722 L446 722 L446 486 L458 486" fill="none" stroke="#2F5D46" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#ar)"/>
+  <text x="470" y="672" font-size="15" fill="#2F5D46">안 끝났으면 다음 턴</text>
+
+  <!-- ③ 기록 -->
+  <text x="1230" y="165" font-size="24" font-weight="700" fill="#2F5D46">③ 기록</text>
+  <path d="M840 759 L840 838 L1200 838 L1200 470 L1228 470" fill="none" stroke="#8A8F8A" stroke-width="3" marker-end="url(#arg)"/>
+  <text x="1020" y="826" font-size="16" fill="#555" text-anchor="middle">턴마다 로그 한 줄 저장</text>
+
+  <rect x="1230" y="215" width="310" height="300" rx="14" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="1385" y="258" font-size="22" font-weight="700" fill="#222" text-anchor="middle">행동 로그</text>
+  <text x="1385" y="284" font-size="14" fill="#777" text-anchor="middle">한 줄 = 한 턴</text>
+  <line x1="1255" y1="302" x2="1515" y2="302" stroke="#D5D8D5" stroke-width="2"/>
+  <text x="1260" y="338" font-size="18" fill="#333">· 화면 · 행동 · 대상</text>
+  <text x="1260" y="373" font-size="18" fill="#333">· 이탈 이유 (8개 중 하나)</text>
+  <text x="1260" y="408" font-size="18" fill="#333">· 이유 문장</text>
+  <text x="1260" y="443" font-size="18" fill="#333">· 관찰 (차원·방향·심각도)</text>
+  <text x="1260" y="478" font-size="18" fill="#333">· 화면 캡처</text>
+
+  <line x1="1385" y1="515" x2="1385" y2="588" stroke="#8A8F8A" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#arg)"/>
+  <rect x="1230" y="590" width="310" height="110" rx="14" fill="#ffffff" stroke="#8A8F8A" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="1385" y="628" font-size="20" font-weight="700" fill="#555" text-anchor="middle">→ 결과물 장에서 이어짐</text>
+  <text x="1385" y="660" font-size="17" fill="#555" text-anchor="middle">리포트 · 1대1 인터뷰</text>
+  <text x="1385" y="684" font-size="14" fill="#888" text-anchor="middle">(로그 + 카드를 다시 사용)</text>
+
+  <!-- 하단 주석 -->
+  <text x="60" y="878" font-size="16" fill="#777">같은 페르소나 카드가 탐색 판단 · 후속 인터뷰 · 흐름 평가에 같은 문장으로 다시 쓰인다.</text>
+</svg>
