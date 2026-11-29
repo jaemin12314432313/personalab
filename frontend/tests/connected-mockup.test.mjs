@@ -921,7 +921,7 @@ test('customer audience searches across cards and explicitly selects, replaces, 
 test('customer audience blocks insufficient selection and unsaved configuration without model calls',async()=>{
  await environment(async({dom,mount})=>{const calls=[];globalThis.fetch=audienceFetch(calls);mount();const d=dom.window.document;await until(()=>d.querySelectorAll('.ab-person').length===4);
  registerFixtureScreens(dom);dom.window.location.hash='#panel';await until(()=>d.getElementById('v-panel').classList.contains('on'));
- d.getElementById('audienceCount').value='20';d.querySelector('[data-audience-action="auto"]').click();await until(()=>d.getElementById('audienceError').textContent.includes('4명만'));
+ d.getElementById('audienceCount').value='20';d.querySelector('[data-audience-action="auto"]').click();await until(()=>d.getElementById('audienceShortfall').textContent.includes('4명만'));
  assert.equal(d.getElementById('audienceSelectedCount').textContent,'0');assert.ok(!calls.some(c=>c.url.endsWith('/panel/select')));
  d.getElementById('audienceDescription').value='직접 입력한 대상';d.getElementById('audienceDescription').dispatchEvent(new dom.window.Event('input',{bubbles:true}));
  dom.window.location.hash='#run';await until(()=>d.getElementById('liveNotice').textContent.includes('먼저 저장'));assert.equal(dom.window.location.hash,'#panel');assert.ok(d.getElementById('liveNotice').textContent.includes('아직 열 수 없어요'));

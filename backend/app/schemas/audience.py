@@ -1,6 +1,6 @@
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictInt, StrictStr, model_validator
 
-from app.core.config import settings
+from app.core.config import AUDIENCE_TRAIT_OPTIONS, settings
 from app.core.regions import region_name
 from app.schemas.persona_library import LibraryPersonaOut
 
@@ -12,6 +12,7 @@ class AudienceFilters(BaseModel):
     jobs: list[str] = Field(default_factory=list, max_length=40)
     regions: list[str] = Field(default_factory=list, max_length=40)
     digital: list[str] = Field(default_factory=list, max_length=10)
+    traits: dict[str, list[StrictInt | StrictStr]] = Field(default_factory=dict, max_length=len(AUDIENCE_TRAIT_OPTIONS))
 
     @model_validator(mode="after")
     def valid_range(self):
@@ -19,6 +20,10 @@ class AudienceFilters(BaseModel):
             raise ValueError("최소 나이는 최대 나이보다 클 수 없습니다.")
         if any(len(v) > 100 for v in self.jobs + self.regions + self.digital):
             raise ValueError("조건 값이 너무 깁니다.")
+        for trait, values in self.traits.items():
+            options = AUDIENCE_TRAIT_OPTIONS.get(trait, ())
+            if not options or len(values) > len(options) or any(value not in options for value in values):
+                raise ValueError("지원하지 않는 페르소나 특성 조건입니다.")
         self.regions = list(dict.fromkeys(region_name(v) for v in self.regions))
         return self
 
