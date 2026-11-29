@@ -912,22 +912,22 @@
 #v-run.execution-started #browserExecution .ls-log q{color:#476483}
 
 /* ??? ?? ?? */
-#liveReport .rv-compact{font-family:'Pretendard Variable',Pretendard,sans-serif;color:#101b33}
+#liveReport .rv-compact{color:#101b33}
 #liveReport .rv-compact .rv-heading{margin:0 0 8px;align-items:center}
 #liveReport .rv-compact .rv-heading>div:first-child{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 #liveReport .rv-compact .rv-eyebrow{font-size:10px;color:#35506f;background:#f1f5f9;border-radius:20px;padding:4px 8px}
-#liveReport .rv-compact .rv-heading h1{font:700 28px/1.3 'Pretendard Variable',Pretendard,sans-serif!important;letter-spacing:-.03em;margin:0}
+#liveReport .rv-compact .rv-heading h1{font:700 28px/1.3 var(--sans);letter-spacing:-.03em;margin:0}
 
 #liveReport .rv-compact .rv-toolbar .btn{border-radius:7px;border:1px solid #dce5ef;background:#fff;color:#304a69;font-size:13px}
 #liveReport .rv-compact .rv-toolbar [data-rv-next]{background:#101b33;color:#fff;border-color:#101b33}
 #liveReport .rv-compact-meta{border-bottom:1px solid #e3eaf2;padding-bottom:16px;color:#587294}
 #liveReport .rv-compact-meta>span:first-child{background:#f1f5f9;color:#587294;border-radius:4px}
 #liveReport .rv-compact-meta details{margin-left:0}
-#liveReport .rp-conclusion{font:700 20px/1.4 'Pretendard Variable',Pretendard,sans-serif;color:#101b33;margin:28px 0 24px;padding-right:110px}
+#liveReport .rp-conclusion{font:700 20px/1.4 var(--sans);color:#101b33;margin:28px 0 24px;padding-right:110px}
 #liveReport .rv-summary-line{position:relative;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:14px!important;margin:0 0 18px!important}
 #liveReport .rv-summary-line>strong{position:absolute;right:0;top:-48px;display:block;padding:5px 11px;border-radius:99px;font-size:11px}
 #liveReport .rv-summary-line>span{min-height:144px;justify-content:flex-start;padding:22px;border:1px solid #dce5ef;border-radius:14px;background:#fff;color:#587294;font-size:11px;box-shadow:0 2px 4px #10233c08}
-#liveReport .rv-summary-line b{margin:8px 0 12px;font:800 32px/1.1 'Pretendard Variable',Pretendard,sans-serif;color:#101b33}
+#liveReport .rv-summary-line b{margin:8px 0 12px;font:800 32px/1.1 var(--sans);color:#101b33}
 #liveReport .rv-summary-line .rv-drop-card b{color:#e91643}
 #liveReport .rv-summary-line small{display:block;border-top:1px solid #edf1f5;padding-top:10px;color:#00a875;font-size:11px}
 #liveReport .rv-summary-line .rv-drop-card small{color:#e91643}
@@ -936,8 +936,6 @@
 @media(max-width:700px){#liveReport .rv-summary-line{grid-template-columns:1fr!important}#liveReport .rv-compact .rv-heading>div:first-child{gap:7px}#liveReport .rp-conclusion{font-size:18px}}
 
 /* ??? ??? ?? ?? */
-#v-report, #v-report *, #v-report *::before, #v-report *::after{font-family:'Pretendard Variable',Pretendard,sans-serif!important}
-
 #liveReport .rv-compact .rv-heading>div:first-child{display:flex;flex-direction:column;align-items:flex-start;gap:5px}
 
 #liveReport .rv-compact .rv-heading .rv-eyebrow{background:none;padding:0;border-radius:0}
@@ -1026,9 +1024,6 @@
 
 #liveReport .rp-card .rp-eyebrow{font-size:14px}
 
-#liveReport .rp-card,#liveReport .rp-card *,#liveReport .rp-card *::before,#liveReport .rp-card *::after{font-family:'Pretendard Variable',Pretendard,sans-serif!important}
-
-#liveReport .rp-decide,#liveReport .rp-decide *{font-family:'Pretendard Variable',Pretendard,sans-serif!important}
 #liveReport .rp-decide button{font-weight:700}
 
 /* Metrics use the report palette. */
@@ -1096,6 +1091,76 @@
 #liveReport .rc-use-importance{display:flex;position:relative;align-items:center;height:5px;margin-right:36px;background:#edf2f7;border-radius:4px}
 #liveReport .rc-use-importance i{display:block;height:100%;background:#668ab4;border-radius:4px}
 #liveReport .rc-use-importance span{position:absolute;left:calc(100% + 6px);white-space:nowrap;color:#35506f}
+
+/* 테스트 리포트 */
+#v-report {
+  --sans: 'Noto Sans KR', sans-serif;
+  --serif: var(--sans);
+  --report-blue: #337cff;
+  --report-blue-soft: #e9f2ff;
+  --report-blue-line: #d5e4fc;
+  --report-complete: #227550;
+  --report-complete-soft: #e8f5ee;
+  --report-stop: #ad3d55;
+  --report-stop-soft: #fff0f3;
+  --report-partial: #805617;
+  --report-partial-soft: #fff7eb;
+}
+#v-report #liveReport .rv-root {
+  --rv-ink: var(--sv-fg);
+  --rv-muted: var(--sv-fg3);
+  --rv-line: var(--sv-line);
+  --rv-soft: var(--sv-surface-2);
+  --rv-accent: var(--sv-run);
+  --rv-warm: var(--report-stop);
+}
+#v-report #liveReport :is(.rv-compact-meta, .rv-summary-line, .rv-selected-evidence, .rv-selected-evidence > header, .rv-evidence-actions, .rv-compact-coverage .rv-record-table, .rv-detail-dialog, .rv-person-records, .rv-person-records > button, .rv-compact .rv-filter select, .rv-pager button, .rv-compact-meta details > p, .rv-screen-zoom, .rp-compare) {
+  border-color: var(--sv-line);
+}
+#v-report #liveReport :is(.rv-compact-meta, .rv-pager, .rv-filter, .rv-person-records small, .rv-compact-screen > span, .rv-compact-screen p, .rv-compact-quote .rv-identity > .rv-excerpt-label, .rv-empty-small p, .rv-root .rv-muted, .rv-root .rv-section-heading p, .rv-root .rv-record-table td > small, .rp-head, .rp-no, .rp-what small, .rp-eyebrow, .rp-facts dd small, .rp-compare span) {
+  color: var(--sv-fg3);
+}
+#v-report #liveReport :is(.rv-record-table th, .rp-head, .rv-compact-capture, .rv-quote-panel) { background: var(--sv-surface-2); }
+#v-report #liveReport .rv-tabs { background: var(--sv-surface-2)!important; border-color: var(--sv-line)!important; }
+#v-report #liveReport :is(.rv-person-records > button[aria-pressed=true], .rv-person-records > button:hover, button.rp-row:hover, button.rp-row[aria-pressed=true]) { background: var(--report-blue-soft); }
+#v-report #liveReport button.rp-row[aria-pressed=true] { box-shadow: inset 3px 0 0 var(--report-blue); }
+#v-report #liveReport button.rp-row:not([aria-pressed=true]):hover { box-shadow: none; }
+#v-report #liveReport :is(.rv-text-link, .rp-sev, .rv-compact .rv-filter select) { color: var(--sv-run); }
+#v-report #liveReport .rp-sev { background: var(--report-blue-soft); }
+#v-report #liveReport .rp-sev::before { background: var(--report-blue); }
+#v-report #liveReport :is(.rp-bar i, .rc-step-bar, .rc-drop-bar i, .rc-use-importance i) { background: var(--report-blue); }
+#v-report #liveReport aside.rp-card blockquote { color: var(--sv-fg); background: var(--report-blue-soft); border-color: var(--report-blue-line); }
+#v-report #liveReport .rv-detail-dialog::backdrop { background: #101b3366; }
+#v-report #liveReport .rv-compact-quote blockquote { color: var(--sv-fg); }
+#v-report #liveReport .rv-summary-line small { color: var(--report-complete); }
+#v-report #liveReport .rv-summary-line small em { background: var(--report-complete-soft); }
+#v-report #liveReport :is(.rv-summary-line .rv-drop-card b, .rv-summary-line .rv-drop-card small, .rv-summary-line .rv-missing b) { color: var(--report-stop); }
+#v-report #liveReport .rv-summary-line .rv-drop-card small em { background: var(--report-stop-soft); }
+#v-report #liveReport .rv-summary-line .rv-coverage-note { color: var(--sv-fg3); }
+#v-report #liveReport .rv-summary-line .rv-coverage-note em { background: var(--sv-surface-2); }
+#v-report #liveReport .rv-summary-line > strong.is-partial { background: var(--report-partial-soft); color: var(--report-partial); border-color: #f4dfbd; }
+#v-report #liveReport .rv-badge.complete { background: var(--report-complete-soft); color: var(--report-complete); border-color: #d3e9da; }
+#v-report #liveReport .rv-badge.drop { background: var(--report-stop-soft); color: var(--report-stop); border-color: #f6dbe1; }
+#v-report #liveReport :is(.rv-badge.system, .rv-badge.pending) { background: var(--sv-surface-2); color: var(--sv-fg3); border-color: var(--sv-line); }
+#v-report #liveReport .rc-wrap {
+  --rc-mu: var(--sv-fg3);
+  --rc-go: var(--report-complete);
+  --rc-stop: var(--report-stop);
+  --rc-flow: var(--sv-run);
+  --rc-sys: #adc5e1;
+  --rc-good-soft: #b8dfcc;
+  --rc-pending: var(--sv-line);
+  background: var(--sv-bg);
+  border-color: var(--sv-line);
+}
+#v-report #liveReport .rc-step-transition small { color: var(--report-stop); }
+#v-report #liveReport :is(.rc-tseg.is-system, .rc-tseg.is-pending, .rc-hm-cell.is-sys, .rc-tier.t-sys h4 em) { color: var(--sv-fg); }
+#v-report #liveReport .rc-use-bar .bad { background: var(--report-stop); }
+#v-report #liveReport .rc-use-bar .neutral { background: #e8cb85; color: var(--sv-fg); }
+#v-report #liveReport :is(button, a, select, summary):focus-visible { outline: 2px solid var(--sv-run); outline-offset: 2px; }
+#v-report .report-document-actions { background: var(--sv-bg); border-color: var(--sv-line); }
+#v-report .report-document-actions .btn { background: var(--sv-surface); color: var(--sv-ink); border-color: var(--sv-line); }
+#v-report .report-document-actions .btn.solid { background: var(--sv-fg); color: #fff; border-color: var(--sv-fg); }
 
 /* Screen review */
 #v-source-review{color:#101b33}
