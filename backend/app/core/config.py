@@ -64,6 +64,18 @@ AUTH_TOKEN_BYTES = 32
 AUTH_RATE_WINDOW_SECONDS = 60
 AUTH_RATE_MAX_ATTEMPTS = 10
 
+_RELATIVE_TRAIT_GRADES = ("낮음", "중간", "높음")
+AUDIENCE_TRAIT_OPTIONS = {
+    "learning_ease": _RELATIVE_TRAIT_GRADES,
+    "information_verification": _RELATIVE_TRAIT_GRADES,
+    "online_transaction_familiarity": _RELATIVE_TRAIT_GRADES,
+    "privacy_concern": (1, 2, 3, 4, 5),
+    "generative_ai_familiarity": ("이용", "앎", "들어봄", "모름"),
+    "digital_skills": ("낮음", "중간", "충분"),
+    "help_availability": _RELATIVE_TRAIT_GRADES,
+    "novelty": _RELATIVE_TRAIT_GRADES,
+}
+
 
 # ── 이탈 이유 카테고리 (계획서 8-5) ─────────────────────────────
 # ⚠️ 6주차 이후 변경 금지. AI 이탈 / 실제 참가자 이탈 / 리뷰 라벨링 세 곳 공용.
