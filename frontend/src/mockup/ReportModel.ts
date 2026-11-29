@@ -7,6 +7,10 @@ export const RECORD_QUESTIONS = ['왜 이 화면에서 멈췄나요?', '어떤 �
 export const reportSource = (s: Study) => s.reportSource === 'local-demo' ? 'local-demo' : s.reportSource === 'ui-mock' ? 'ui-mock' : s.source === 'demo' ? 'saved-ai-demo' : 'server-act-records';
 export const sourceTitle = (s: Study) => s.reportSource === 'local-demo' ? '로컬 연결 점검 · 가상 예시' : s.reportSource === 'ui-mock' ? 'UI 목데이터' : s.source === 'demo' ? '저장된 AI 데모' : '저장된 AI 탐색 기록';
 export const browserReport = (s: Study) => s.workflow?.source.kind === 'web' || s.workflow?.source.kind === 'html';
+export function ageBand(age: unknown) {
+  const n = Number(age);
+  return Number.isFinite(n) && n > 0 ? (n >= 60 ? '60대 이상' : n < 20 ? '10대' : `${Math.floor(n / 10) * 10}대`) : '';
+}
 export const observationBasis = (s: Study) => s.id === 'web-ui-sample' ? '직접 만든 데스크톱 웹 예시 화면과 가상의 행동 기록입니다.' : browserReport(s) ? (s.workflow?.scope.product_kind&&s.workflow.scope.product_kind!=='web'?'앱용 HTML/웹 프로토타입을 모바일 브라우저에서 탐색한 기록입니다. 설치 앱의 OS·권한·키보드 동작은 검증하지 않습니다.':!s.workflow?.source.site_map?'페이지 목록이 없는 이전 연결의 탐색 기록입니다. 사이트 전체 화면 수와 미방문 영역은 집계하지 않습니다.':'발견한 페이지 목록과 실제 브라우저 탐색 기록을 대조합니다. 구조 확인은 사용성 평가 완료가 아니며, 로그인 뒤 화면과 발견하지 못한 영역은 포함하지 않습니다.') : s.screens.some(screen=>screen.image)?'등록된 화면 시안·설명·버튼 연결에 기반합니다. 설치 앱의 OS 동작·권한 팝업·키보드는 재현하지 않습니다. 방문하지 않은 화면은 평가하지 않습니다.':'등록된 화면 설명과 버튼 연결에 기반합니다. 방문하지 않은 화면은 평가하지 않습니다.';
 /** 화면 이름마다 "— 모아북"처럼 같은 사이트 이름이 붙어 있으면 읽기 어렵다. 대부분의 화면이 공유하는 꼬리표는 떼고 보여 준다. */
 function shownLabels(screens: Study['screens']) {
@@ -72,7 +76,7 @@ export function analyzeReport(study: Study) {
   // 예전 기록의 걱정(concern)은 가까운 차원의 '보통' 문제로 읽는다.
   const LEGACY_DIM: Record<string,string> = {UNCLEAR_PURPOSE:'이해',FEATURE_MISSING:'이해',PRICE:'이해',NAVIGATION_LOST:'길찾기',TOO_MANY_STEPS:'길찾기',PRIVACY:'신뢰',TRUST:'신뢰',SWITCHING_COST:'신뢰'};
   const sevRank = (s?: string | null) => s === 'blocking' ? 3 : s === 'moderate' ? 2 : s === 'minor' ? 1 : 0;
-  type Entry = {key:string;dimension:string;screen:string;polarity:'issue'|'good';severity:string|null;people:{record:ActRecord;note:string}[]};
+  type Entry = {key:string;dimension:string;screen:string;polarity:'issue'|'good';severity:string|null;people:{record:ActRecord;note:string;turn:number}[]};
   const seen = new Map<string,Entry>();
   for (const r of records) for (const e of r.act.events) {
     const items: Observation[] = [...(e.observations||[])];
@@ -83,7 +87,7 @@ export function analyzeReport(study: Study) {
       if (!seen.has(key)) seen.set(key,{key,dimension:o.dimension,screen:e.screen,polarity:o.polarity,severity:null,people:[]});
       const entry = seen.get(key)!;
       if (sevRank(o.severity) > sevRank(entry.severity)) entry.severity = o.severity || null;
-      if (!entry.people.some(p => p.record.id === r.id)) entry.people.push({record:r,note:o.note});
+      if (!entry.people.some(p => p.record.id === r.id)) entry.people.push({record:r,note:o.note,turn:e.turn});
     }
   }
   // 문제가 먼저, 그 안에서는 심각한 순·언급한 사람 많은 순. 잘 된 점은 그 뒤.

@@ -1170,16 +1170,49 @@
 #v-report #liveReport .rv-badge.drop { background: var(--report-stop-soft); color: var(--report-stop); border-color: #f6dbe1; }
 #v-report #liveReport :is(.rv-badge.system, .rv-badge.pending) { background: var(--sv-surface-2); color: var(--sv-fg3); border-color: var(--sv-line); }
 #v-report #liveReport .rc-wrap {
-  --rc-mu: var(--sv-fg3);
+  --rc-ink: #14243a;
+  --rc-mu: #405369;
+  --rc-line: #d0dce9;
+  --rc-soft: #eef3f9;
   --rc-go: var(--report-complete);
   --rc-stop: var(--report-stop);
-  --rc-flow: var(--sv-run);
+  --rc-flow: #234f98;
   --rc-sys: #adc5e1;
   --rc-good-soft: #b8dfcc;
-  --rc-pending: var(--sv-line);
-  background: var(--sv-bg);
-  border-color: var(--sv-line);
+  --rc-pending: #d3dce6;
+  background: #f3f6fa;
+  border-color: var(--rc-line);
+  padding: clamp(12px, 2.4vw, 32px);
+  gap: clamp(16px, 2vw, 24px);
 }
+#v-report #liveReport .rc-wrap .rc-head h2 { font-size: clamp(23px, 2.3vw, 29px); line-height: 1.3; }
+#v-report #liveReport .rc-wrap .rc-eyebrow { color: var(--rc-mu); }
+#v-report #liveReport .rc-wrap .rc-head p { font-size: 15px; line-height: 1.65; }
+#v-report #liveReport .rc-wrap .rc-card {
+  border-color: var(--rc-line);
+  padding: clamp(14px, 2.1vw, 28px);
+}
+#v-report #liveReport .rc-wrap .rc-card h3 {
+  margin: 0 0 7px;
+  gap: 10px;
+  color: var(--rc-ink);
+  font-size: clamp(18px, 1.6vw, 22px);
+  line-height: 1.38;
+  font-weight: 800;
+  letter-spacing: -.018em;
+}
+#v-report #liveReport .rc-wrap .rc-card h3::before {
+  min-width: 32px;
+  height: 24px;
+  background: #193b73;
+  font-size: 12px;
+}
+#v-report #liveReport .rc-wrap .rc-card > .rc-sub { margin: 0 0 15px; color: var(--rc-mu); font-size: 14px; line-height: 1.65; }
+#v-report #liveReport .rc-wrap .rc-card > .rc-sub strong { color: var(--rc-ink); }
+#v-report #liveReport .rc-wrap .rc-table { border-color: var(--rc-line); }
+#v-report #liveReport .rc-wrap .rc-table > summary { color: var(--rc-ink); font-size: 14px; line-height: 1.6; }
+#v-report #liveReport .rc-wrap .rv-text-link { color: #214e94; font-size: 13px !important; font-weight: 650; }
+#v-report #liveReport .rc-wrap .rc-heuristic-title { align-items: baseline; }
 #v-report #liveReport .rc-step-transition small { color: var(--report-stop); }
 #v-report #liveReport :is(.rc-tseg.is-system, .rc-tseg.is-pending, .rc-hm-cell.is-sys, .rc-tier.t-sys h4 em) { color: var(--sv-fg); }
 #v-report #liveReport .rc-use-bar .bad { background: var(--report-stop); }
