@@ -78,14 +78,14 @@ let onlyFinished = false;
 export function selectWorkspace(key: string) { selectedKey = key; }
 export function selectedWorkspaceKey() { return selectedKey; }
 export function setWorkspaceTab(value: string) { tab = (['overview', 'board', 'rounds', 'cal'] as string[]).includes(value) ? value as Tab : 'overview'; }
-/** Tabs that have something real to show for this test. */
-export function visibleTabs(entry?: WorkspaceEntry): Tab[] {
-  const t: Tab[] = ['overview'];
-  // 보드는 개요의 '먼저 살펴볼 기록'과 단계별 인원 수로 합쳤다. 따로 탭을 두지 않는다
-  // 회차는 개요의 '회차 누적'에 합쳤다
-  t.push('cal');
-  return t;
+const projectTabs: Tab[] = ['overview', 'cal'];
+export function calendarProjectEntries(entry: WorkspaceEntry, entries: WorkspaceEntry[]) {
+  return entry.productId
+    ? entries.filter(row => !row.trashed && row.productId === entry.productId)
+    : [entry];
 }
+export const calendarNeedsDates = (entry: WorkspaceEntry) => Boolean(entry.server && (entry.roundList?.length || 0) < (entry.rounds || 1));
+export type CalendarRounds = ReadonlyMap<number, WorkspaceRound[] | 'loading' | 'error'>;
 let calMonth = { y: 0, m: -1 };
 let calFor = '';
 export function shiftCalendar(delta: number) { if (calMonth.m < 0) return; const d = new Date(calMonth.y, calMonth.m + delta, 1); calMonth = { y: d.getFullYear(), m: d.getMonth() }; }
@@ -265,10 +265,8 @@ function overviewView(entry: WorkspaceEntry) {
   const addCard = entry.trashed ? '' : roundLocked(entry)
     ? `<div class="ws-round-card ws-round-add is-locked" role="note" aria-disabled="true">${icon('plus')}<b>수정 회차 만들기</b><span>${lockedAddNote(entry)}</span></div>`
     : `<button type="button" class="ws-round-card ws-round-add" ${revise}>${icon('plus')}<b>수정 회차 만들기</b><span>고친 뒤 같은 조건으로 다시 확인해요</span></button>`;
-  // 결과가 있을 때는 큰 '다음 할 일' 카드를 두지 않고 상태 문장을 회차 머리글로 쓴다(리포트·인터뷰 길은 카드에 있다)
-  const trendTitle = hasResults ? next.t : `${rounds.length}개 회차`;
-  const trendHint = rounds.length === 1 && hasResults ? '고친 뒤 수정 회차를 만들면 이 줄에 결과가 쌓이고 서로 비교돼요.' : rounds.length > 1 ? '회차끼리 숫자를 비교해 고친 효과를 확인하세요.' : '';
-  const trend = `<section class="ws-trend" aria-label="회차 누적"><header class="ws-sec-hd"><div><span class="ws-dt-label">회차</span><h3>${trendTitle}</h3>${trendHint ? `<p class="ws-sec-hint">${trendHint}</p>` : ''}</div>${cmp}</header><div class="ws-rounds-row">${rounds.map((r, i) => roundCard(r, rounds[i - 1], i === rounds.length - 1, Boolean(entry.trashed), i > 0)).join('')}${addCard}</div></section>`;
+  const trendHint = entry.state === 'failed' ? next.d : rounds.length > 1 ? '회차별 결과를 비교할 수 있어요.' : '';
+  const trend = `<section class="ws-trend" aria-label="테스트 회차"><header class="ws-sec-hd"><div><h3>테스트 회차 <small class="ws-count-note">${rounds.length}개</small></h3>${trendHint ? `<p class="ws-sec-hint">${trendHint}</p>` : ''}</div>${cmp}</header><div class="ws-rounds-row">${rounds.map((r, i) => roundCard(r, rounds[i - 1], i === rounds.length - 1, Boolean(entry.trashed), i > 0)).join('')}${addCard}</div></section>`;
   // 아래는 '1대1 인터뷰': 사람을 누르면 그 사람과의 인터뷰가 바로 열린다
   const rank = (p: WorkspacePerson) => (p.state === 'drop' ? 0 : p.state === 'system' ? 1 : p.state === 'complete' ? 2 : 3);
   const asked = [...people].sort((a, b) => rank(a) - rank(b));
@@ -280,54 +278,88 @@ function overviewView(entry: WorkspaceEntry) {
     const attrs = ok ? `data-open-server="${p.studyId || entry.server}" data-then-hash="interview" data-then-persona="${p.pid}"` : 'disabled';
     return `<button type="button" class="ws-ask" ${attrs}><span class="ws-pc-face">${p.face}</span><span class="ws-ask-body"><b>${escape(p.id)} · ${escape(p.age)}세 ${escape(p.job)}</b><span class="ws-ask-why">${why}${p.screen ? ` · ${escape(p.screen)}` : ''}</span>${p.asked ? `<span class="ws-ask-saved">대화 ${p.asked}개 저장됨</span>` : ''}</span>${tag}<span class="ws-ask-go" aria-hidden="true">물어보기 →</span></button>`;
   };
-  const look = asked.length ? `<section class="ws-interviews"><header class="ws-sec-hd"><div><span class="ws-dt-label">1대1 인터뷰</span><h3>궁금한 사람을 눌러 직접 물어보세요${asked.length > 3 ? ` <small class="ws-count-note">${asked.length}명</small>` : ''}</h3><p class="ws-sec-hint">멈춘 사람이 먼저 보여요. 사람을 누르면 그 사람의 탐색 기록으로 인터뷰가 열려요.</p></div></header><div class="ws-ask-list">${asked.slice(0, askAll ? 200 : 3).map(interviewCard).join('')}</div>${asked.length > 3 ? `<button type="button" class="ws-ask-more" data-ws-ask-more>${askAll ? '접기' : `전체 ${asked.length}명 목록 보기`}</button>` : ''}</section>` : '';
+  const look = asked.length ? `<section class="ws-interviews" aria-label="1대1 인터뷰"><header class="ws-sec-hd"><div><h3>1대1 인터뷰 <small class="ws-count-note">${asked.length}명</small></h3><p class="ws-sec-hint">페르소나의 탐색 기록을 보며 질문할 수 있어요.</p></div></header><div class="ws-ask-list">${asked.slice(0, askAll ? 200 : 3).map(interviewCard).join('')}</div>${asked.length > 3 ? `<button type="button" class="ws-ask-more" data-ws-ask-more>${askAll ? '접기' : `전체 ${asked.length}명 목록 보기`}</button>` : ''}</section>` : '';
   const steps = entry.state === 'draft' && step >= 0 ? `<ol class="ws-steps">${SETUP_STEPS.map((n, i) => `<li class="${i < step ? 'done' : i === step ? 'cur' : ''}"><i>${i + 1}</i>${n}</li>`).join('')}</ol>` : '';
   const nextCard = hasResults ? '' : `<div class="ws-ov-next"><div><span class="ws-dt-label">다음 할 일</span><h3>${next.t}</h3><p>${next.d}</p></div><div class="ws-ov-btns">${primary}</div>${steps}</div>`;
   return `<div class="ws-ov">${nextCard}${trend}${look}</div>`;
 }
 
 /** 회차를 날짜별로 보는 달력. 실제 시작일(없으면 만든 날짜)이 있는 회차만 표시하고, 없는 날짜를 만들어 넣지 않는다. */
-function calView(entry: WorkspaceEntry) {
+function calView(entry: WorkspaceEntry, entries: WorkspaceEntry[], calendar?: CalendarRounds) {
   const pad2 = (n: number) => String(n).padStart(2, '0');
   const dayKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   const parse = (value: string) => new Date(value.length <= 10 ? `${value}T00:00:00` : value);
-  const rounds = (entry.roundList || []).filter(r => r.date && !Number.isNaN(parse(r.date).getTime()));
-  if (!rounds.length) return '<div class="ws-message">날짜가 남은 회차가 아직 없어요. 실행하면 시작한 날짜가 여기에 표시돼요.</div>';
-  const dates = rounds.map(r => parse(r.date!));
-  const latest = new Date(Math.max(...dates.map(d => d.getTime())));
-  if (calFor !== (entry.key || '') || calMonth.m < 0) { calFor = entry.key || ''; calMonth = { y: latest.getFullYear(), m: latest.getMonth() }; }
+  const members = calendarProjectEntries(entry, entries);
+  const lookup = (row: WorkspaceEntry) => calendarNeedsDates(row) ? calendar?.get(row.server!) : undefined;
+  if (calendar && members.some(row => calendarNeedsDates(row) && (!lookup(row) || lookup(row) === 'loading'))) {
+    return '<div class="ws-message" role="status">프로젝트 회차 일정을 불러오는 중입니다.</div>';
+  }
+  const incomplete = members.some(row => lookup(row) === 'error');
+  const rounds = members.flatMap(row => {
+    const stored = lookup(row);
+    const dated = Array.isArray(stored) && stored.length
+      ? stored.map(round => row.roundList?.find(local => local.studyId === round.studyId && local.date && (local.dateKind === 'started' || !round.date)) || round)
+      : row.roundList || [];
+    return dated.flatMap(round => {
+      const date = round.date ? parse(round.date) : undefined;
+      return date && !Number.isNaN(date.getTime()) ? [{ round, date, row }] : [];
+    });
+  }).sort((a, b) => a.date.getTime() - b.date.getTime());
+  const latest = rounds.at(-1)?.date || new Date();
+  const project = entry.productId ? `product:${entry.productId}` : entry.key || '';
+  if (calFor !== project || calMonth.m < 0) { calFor = project; calMonth = { y: latest.getFullYear(), m: latest.getMonth() }; }
   const first = new Date(calMonth.y, calMonth.m, 1), lead = first.getDay(); // 일요일 시작
   const weeks = Math.ceil((lead + new Date(calMonth.y, calMonth.m + 1, 0).getDate()) / 7);
-  const byDay = new Map<string, WorkspaceRound[]>();
-  rounds.forEach((r, i) => { const key = dayKey(dates[i]); byDay.set(key, [...(byDay.get(key) || []), r]); });
+  const byDay = new Map<string, typeof rounds>();
+  rounds.forEach(item => { const key = dayKey(item.date); byDay.set(key, [...(byDay.get(key) || []), item]); });
+  const roundLabel = (r: WorkspaceRound) => r.label.replace(/^R(\d+)$/, '$1회차');
+  const testTitle = (row: WorkspaceEntry) => row.testTitle || row.name;
   const today = dayKey(new Date());
   const heads = ['일', '월', '화', '수', '목', '금', '토'].map(d => `<div class="ws-cal-h">${d}</div>`).join('');
   const cells = Array.from({ length: weeks * 7 }, (_, i) => {
     const d = new Date(calMonth.y, calMonth.m, 1 - lead + i), key = dayKey(d), list = byDay.get(key) || [], out = d.getMonth() !== calMonth.m;
-    const shown = list.slice(0, 3).map(r => `<div class="ws-cal-e" data-round="${escape(r.state)}"><b>${escape(r.label)}</b><small> · ${escape(r.stateLabel)}</small></div>`).join('');
+    const shown = list.slice(0, 3).map(({round, row}) => `<div class="ws-cal-e" data-round="${escape(round.state)}" title="${escape(testTitle(row))} · ${escape(roundLabel(round))}"><b>${escape(roundLabel(round))}</b><small> · ${escape(members.length > 1 ? testTitle(row) : round.stateLabel)}</small></div>`).join('');
     const more = list.length > 3 ? `<div class="ws-cal-more">+${list.length - 3}개 더</div>` : '';
     return `<div class="ws-cal-d${out ? ' out' : ''}${key === today ? ' td' : ''}"><span class="ws-cal-n">${d.getDate()}</span>${shown}${more}</div>`;
   }).join('');
-  const rows = rounds.map((r, i) => `<div class="ws-cal-r"><b>${escape(r.label)}</b><span>${escape(r.stateLabel)}</span><span class="ws-cal-k">${r.dateKind === 'started' ? '시작' : '만든 날'} ${dayKey(dates[i])}</span><span>${r.people ? `${r.people}명` : ''}</span></div>`).join('');
-  return `<div class="ws-calx"><div class="ws-cal-bar"><b>${calMonth.y}년 ${calMonth.m + 1}월</b><span><button type="button" data-ws-cal="prev" aria-label="이전 달">‹</button><button type="button" data-ws-cal="today">오늘</button><button type="button" data-ws-cal="next" aria-label="다음 달">›</button></span></div><div class="ws-cal ws-cal-g">${heads}${cells}</div><div class="ws-cal-list">${rows}</div></div>`;
+  const rows = rounds.filter(({date})=>date.getFullYear()===calMonth.y&&date.getMonth()===calMonth.m).map(({round, date, row}) => {
+    const open = round.studyId ? `data-open-server="${round.studyId}"` : row.local ? `data-open-local="${escape(row.local)}"` : '';
+    return `<div class="ws-cal-r"><span><strong>${escape(testTitle(row))}</strong><small>${escape(roundLabel(round))} · ${escape(round.stateLabel)}</small></span><span class="ws-cal-k">${round.dateKind === 'started' ? '실행일' : '생성일'} <time datetime="${dayKey(date)}">${dayKey(date)}</time></span>${open ? `<button type="button" class="ws-link" ${open}>회차 열기 →</button>` : ''}</div>`;
+  }).join('');
+  return `<div class="ws-calx">${incomplete ? '<p class="ws-message" role="status">일부 테스트의 일정을 불러오지 못했어요.</p>' : ''}<div class="ws-cal-bar"><b aria-live="polite">${calMonth.y}년 ${calMonth.m + 1}월</b><span><button type="button" data-ws-cal="prev" aria-label="이전 달">‹</button><button type="button" data-ws-cal="today">오늘</button><button type="button" data-ws-cal="next" aria-label="다음 달">›</button></span></div><div class="ws-cal ws-cal-g">${heads}${cells}</div><div class="ws-cal-list"><h3>이달의 회차</h3>${rows || '<p class="ws-cal-empty">이달에 기록된 회차가 없어요.</p>'}</div></div>`;
 }
 
-function detail(entry: WorkspaceEntry) {
-  const { state, primary, menu, revise } = parts(entry);
-  const canRevise = !entry.trashed && (entry.state === 'done' || entry.state === 'failed') && !roundLocked(entry);
+function detail(entry: WorkspaceEntry, entries: WorkspaceEntry[], calendar?: CalendarRounds) {
+  const { state, primary, menu } = parts(entry);
   const people = entry.people || [];
-  const faces = people.length ? `<span class="ws-faces">${people.slice(0, 4).map(p => `<span class="ws-pc-face">${p.face}</span>`).join('')}${people.length > 4 ? `<span class="ws-more">+${people.length - 4}</span>` : ''}</span>` : '';
-  if (!visibleTabs(entry).includes(tab)) tab = 'overview';
-  const body = tab === 'overview' ? overviewView(entry) : tab === 'rounds' ? roundsView(entry, Boolean(entry.trashed)) : tab === 'cal' ? calView(entry) : board(entry);
-  if (tab === 'cal') return `<section class="ws-detail ws-calendar-detail" aria-label="Calendar"><h2 class="ws-calendar-title">Calendar</h2>${body}</section>`;
+  if (!projectTabs.includes(tab)) tab = 'overview';
+  const body = tab === 'cal' ? calView(entry, entries, calendar) : overviewView(entry);
   const chips = (tab === 'board') && people.length ? `<button type="button" class="ws-chip${onlyFinished ? ' on' : ''}" data-ws-only aria-pressed="${onlyFinished}">기록이 끝난 사람만</button>` : '';
-  return `<section class="ws-detail" aria-label="선택한 테스트"><h2 class="ws-testing-title">Testing</h2><div class="ws-hd"><div class="ws-hd-l"><div class="ws-title-line"><h2>${escape(entry.name)}</h2>${entry.state === 'draft' ? '' : `<span class="ws-state" data-state="${escape(entry.state)}">${state.label}</span>`}</div>${(entry.testTitle || entry.note || (entry.rounds || 1) > 1) ? `<p class="ws-dt-test">${[entry.testTitle, (entry.rounds || 1) > 1 ? `${entry.rounds}회차` : '', entry.note].filter(Boolean).map(escape).join(' · ')}</p>` : ''}<p class="ws-dt-desc">${escape(entry.context || entry.description)}</p></div><div class="ws-hd-r"><span class="ws-dt-act">${tab === 'overview' ? '' : primary}</span>${menu ? `<span class="ws-hd-menu">${menu}</span>` : ''}</div></div><div class="ws-meta">${faces}${chips}<span class="ws-sub">${escape(summary(entry))}</span></div>${body}<p class="ws-dt-note">얼굴은 AI 대표 이미지이며 여러 프로필에 재사용될 수 있어요. AI 페르소나의 탐색 기록이며 실제 사용자 조사가 아닙니다.</p></section>`;
+  const testDetails = [entry.testTitle, (entry.rounds || 1) > 1 ? `${entry.rounds}회차` : '', entry.note].filter(Boolean);
+  const description = entry.context || entry.description;
+  return `<section class="ws-detail" aria-labelledby="workspaceProjectTitle" data-project-test-key="${escape(entry.key)}">
+    <header class="ws-detail-head">
+      <div class="ws-hd">
+        <div class="ws-hd-l">
+          <span class="ws-testing-title">테스트</span>
+          <div class="ws-title-line"><h2 id="workspaceProjectTitle">${escape(entry.name)}</h2><span class="ws-state" data-state="${escape(entry.state)}">${state.label}</span></div>
+          ${testDetails.length ? `<p class="ws-dt-test">${testDetails.map(escape).join(' · ')}</p>` : ''}
+          ${description ? `<p class="ws-dt-desc">${escape(description)}</p>` : ''}
+        </div>
+        <div class="ws-hd-r"><span class="ws-dt-act">${tab === 'overview' ? '' : primary}</span>${menu ? `<span class="ws-hd-menu">${menu}</span>` : ''}</div>
+      </div>
+      <div class="ws-meta">${chips}<span class="ws-sub">${escape(summary(entry))}</span></div>
+    </header>
+    <div class="ws-project-tabs" role="tablist" aria-label="프로젝트 보기">${projectTabs.map(t=>`<button type="button" role="tab" id="ws-project-tab-${t}" data-ws-tab="${t}" aria-selected="${t===tab}" aria-controls="ws-project-tabpanel" tabindex="${t===tab?0:-1}">${TAB_NAME[t]}</button>`).join('')}</div>
+    <div id="ws-project-tabpanel" role="tabpanel" aria-labelledby="ws-project-tab-${tab}">${body}</div>
+    ${tab==='overview' ? '<p class="ws-dt-note">얼굴은 AI 대표 이미지이며 여러 프로필에 재사용될 수 있어요. AI 페르소나의 탐색 기록이며 실제 사용자 조사가 아닙니다.</p>' : ''}
+  </section>`;
 }
 
-export function workspaceContent(entries: WorkspaceEntry[], query: string, sort: string, serverReady: boolean, loading = false, view='active', status='all') {
+export function workspaceContent(entries: WorkspaceEntry[], query: string, sort: string, serverReady: boolean, loading = false, view='active', status='all', calendar?: CalendarRounds) {
   const visible = filterEntries(entries, query, sort, view, status);
   const empty = `<div class="workspace-empty ws-empty"><span class="ws-empty-mark" aria-hidden="true">＋</span><strong>${query ? '검색 결과가 없습니다.' : status!=='all' ? '조건에 맞는 테스트가 없습니다.' : view==='trash'?'휴지통이 비어 있습니다.':view==='archived'?'보관한 테스트가 없습니다.':'아직 시작한 테스트가 없습니다.'}</strong><p>${query||status!=='all' ? '검색어와 상태 필터를 바꿔 보세요.' : view==='trash'?'휴지통으로 옮긴 테스트는 복원하거나 영구 삭제할 수 있어요.':view==='archived'?'당장 사용하지 않는 테스트를 여기에 보관하세요.':'화면을 연결하고, 첫 번째 테스트를 시작해 보세요.'}</p>${query||status!=='all' ? '<button type="button" class="btn" data-wm-reset>검색·필터 초기화</button>' : view!=='active'?'':'<button type="button" class="btn solid" data-create-study>첫 테스트 만들기 <span aria-hidden="true">→</span></button>'}</div>`;
-  const content = visible.length ? detail(pick(visible)) : empty;
+  const content = visible.length ? detail(pick(visible), entries, calendar) : empty;
   if (loading&&!entries.length) return '<div class="ws-message ws-loading" role="status">저장된 테스트를 불러오는 중입니다.</div>';
   if (loading) return content + '<p class="workspace-server-note ws-loading" role="status">저장된 테스트를 불러오는 중입니다.</p>';
   return content + (!serverReady ? '<p class="workspace-server-note" role="status">서버 목록을 불러오지 못했습니다. 이 브라우저에 저장된 테스트만 표시합니다. 계정 메뉴에서 연결 상태를 확인하세요.</p>' : '');
@@ -347,5 +379,5 @@ export function workspaceTable(entries: WorkspaceEntry[], query: string, sort: s
     const interview = canOpenResult ? `<button type="button" class="ws-list-result" ${openResult} data-then-hash="interview">바로 가기</button>` : '<span class="ws-list-no-result">—</span>';
     return `<div class="ws-list-row" role="row"><div class="ws-list-name" role="cell"><button type="button" data-ws-list-open="${escape(entry.key || '')}" ${entry.trashed ? 'disabled' : ''}><span class="ws-list-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 7H3v13h14v-2M8 4h4l2 2h6v12H6V6a2 2 0 0 1 2-2z"/></svg></span><span>${escape(entry.name)}${entry.testTitle ? ` <small>· ${escape(entry.testTitle)}</small>` : ''}</span></button></div><span role="cell">${entry.personas ?? '—'}</span><span role="cell">${escape(creator)}</span><span role="cell">${date(entry.created)}</span><span role="cell">${interview}</span><span role="cell">${result}</span><span role="cell" class="ws-list-actions">${menu}</span></div>`;
   }).join('');
-  return `<div class="ws-list-table" role="table" aria-label="${view === 'trash' ? '휴지통' : '프로젝트 목록'}"><div class="ws-list-row ws-list-columns" role="row"><span role="columnheader">Name</span><span role="columnheader">Persona Total</span><span role="columnheader">Created by</span><span role="columnheader">Created</span><span role="columnheader">1대1 인터뷰</span><span role="columnheader">Result</span><span></span></div>${rows || `<p class="ws-list-empty">${loading ? '프로젝트를 불러오는 중입니다.' : query ? '검색 결과가 없습니다.' : view === 'trash' ? '휴지통이 비어 있어요.' : view === 'archived' ? '보관된 프로젝트가 없어요.' : '아직 프로젝트가 없어요.'}</p>`}</div>`;
+  return `<div class="ws-list-table" role="table" aria-label="${view === 'trash' ? '휴지통' : '프로젝트 목록'}"><div class="ws-list-row ws-list-columns" role="row"><span role="columnheader">이름</span><span role="columnheader">페르소나 수</span><span role="columnheader">작성자</span><span role="columnheader">생성일</span><span role="columnheader">1대1 인터뷰</span><span role="columnheader">결과</span><span></span></div>${rows || `<p class="ws-list-empty">${loading ? '프로젝트를 불러오는 중입니다.' : query ? '검색 결과가 없습니다.' : view === 'trash' ? '휴지통이 비어 있어요.' : view === 'archived' ? '보관된 프로젝트가 없어요.' : '아직 프로젝트가 없어요.'}</p>`}</div>`;
 }

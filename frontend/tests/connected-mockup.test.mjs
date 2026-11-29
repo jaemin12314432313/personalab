@@ -1559,9 +1559,8 @@ test('new app dialog only creates new apps; further checks stack as rounds',asyn
   });
 });
 
-test('search lives in the sidebar and the calendar tab shows rounds by date',async()=>{
+test('search lives in the sidebar and each project calendar shows its own rounds by date',async()=>{
   await environment(async({dom,mount})=>{
-    globalThis.KeyboardEvent=dom.window.KeyboardEvent; // 워크스페이스 핸들러가 참조한다(실제 브라우저에는 있다)
     globalThis.fetch=async()=>new Response(JSON.stringify({detail:'offline'}),{status:503});
     dom.window.location.hash='#workspace';mount();const d=dom.window.document,w=dom.window;
     await until(()=>d.querySelector('.workspace-server-note:not(.ws-loading)'));
@@ -1575,8 +1574,9 @@ test('search lives in the sidebar and the calendar tab shows rounds by date',asy
     assert.equal(d.querySelectorAll('.ws-it').length,1);assert.ok(d.querySelector('.ws-it .ws-it-name').textContent.startsWith('북쉘프'));
     q.value='전반';q.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('.ws-it').length,2);
     q.value='';q.dispatchEvent(new w.Event('input',{bubbles:true}));
-    // 캘린더: 선택한 테스트의 회차를 날짜 칸에 보여 준다
-    assert.ok([...d.querySelectorAll('[data-ws-tab]')].some(b=>b.dataset.wsTab==='cal'&&!b.hidden));
+    assert.equal(d.querySelector('[data-ws-calendar], [data-studio-nav="calendar"]'),null);
+    d.querySelector('[data-home-project]').click();
+    assert.equal(d.getElementById('v-workspace').dataset.workspaceScreen,'testing');
     d.querySelector('[data-ws-tab="cal"]').click();
     assert.ok(d.querySelector('.ws-calx'));assert.equal(d.querySelectorAll('.ws-cal-h').length,7);
     assert.ok(d.querySelectorAll('.ws-cal-e').length>=1);
