@@ -8,7 +8,13 @@ ActEvent)에 맞췄다. 프론트는 가짜 엔진 대신 이 응답으로 바�
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+
+from app.core.config import (
+    HEURISTIC_COMPLETE,
+    HEURISTIC_IMPORTANCE,
+    HEURISTIC_LABELS,
+)
 
 
 class AskResultOut(BaseModel):
@@ -80,6 +86,84 @@ class RunMetaOut(BaseModel):
     failed_personas: int = 0
 
 
+class HeuristicCriterionInfo(BaseModel):
+    key: str
+    name: str  # 화면에 쓰는 한국어 이름 (닐슨 휴리스틱을 통합한 8개 기준)
+    description: str
+
+
+class HeuristicCriterionOut(BaseModel):
+    label: str  # HEURISTIC_LABELS: 좋음 · 보통 · 나쁨 · 판단불가
+    evidence: str  # 근거 문장. 화면 id(V1..)나 '전체 흐름'을 짚는다
+    importance: str  # HEURISTIC_IMPORTANCE: 이 사람에게 얼마나 중요한 기준인가
+    importance_reason: str
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value: str) -> str:
+        if value not in HEURISTIC_LABELS:
+            raise ValueError("정해진 라벨이 아닙니다")
+        return value
+
+    @field_validator("importance")
+    @classmethod
+    def _importance(cls, value: str) -> str:
+        if value not in HEURISTIC_IMPORTANCE:
+            raise ValueError("정해진 중요도가 아닙니다")
+        return value
+
+
+class HeuristicScreenRef(BaseModel):
+    id: str  # 평가가 쓴 화면 id (V1, V2 ...). 탐색 기록의 화면 id 와 다르다
+    label: str  # 화면 이름(페이지 제목)
+
+
+class HeuristicCommentOut(BaseModel):
+    screen: str  # HeuristicScreenRef.id
+    comment: str
+
+
+class HeuristicOpinionsOut(BaseModel):
+    screen_comments: list[HeuristicCommentOut]
+    liked: str
+    disliked: str
+    suggestion: str
+
+
+class HeuristicPersonaOut(BaseModel):
+    """한 사람의 휴리스틱 평가. AI 페르소나의 응답(Synthetic User Response)이다."""
+
+    persona_id: int  # personas.id (PersonaResultOut.id 와 같다)
+    screens: list[HeuristicScreenRef]
+    criteria: dict[str, HeuristicCriterionOut]  # 키는 HeuristicOut.criteria 의 key
+    complete: str  # HEURISTIC_COMPLETE: 예 · 아니오 (평가 에이전트의 판단. 탐색 결과와 별개다)
+    complete_reason: str
+    drop_screen: str = ""
+    drop_reason: str = ""  # 8개 이탈 이유 중 하나, 완주하면 빈 문자열
+    opinions: HeuristicOpinionsOut
+
+    @field_validator("complete")
+    @classmethod
+    def _complete(cls, value: str) -> str:
+        if value not in HEURISTIC_COMPLETE:
+            raise ValueError("예 또는 아니오여야 합니다")
+        return value
+
+
+class HeuristicOut(BaseModel):
+    """
+    탐색을 마친 사람마다 닐슨 휴리스틱을 통합한 8개 기준으로 매긴 평가. 평가 에이전트가 따로 낸
+    결과이며 탐색 에이전트의 관찰과 섞지 않는다. 정확도는 실제 사람과 대조하기 전이다.
+    """
+
+    rev: str  # 평가 프롬프트 개정 번호
+    criteria: list[HeuristicCriterionInfo]  # 8개 기준 정의(순서 고정)
+    results: list[HeuristicPersonaOut]
+    # 기준 key -> 라벨 -> 사람 수. 사람이 없어도 모든 칸을 0으로 채운다
+    summary: dict[str, dict[str, int]]
+    failed_personas: int = 0  # 평가 호출이 끝내 실패한 사람 수(탐색 결과와는 무관)
+
+
 class ReportOut(BaseModel):
     source: Literal["live", "local-demo"] = "live"
     study_id: int
@@ -92,3 +176,5 @@ class ReportOut(BaseModel):
     engine: Literal["rule", "llm"] | None = None
     saved_at: datetime | None = None
     meta: RunMetaOut | None = None
+    # 휴리스틱 평가. 평가하지 않은 실행(규칙 기반, 예전 실행, 기능을 끈 경우)은 None
+    heuristic: HeuristicOut | None = None

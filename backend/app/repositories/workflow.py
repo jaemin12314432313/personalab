@@ -154,6 +154,19 @@ async def evidence(session, run_id, persona_id=None):
     return list(await session.scalars(q.order_by(BrowserEvidence.id)))
 
 
+async def evidence_rows(session, run_id, persona_id):
+    """
+    한 사람이 본 화면과 행동 판단: (turn, screen_json, action_json) 목록, turn 순. 화면 캡처 이미지
+    열은 읽지 않는다(휴리스틱 평가는 텍스트만 쓴다).
+    """
+    rows = await session.execute(
+        select(BrowserEvidence.turn, BrowserEvidence.screen_json, BrowserEvidence.action_json)
+        .where(BrowserEvidence.run_id == run_id, BrowserEvidence.persona_id == persona_id)
+        .order_by(BrowserEvidence.turn)
+    )
+    return [(turn, screen or {}, action or {}) for turn, screen, action in rows]
+
+
 async def annotations(session, run_id):
     """
     행동 기록에 같이 남은 걱정(예전 기록)과 UX 관찰(observations)만 가볍게 읽는다. 이미지 열은 읽지

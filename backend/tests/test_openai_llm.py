@@ -59,6 +59,17 @@ def test_openai_sends_strict_server_only_payload(transport):
     assert "test-secret-not-real" not in calls[0].content.decode()
 
 
+def test_output_token_limit_can_be_raised_per_call_only(transport):
+    """응답이 긴 호출(휴리스틱 평가)만 한도를 올린다. 지정하지 않은 호출은 기본 한도 그대로다."""
+    calls, responses = transport
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+    responses.extend([success({"ok": True}), success({"ok": True})])
+    llm.call_llm("rules", ["persona"], schema, max_output_tokens=4000)
+    llm.call_llm("rules", ["persona"], schema)
+    assert json.loads(calls[0].content)["max_output_tokens"] == 4000
+    assert json.loads(calls[1].content)["max_output_tokens"] == llm.settings.llm_max_output_tokens
+
+
 @pytest.mark.parametrize(
     "status,code",
     [
