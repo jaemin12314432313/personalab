@@ -147,13 +147,26 @@ test('compact report bounds long lists, separates coverage and preserves full ev
 
 test('compact interview keeps one composer, preserves per-person history and exposes LLM transmission cost',async()=>withReport(async({fixture,dom,mount})=>{
  const s=fixture(),id=s.results.find(r=>r.act).id;let sent;
+ const next=s.results.find(r=>r.act&&r.id!==id).id;
+ s.personas.find(p=>p.id===id).attributes.audience_traits={privacy_concern:4,generative_ai_familiarity:'이용',digital_skills:'충분'};
+ s.personas.find(p=>p.id===next).attributes.audience_traits={generative_ai_familiarity:'모름'};
  const view=mount('a',s,{compact:true,independentInterview:true,canUseLlm:()=>true,loadInterview:async()=>({messages:[],llm_allowed:true}),askInterview:async(person,question,mode)=>{sent={person,question,mode};return {question,answer:'저장된 맥락에서 답했습니다.',mode};}}),host=dom.window.document.getElementById('a');
  view.selectPersona(id,'interview');await new Promise(r=>setTimeout(r,0));
+ const trait=key=>host.querySelector(`[data-interview-trait="${key}"]`);
+ assert.equal(host.querySelectorAll('[data-interview-trait]').length,8);
+ assert.equal(trait('privacy_concern').querySelector('strong').textContent,'4점');
+ assert.equal(trait('privacy_concern').querySelectorAll('i').length,5);
+ assert.equal(trait('digital_skills').querySelector('strong').textContent,'충분');
+ assert.equal(trait('generative_ai_familiarity').querySelector('strong').textContent,'써봤어요');
+ assert.equal(trait('learning_ease').querySelector('strong').textContent,'미등록');
+ assert.equal(trait('learning_ease').querySelector('[data-current]'),null);
  assert.equal(host.querySelectorAll('textarea').length,1);assert.ok(host.querySelectorAll('[data-rv-question]').length<=2);assert.equal(host.querySelector('.rv-chat-intro'),null);assert.ok(host.querySelector('.rv-tabs').hidden);
  const mode=host.querySelector('[data-rv-mode]');mode.value='llm';mode.dispatchEvent(new dom.window.Event('change',{bubbles:true}));assert.ok(host.querySelector('.rv-mode-warning').textContent.includes('모델에 전송'));assert.ok(host.querySelector('.rv-mode-warning').textContent.includes('토큰 사용'));
  const input=host.querySelector('[data-rv-input]');input.value='어디서 멈췄나요?';input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));host.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await new Promise(r=>setTimeout(r,0));
  assert.equal(sent.mode,'llm');assert.equal(sent.person,id);assert.ok(host.querySelector('.rv-messages').textContent.includes('저장된 맥락'));assert.equal(host.querySelector('.rv-question-chips'),null);assert.equal(host.querySelector('[data-rv-input]').value,'');
- const next=s.results.find(r=>r.act&&r.id!==id).id,select=host.querySelector('[data-rv-select-person]');select.value=String(next);select.dispatchEvent(new dom.window.Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,0));assert.ok(!host.querySelector('.rv-messages').textContent.includes('저장된 맥락'));assert.equal(host.querySelector('[data-rv-mode]').value,'llm');
+ const select=host.querySelector('[data-rv-select-person]');select.value=String(next);select.dispatchEvent(new dom.window.Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,0));assert.ok(!host.querySelector('.rv-messages').textContent.includes('저장된 맥락'));assert.equal(host.querySelector('[data-rv-mode]').value,'llm');
+ assert.equal(trait('generative_ai_familiarity').querySelector('strong').textContent,'몰라요');
+ assert.equal(trait('privacy_concern').querySelector('strong').textContent,'미등록');
 }));
 
 test('system-forced NAVIGATION_LOST is not a user drop, but a persona-chosen abandon with the same code is',async()=>withReport(async({model})=>{

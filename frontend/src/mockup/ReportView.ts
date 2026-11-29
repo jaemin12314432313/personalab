@@ -11,6 +11,7 @@ import { DECISIONS, getDecision, setDecision } from './ReportDecision';
 import './report.css';
 import { printReport } from './ReportPrint';
 import { portraitMarkup, displayAttributes } from './DisplayPersona';
+import { audienceTraits, traitValueLabel } from './AudienceTraits';
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 type Tab = 'overview' | 'records' | 'coverage' | 'interview';
@@ -200,18 +201,21 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     return `<section class="rv-compact-coverage"><div class="rv-section-heading"><h2>확인 범위</h2><p>구조 수집과 실제 방문은 다릅니다.</p></div><div class="rv-record-table"><table><thead><tr><th>페이지</th><th>${c?'구조 수집':'등록 상태'}</th><th>실제 방문</th><th><span class="sr-only">근거 보기</span></th></tr></thead><tbody>${rows.slice(coveragePage*6,coveragePage*6+6).map((p,j)=>`<tr><td><strong>${esc(p.label)}</strong><small class="rv-url" title="${esc(p.url)}">${esc(p.url)}</small></td><td>${!c?'등록됨':p.state==='loaded'?'확인':p.state==='error'?'접근 실패':'미확인'}</td><td>${p.visitors.length?`${p.visitors.length}명`:'방문 없음'}</td><td>${p.visitors.length?c?`<button type="button" class="rv-text-link" data-rv-site="${coveragePage*6+j}">근거 보기 ↗</button>`:`<button type="button" class="rv-text-link" data-rv-coverage="${esc(p.url)}">근거 보기 ↗</button>`:''}</td></tr>`).join('')||'<tr><td colspan="4">확인 범위가 없습니다.</td></tr>'}</tbody></table></div>${pager('coverage',coveragePage,rows.length,6)}<p class="rv-muted">${c?.map.limit_reached?'수집 한도에서 멈춘 목록입니다. ':''}발견한 범위 기준이며 사이트 전체를 확인했다는 의미는 아닙니다.${c?.extras.length?` 목록 밖에서 추가로 방문한 주소 ${c.extras.length}개.`:''}</p></section>`;
   }
   // 인터뷰에서 현재 페르소나의 프로필과 탐색 기록을 함께 보여 준다.
-  const MEter:Record<string,number>={낮음:25,중간:55,높음:85};
   function idCard(){
     const p=study.personas.find(p=>p.id===person),r=result(),a=p?displayAttributes(p.attributes):null,label=p?personaId(p):r?.persona_id||'기록 없음';
     const path=r?.act?.path||[],total=Math.max(path.length,study.screens.length,1),dropped=outcome(r)==='drop';
     const segs=Array.from({length:total},(_,i)=>`<i class="${i<path.length?(dropped&&i===path.length-1?'x':''):'o'}"></i>`).join('');
     const last=r?.act?screenTitle(study,r.act.end.screen||path.at(-1)||''):'';
-    const trait=(name:string,v:string)=>`<div class="id-trait"><span>${name}</span><i><b style="width:${MEter[v]??0}%"></b></i><em>${esc(v)}</em></div>`;
+    const traits = a ? audienceTraits.map(scale => {
+      const value = a.audience_traits?.[scale.key];
+      const levels = scale.values.map(level => `<i${level === value ? ' data-current' : ''}></i>`).join('');
+      return `<div class="id-trait" data-interview-trait="${scale.key}"><dt>${scale.label}</dt><dd><span class="id-trait-scale" aria-hidden="true">${levels}</span><strong>${value === undefined ? '미등록' : esc(traitValueLabel(scale, value))}</strong></dd></div>`;
+    }).join('') : '';
     return `<aside class="rv-interview-context id-card" aria-labelledby="${uid}-profile-title">
       <h2 class="id-top" id="${uid}-profile-title">페르소나 프로필</h2>
       <label class="rv-person-select">대화할 페르소나<select data-rv-select-person>${study.personas.map(p=>`<option value="${p.id}" ${person===p.id?'selected':''} ${study.results.find(r=>r.id===p.id)?.act?'':'disabled'}>${esc(personaId(p))} · ${p.attributes.profile.age}세 · ${esc(p.attributes.profile.job_group)}</option>`).join('')}</select></label>
       <div class="rv-identity id-who">${a?portraitMarkup(a,'id-portrait'):`<span class="id-portrait persona-no-photo">AI</span>`}<div><strong>${esc(label)}</strong><span>${p?`${p.attributes.profile.age}세${a?.profile.sex?` · ${esc(a.profile.sex)}`:''} · ${esc(p.attributes.profile.job_group)}${a?.profile.region?` · ${esc(a.profile.region)}`:''}`:''}</span></div></div>
-      ${a?`<div class="id-traits">${trait('디지털 친숙도',String(a.traits.digital))}${trait('새 기능 친숙도',String(a.traits.novelty))}${trait('개인정보 우려',String(a.traits.privacy))}</div>`:''}
+      ${traits ? `<dl class="id-traits" aria-label="페르소나 특성">${traits}</dl>` : ''}
       <section class="id-record" aria-labelledby="${uid}-path-title">
         <div class="id-record-head"><h3 id="${uid}-path-title">탐색 기록</h3>${badge(r)}</div>
         <div class="id-path" aria-label="탐색 경로"><div class="id-segs" aria-hidden="true">${segs}</div><small>${r?.act?`${esc(screenTitle(study,path[0]||''))} → ${esc(screenTitle(study,path.at(-1)||''))} · 기록 ${r.act.events.length}건`:'탐색 기록 없음'}</small></div>
