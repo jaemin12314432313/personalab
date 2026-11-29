@@ -235,6 +235,43 @@ test('entry goes through workspace and new study keeps the previous draft',async
   });
 });
 
+test('history quota retries with compression and restores the full draft',async()=>{
+  await environment(async({dom,mount})=>{
+    const activeKey='personalab-connected-mockup-v1:user:7';
+    const historyKey=activeKey+':history';
+    const storage=dom.window.Storage.prototype, original=storage.setItem;
+    let attempts=0;
+    storage.setItem=function(key,value){
+      if(key===historyKey&&value.length>2048){
+        attempts++;
+        throw new dom.window.DOMException('Raw quota test error', 'QuotaExceededError');
+      }
+      return original.call(this,key,value);
+    };
+    globalThis.fetch=async(url)=>new Response(JSON.stringify(url.endsWith('/capabilities')?{missing:[]}:[]));
+    dom.window.location.hash='#workspace';mount();const d=dom.window.document;
+    await until(()=>d.getElementById('v-workspace').classList.contains('on'));
+    startNew(d,undefined,'보관할 테스트');await until(()=>dom.window.location.hash==='#product');
+    const description='저장 용량 검증용으로 보존할 입력입니다. '.repeat(300).trim();
+    const field=d.getElementById('pdesc');field.value=description;
+    field.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    const id=JSON.parse(dom.window.localStorage.getItem(activeKey)).id;
+    dom.window.location.hash='#workspace';await until(()=>d.getElementById('v-workspace').classList.contains('on'));
+    startNew(d,undefined,'다음 테스트');await until(()=>dom.window.location.hash==='#product');
+    assert.ok(attempts>0);
+    assert.match(dom.window.localStorage.getItem(historyKey),/^gzip:v1:/);
+    assert.doesNotMatch(d.getElementById('liveNotice').textContent,/QuotaExceeded|Raw quota/);
+    dom.window.location.hash='#workspace';
+    await until(()=>d.getElementById('v-workspace').classList.contains('on'));
+    const search=d.getElementById('workspaceSearch');search.value='보관할 테스트';
+    search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    const opener=`[data-open-local="${id}"]`;
+    await until(()=>d.querySelector(opener));d.querySelector(opener).click();
+    await until(()=>dom.window.location.hash==='#product');
+    assert.equal(d.getElementById('pdesc').value,description);
+  });
+});
+
 test('workspace opens stored server inputs and results',async()=>{
   await environment(async({dom,mount})=>{
     const calls=[];
@@ -768,6 +805,36 @@ test('management API failure keeps the card and provides a retryable dialog',asy
     d.querySelector('[data-wm-action="trash"]').click();submitManagement(dom);await until(()=>d.getElementById('workspaceManageError').textContent.includes('실행 중'));
     assert.equal(d.getElementById('workspaceManageSubmit').disabled,false);assert.equal(d.querySelectorAll('.ws-it:not(.ws-add)').length,1);assert.equal(d.getElementById('workspaceToast').hidden,true);assert.equal(failures,1);
     d.querySelector('[data-wm-close]').click();assert.equal(d.getElementById('workspaceManageDialog').open,false);
+  });
+});
+
+test('server management succeeds when browser history cannot be written',async()=>{
+  await environment(async({dom,mount})=>{
+    let workspace={display_name:'원본 테스트',archived:false,trashed:false};
+    const storage=dom.window.Storage.prototype, original=storage.setItem;
+    storage.setItem=function(key,value){
+      if(key==='personalab-connected-mockup-v1:user:7:history'){
+        throw new dom.window.DOMException('Raw quota test error', 'QuotaExceededError');
+      }
+      return original.call(this,key,value);
+    };
+    globalThis.fetch=async(url,options={})=>{
+      let data=[];
+      if(url.endsWith('/capabilities'))data={workspace_management_ready:true,missing:[]};
+      else if(url.startsWith('/api/studies?'))data=[{id:55,name:'원본 테스트',status:'draft',root_study_id:55,revision:1,workspace}];
+      else if(url.endsWith('/manage')){
+        workspace={...workspace,display_name:JSON.parse(options.body).name};
+        data={root_study_id:55,affected_study_ids:[55],workspace};
+      }
+      return new Response(JSON.stringify(data));
+    };
+    dom.window.location.hash='#workspace';mount();const d=dom.window.document;
+    await until(()=>d.querySelector('.ws-it [data-wm-action="rename"]'));
+    d.querySelector('.ws-it [data-wm-action="rename"]').click();
+    submitManagement(dom,'이름 변경 성공');
+    await until(()=>!d.getElementById('workspaceManageDialog').open);
+    assert.ok(d.getElementById('workspaceStudies').textContent.includes('이름 변경 성공'));
+    assert.doesNotMatch(d.getElementById('liveNotice').textContent,/QuotaExceeded|Raw quota/);
   });
 });
 
