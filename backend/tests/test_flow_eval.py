@@ -124,3 +124,21 @@ def test_evaluate_flow_refuses_when_persona_transmission_is_blocked(monkeypatch)
     with pytest.raises(FatalLLMError):
         flow_eval.evaluate_flow("30세 남자 학생이다.", flow)
     assert not called
+
+
+def test_public_flow_eval_hides_completion_judgement_but_keeps_the_rest():
+    """완주 판단 4개 필드만 빼고 나머지(기준 평가, 의견, 화면 이름)는 그대로 내보낸다."""
+    from app.repositories.workflow import public_flow_eval
+
+    saved = {
+        "criteria": {"simplicity": {"label": "나쁨"}},
+        "complete": "아니오",
+        "complete_reason": "중간에 망설일 것 같다",
+        "drop_screen": "S03",
+        "drop_reason": "PRIVACY",
+        "opinions": {"liked": "단순했다"},
+        "screens": {"S03": "정보 입력"},
+    }
+    shown = public_flow_eval(saved)
+    assert set(shown) == {"criteria", "opinions", "screens"}
+    assert saved["complete"] == "아니오"  # 저장된 원본은 건드리지 않는다

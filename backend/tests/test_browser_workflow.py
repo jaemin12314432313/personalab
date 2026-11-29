@@ -1278,4 +1278,7 @@ async def test_flow_evals_are_saved_and_returned_in_report(client, session, monk
     assert report["meta"]["flow_eval"]["failed"] == 0
     assert len(report["flow_evals"]) == 2
     one = next(iter(report["flow_evals"].values()))
-    assert one["complete"] == "예" and "S01" in one["screens"]
+    assert "S01" in one["screens"] and len(one["criteria"]) == len(flow_eval.CRITERIA)
+    assert one["opinions"]["liked"] == "단순했다"
+    # 평가 에이전트의 완주 판단은 탐색 에이전트의 실제 행동과 어긋날 수 있어 응답에 싣지 않는다
+    assert not {"complete", "complete_reason", "drop_screen", "drop_reason"} & set(one)

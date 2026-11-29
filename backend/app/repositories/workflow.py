@@ -41,10 +41,26 @@ async def save_run_meta(session, study_id, run_id, meta):
     await session.commit()
 
 
+# 평가 에이전트의 완주 판단은 탐색 에이전트의 실제 행동과 어긋날 수 있다(P003: 평가는 '아니오',
+# 행동은 포기 없음). 리포트의 완료·이탈 집계는 행동 기록(act)만 쓰므로, 응답에는 싣지 않는다.
+# 저장된 값은 그대로 두고 읽을 때만 거른다. 평가 프롬프트가 바뀌면 이 목록도 같이 본다.
+FLOW_EVAL_HIDDEN_KEYS = ("complete", "complete_reason", "drop_screen", "drop_reason")
+
+
+def public_flow_eval(evaluation: dict) -> dict:
+    return {k: v for k, v in evaluation.items() if k not in FLOW_EVAL_HIDDEN_KEYS}
+
+
 async def flow_evals(session, study_id, run_id):
-    """실행 뒤 흐름 평가(AI·데이터 팀 7개 기준) 결과. 키는 persona id 문자열."""
+    """실행 뒤 흐름 평가(AI·데이터 팀 7개 기준) 결과. 키는 persona id 문자열.
+
+    완주 판단(complete 등)은 내보내지 않는다. 기준별 라벨·근거·중요도와 의견만 돌려 준다.
+    """
     row = await get(session, study_id)
-    return ((row.source_json or {}).get("flow_eval") or {}).get(str(run_id)) if row else None
+    saved = ((row.source_json or {}).get("flow_eval") or {}).get(str(run_id)) if row else None
+    if saved is None:
+        return None
+    return {pid: public_flow_eval(e) for pid, e in saved.items() if isinstance(e, dict)}
 
 
 async def save_flow_evals(session, study_id, run_id, evals):
