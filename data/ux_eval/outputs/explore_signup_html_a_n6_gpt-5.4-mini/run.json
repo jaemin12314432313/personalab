@@ -1,0 +1,15 @@
+{
+  "html": "signup_html_a",
+  "entry": "S01.html",
+  "goal": "/S05.html",
+  "task": "Plani에 회원가입을 완료한다",
+  "model": "gpt-5.4-mini",
+  "max_turns": 16,
+  "n": 6,
+  "usage": {
+    "calls": 92,
+    "input_tokens": 458597,
+    "output_tokens": 27597
+  },
+  "seconds": 336
+}

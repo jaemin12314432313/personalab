@@ -1,0 +1,11 @@
+{
+  "model": "gpt-5.4-mini",
+  "prompt_version": "log-v0.1",
+  "n": 4,
+  "usage": {
+    "calls": 6,
+    "input_tokens": 22657,
+    "output_tokens": 6472
+  },
+  "seconds": 27
+}

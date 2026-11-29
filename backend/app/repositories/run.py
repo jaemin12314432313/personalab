@@ -3,7 +3,7 @@
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import RUN_STATUS_DONE
+from app.core.config import PARTICIPANT_AI, RUN_STATUS_DONE
 from app.models import ActLog, AskResponse, Run, RunReport, Study
 
 
@@ -84,6 +84,20 @@ async def list_ask_responses(session: AsyncSession, run_id: int) -> list[AskResp
 
 async def list_act_logs(session: AsyncSession, run_id: int) -> list[ActLog]:
     query = select(ActLog).where(ActLog.run_id == run_id).order_by(ActLog.id)
+    return list(await session.scalars(query))
+
+
+async def list_ai_act_logs(session: AsyncSession, run_id: int, persona_id: int) -> list[ActLog]:
+    """한 AI 페르소나의 행동 기록(저장 순). 휴리스틱 평가가 그 사람의 길을 다시 만들 때 쓴다."""
+    query = (
+        select(ActLog)
+        .where(
+            ActLog.run_id == run_id,
+            ActLog.participant_type == PARTICIPANT_AI,
+            ActLog.participant_id == persona_id,
+        )
+        .order_by(ActLog.id)
+    )
     return list(await session.scalars(query))
 
 

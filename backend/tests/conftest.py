@@ -25,6 +25,17 @@ def pin_llm_engine(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_heuristic_eval_by_default(monkeypatch):
+    """
+    휴리스틱 평가는 사람마다 LLM 호출을 더한다. 기존 테스트가 외부 모델을 부르지 않도록 기본은 끄고,
+    평가를 확인하는 테스트만 켠다(그때도 평가 함수를 모의 객체로 바꾼다).
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "heuristic_eval", False)
+
+
+@pytest.fixture(autouse=True)
 def clear_auth_rate_state():
     from app.services.auth import _attempts
 

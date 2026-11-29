@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+  <defs>
+    <marker id="ar" markerWidth="14" markerHeight="14" refX="11" refY="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 L13 7 L1 13 Z" fill="#2F5D46"/>
+    </marker>
+    <marker id="arr" markerWidth="14" markerHeight="14" refX="11" refY="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 L13 7 L1 13 Z" fill="#C0392B"/>
+    </marker>
+  </defs>
+  <rect width="1600" height="900" fill="#ffffff"/>
+
+  <text x="60" y="85" font-size="40" font-weight="700" fill="#2F5D46">AI 에이전트가 일하는 순서</text>
+
+  <!-- 범례 -->
+  <rect x="1180" y="55" width="26" height="26" rx="5" fill="#2F5D46"/>
+  <text x="1216" y="76" font-size="21" fill="#333">AI가 판단</text>
+  <rect x="1345" y="55" width="26" height="26" rx="5" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="2"/>
+  <text x="1381" y="76" font-size="21" fill="#333">코드가 처리</text>
+
+  <!-- 반복 화살표 (위) -->
+  <path d="M1405 300 L1405 235 L490 235 L490 298" fill="none" stroke="#2F5D46" stroke-width="3.5" stroke-dasharray="9 6" marker-end="url(#ar)"/>
+  <text x="948" y="222" font-size="22" font-weight="700" fill="#2F5D46" text-anchor="middle">끝날 때까지 반복</text>
+
+  <!-- 1 카드 -->
+  <rect x="60" y="300" width="250" height="150" rx="16" fill="#E6EFE9" stroke="#2F5D46" stroke-width="4"/>
+  <circle cx="92" cy="332" r="17" fill="#2F5D46"/>
+  <text x="92" y="339" font-size="20" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+  <text x="185" y="387" font-size="30" font-weight="700" fill="#2F5D46" text-anchor="middle">페르소나 카드</text>
+  <text x="185" y="424" font-size="21" fill="#444" text-anchor="middle">한 사람의 설명 글</text>
+
+  <!-- 2 프롬프트 -->
+  <rect x="365" y="300" width="250" height="150" rx="16" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="3"/>
+  <circle cx="397" cy="332" r="17" fill="#8A8F8A"/>
+  <text x="397" y="339" font-size="20" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+  <text x="490" y="387" font-size="30" font-weight="700" fill="#222" text-anchor="middle">질문 만들기</text>
+  <text x="490" y="424" font-size="21" fill="#444" text-anchor="middle">카드 + 화면 + 규칙</text>
+
+  <!-- 3 AI -->
+  <rect x="670" y="300" width="250" height="150" rx="16" fill="#2F5D46"/>
+  <circle cx="702" cy="332" r="17" fill="#ffffff"/>
+  <text x="702" y="339" font-size="20" font-weight="700" fill="#2F5D46" text-anchor="middle">3</text>
+  <text x="795" y="387" font-size="32" font-weight="700" fill="#ffffff" text-anchor="middle">AI</text>
+  <text x="795" y="424" font-size="21" fill="#E6EFE9" text-anchor="middle">무엇을 누를까?</text>
+
+  <!-- 4 검사 -->
+  <rect x="975" y="300" width="250" height="150" rx="16" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="3"/>
+  <circle cx="1007" cy="332" r="17" fill="#8A8F8A"/>
+  <text x="1007" y="339" font-size="20" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+  <text x="1100" y="387" font-size="30" font-weight="700" fill="#222" text-anchor="middle">답 검사</text>
+  <text x="1100" y="424" font-size="21" fill="#444" text-anchor="middle">규칙에 맞나?</text>
+
+  <!-- 5 실행 -->
+  <rect x="1280" y="300" width="250" height="150" rx="16" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="3"/>
+  <circle cx="1312" cy="332" r="17" fill="#8A8F8A"/>
+  <text x="1312" y="339" font-size="20" font-weight="700" fill="#fff" text-anchor="middle">5</text>
+  <text x="1405" y="387" font-size="30" font-weight="700" fill="#222" text-anchor="middle">실행</text>
+  <text x="1405" y="424" font-size="21" fill="#444" text-anchor="middle">누르고 새 화면 보기</text>
+
+  <!-- 가로 화살표 -->
+  <line x1="312" y1="375" x2="362" y2="375" stroke="#2F5D46" stroke-width="4" marker-end="url(#ar)"/>
+  <line x1="617" y1="375" x2="667" y2="375" stroke="#2F5D46" stroke-width="4" marker-end="url(#ar)"/>
+  <line x1="922" y1="375" x2="972" y2="375" stroke="#2F5D46" stroke-width="4" marker-end="url(#ar)"/>
+  <line x1="1227" y1="375" x2="1277" y2="375" stroke="#2F5D46" stroke-width="4" marker-end="url(#ar)"/>
+
+  <!-- 틀리면 다시 -->
+  <path d="M1100 450 L1100 535 L490 535 L490 452" fill="none" stroke="#C0392B" stroke-width="3.5" stroke-dasharray="9 6" marker-end="url(#arr)"/>
+  <text x="795" y="522" font-size="22" font-weight="700" fill="#C0392B" text-anchor="middle">틀리면 다시 묻기</text>
+
+  <!-- 기록 -->
+  <line x1="1405" y1="450" x2="1405" y2="598" stroke="#2F5D46" stroke-width="4" marker-end="url(#ar)"/>
+  <rect x="1280" y="600" width="250" height="120" rx="16" fill="#F1F2F1" stroke="#B9BDB9" stroke-width="3"/>
+  <text x="1405" y="652" font-size="30" font-weight="700" fill="#222" text-anchor="middle">기록</text>
+  <text x="1405" y="690" font-size="21" fill="#444" text-anchor="middle">한 줄씩 저장</text>
+
+  <!-- 핵심 메시지 -->
+  <text x="800" y="830" font-size="32" font-weight="700" fill="#2F5D46" text-anchor="middle">AI가 하는 일은 3번 하나뿐, 나머지는 모두 코드가 한다</text>
+</svg>

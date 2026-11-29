@@ -6,8 +6,9 @@ from app.core.db import get_session
 from app.repositories import run as run_repo
 from app.repositories import study as study_repo
 from app.repositories import workflow as workflow_repo
-from app.schemas.report import PersonaResultOut, ReportOut, RunMetaOut
+from app.schemas.report import HeuristicOut, PersonaResultOut, ReportOut, RunMetaOut
 from app.schemas.run import RunOut
+from app.services import heuristic
 from app.services.report import build_results, detect_engine
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -19,6 +20,13 @@ async def _meta(session, run):
         return None
     data = await workflow_repo.run_meta(session, run.study_id, run.id)
     return RunMetaOut.model_validate(data) if data else None
+
+
+async def _heuristic(session, run) -> HeuristicOut | None:
+    """휴리스틱 평가. 평가하지 않은 실행(규칙 기반·예전 실행·기능을 끈 경우)은 None."""
+    if run.mode != "act":
+        return None
+    return heuristic.from_run_meta(await workflow_repo.run_meta(session, run.study_id, run.id))
 
 
 @router.get("/{run_id}/status", response_model=RunOut)
@@ -60,6 +68,7 @@ async def run_report(
             outcome=snapshot.outcome,
             saved_at=snapshot.built_at,
             meta=await _meta(session, run),
+            heuristic=await _heuristic(session, run),
         )
     personas = await study_repo.list_personas(session, run.study_id)
     asks = await run_repo.list_ask_responses(session, ask.id) if ask else []
@@ -79,4 +88,5 @@ async def run_report(
         ),
         engine=detect_engine(live),
         meta=await _meta(session, run),
+        heuristic=await _heuristic(session, run),
     )

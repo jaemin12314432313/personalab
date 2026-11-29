@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import (
+    HEURISTIC_PROMPT_REV,
     OPENAI_DEFAULT_MODEL,
     PROMPT_REVISION,
     REPORT_RULES_VERSION,
@@ -18,7 +19,7 @@ from app.core.db import SessionLocal
 from app.repositories import run as run_repo
 from app.repositories import study as study_repo
 from app.repositories import workflow as workflow_repo
-from app.services import browser, rule_agent, site_map
+from app.services import browser, heuristic, rule_agent, site_map
 from app.services.act.decide import decide_step
 from app.services.act.loop import agent_loop
 from app.services.ask.answer import ask_persona, check_ask
@@ -77,8 +78,30 @@ async def save_report_snapshot(session: AsyncSession, run, outcome: str) -> None
         log.exception("결과 스냅샷 저장 실패 run_id=%s", run.id)
 
 
-async def persist_run_meta(session: AsyncSession, run, meta: dict, sink, failed: int) -> None:
-    """실행 조건과 사용량을 남긴다. 실패해도 실행 결과에는 영향이 없다."""
+async def evaluate_heuristic(
+    session: AsyncSession, run_id: int, persona, card_text: str, task_text: str
+) -> dict | None:
+    """탐색을 마친 한 사람의 기록을 휴리스틱 8개 기준으로 평가한다. 지나간 화면이 없으면 None.
+
+    LLM 호출은 동기라 스레드로 넘긴다. 실패하면 LLMError 를 그대로 올린다(부르는 쪽이 격리한다).
+    """
+    evidence = await workflow_repo.evidence_rows(session, run_id, persona.id)
+    logs = await run_repo.list_ai_act_logs(session, run_id, persona.id)
+    screens = heuristic.build_journey(evidence, logs)
+    if not screens:
+        return None
+    result = await asyncio.to_thread(heuristic.evaluate, card_text, task_text, screens)
+    return heuristic.record_of(persona.id, screens, result)
+
+
+async def persist_run_meta(
+    session: AsyncSession, run, meta: dict, sink, failed: int, heuristic_data: dict | None = None
+) -> None:
+    """실행 조건과 사용량을 남긴다. 실패해도 실행 결과에는 영향이 없다.
+
+    휴리스틱 평가 결과도 여기에 함께 넣는다. 사람마다 따로 저장하면 동시에 도는 사람들이 같은 JSON
+    행을 동시에 고치게 되므로, 모아 두었다가 한 번에 저장한다(DB 구조 변경 없이).
+    """
     if run.mode != "act":
         return
     try:
@@ -87,6 +110,8 @@ async def persist_run_meta(session: AsyncSession, run, meta: dict, sink, failed:
             "usage": sink.snapshot() if meta["engine"] == "llm" else None,
             "failed_personas": failed,
         }
+        if heuristic_data is not None:
+            data["heuristic"] = heuristic_data
         await workflow_repo.save_run_meta(session, run.study_id, run.id, data)
     except Exception:
         await session.rollback()
@@ -100,10 +125,26 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
     sink = start_usage()
     run_meta: dict = {"engine": "rule", "model": None, "prompt_rev": PROMPT_REVISION}
     failures: list[tuple[int, str]] = []
+    # 휴리스틱 평가: 탐색을 마친 사람마다 한 번. 결과는 모아 두었다가 run_meta 에 한 번에 저장한다
+    heuristic_on = False
+    heuristic_records: list[dict] = []
+    heuristic_failures: list[tuple[int, str]] = []
+
+    def heuristic_data() -> dict | None:
+        if not heuristic_on:
+            return None
+        return {
+            "rev": HEURISTIC_PROMPT_REV,
+            "results": heuristic_records,
+            "failed_personas": len(heuristic_failures),
+        }
+
     try:
         if await study_repo.study_source(session, run.study_id) == "local-demo":
             raise RuntimeError("로컬 점검 예시는 유료 실행에 사용하지 않습니다.")
         rule = rule_agent.use_rule_engine() and run.mode == "act"
+        # LLM 엔진으로 실제 브라우저를 탐색할 때만 평가한다(규칙 기반 체험 기록은 평가하지 않는다)
+        heuristic_on = settings.heuristic_eval and run.mode == "act" and not rule
         if not rule:
             require_persona_transmission()
             run_meta = {
@@ -201,6 +242,22 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
                         else {"allow_revisit": True}
                     ),
                 )
+                if heuristic_on and not await cancelled_on(sess):
+                    # 평가가 실패해도 이미 저장된 탐색 기록과 그 사람의 결과는 그대로다
+                    try:
+                        record = await evaluate_heuristic(
+                            sess, run.id, persona, attrs.get("card_text") or "", task_text
+                        )
+                        if record is not None:
+                            heuristic_records.append(record)
+                    except LLMError as error:
+                        heuristic_failures.append((persona.id, str(error)))
+                        log.warning(
+                            "휴리스틱 평가 실패(탐색 결과는 유지) run_id=%s persona_id=%s: %s",
+                            run_id,
+                            persona.id,
+                            error,
+                        )
             else:
                 product_row = None if rule else await study_repo.get_product(sess, run.study_id)
                 task_text = (
@@ -283,7 +340,7 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
         if failures and len(failures) >= total:
             raise LLMError(f"모든 페르소나의 실행이 실패했습니다. 첫 오류: {failures[0][1]}")
         await run_repo.set_run_state(session, run, status=RUN_STATUS_DONE)
-        await persist_run_meta(session, run, run_meta, sink, len(failures))
+        await persist_run_meta(session, run, run_meta, sink, len(failures), heuristic_data())
         if failures:
             await workflow_repo.set_control(
                 session,
@@ -299,7 +356,9 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
         failed_run = await run_repo.get_run(session, run_id)
         if failed_run is not None:
             await run_repo.set_run_state(session, failed_run, status=RUN_STATUS_FAILED)
-            await persist_run_meta(session, failed_run, run_meta, sink, len(failures))
+            await persist_run_meta(
+                session, failed_run, run_meta, sink, len(failures), heuristic_data()
+            )
             await save_report_snapshot(
                 session,
                 failed_run,
