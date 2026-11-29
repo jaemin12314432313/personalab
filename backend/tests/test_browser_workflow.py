@@ -1268,6 +1268,7 @@ async def test_flow_evals_are_saved_and_returned_in_report(client, session, monk
         return await original(*args, decide=decide, **kw)
 
     monkeypatch.setattr(runner, "require_persona_transmission", lambda: None)
+    monkeypatch.setattr(flow_eval, "require_persona_transmission", lambda: None)
     monkeypatch.setattr(runner.rule_agent, "use_rule_engine", lambda: False)
     monkeypatch.setattr(browser, "explore", simulated)
     monkeypatch.setattr(flow_eval, "call_llm", fake_call)

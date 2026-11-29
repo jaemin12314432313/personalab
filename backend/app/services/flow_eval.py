@@ -10,7 +10,7 @@
 import re
 
 from app.core.config import DROP_REASONS
-from app.services.llm import call_llm
+from app.services.llm import call_llm, require_persona_transmission
 
 FLOW_EVAL_VERSION = "ux_eval-v0.6/path-1"
 
@@ -306,6 +306,7 @@ def check_eval(out: dict, flow: dict) -> str | None:
 
 def evaluate_flow(card_text: str, flow: dict) -> dict:
     """페르소나 한 명의 흐름 평가. 검증을 통과할 때까지 call_llm이 다시 묻는다."""
+    require_persona_transmission()  # 카드를 외부 AI에 보내므로 다른 AI 호출과 같이 서비스 안에서 확인한다
     out = call_llm(
         SYSTEM,
         [f"[페르소나]\n{card_text}", f"[화면 흐름]\n{render_flow(flow)}"],

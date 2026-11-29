@@ -108,3 +108,19 @@ def test_evaluate_flow_passes_token_limit_and_adds_screen_names(monkeypatch):
     out = flow_eval.evaluate_flow("30대 직장인", flow)
     assert seen == {"tokens": flow_eval.MAX_OUTPUT_TOKENS, "check": None}
     assert out["screens"] == {"S01": "시작", "S02": "가입"}
+
+
+def test_evaluate_flow_refuses_when_persona_transmission_is_blocked(monkeypatch):
+    """카드 외부 전송이 막혀 있으면 평가 호출 전에 거부한다(다른 AI 호출 경로와 같은 규칙)."""
+    import pytest
+
+    from app.core.config import settings
+    from app.services.llm import FatalLLMError
+
+    flow = flow_eval.build_flow("가입", EVIDENCE)
+    called = []
+    monkeypatch.setattr(flow_eval, "call_llm", lambda *a, **k: called.append(1))
+    monkeypatch.setattr(settings, "allow_persona_transmission", False)
+    with pytest.raises(FatalLLMError):
+        flow_eval.evaluate_flow("30세 남자 학생이다.", flow)
+    assert not called
