@@ -163,3 +163,11 @@
 /* 리포트 개요 그리드의 단일 열이 가로 스크롤 차트의 최소 폭을 따라 늘어나지 않게 한다 */
 #liveReport .rp-wrap,.rp-wrap{grid-template-columns:minmax(0,1fr)}
 .rc-wrap{min-width:0}
+
+/* 휴리스틱 평가 카드 */
+.hv{margin-top:36px}.hv-legend{display:flex;gap:14px;font-size:11px;color:#807b70;margin:14px 0 8px}.hv-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+.hv-row{border-top:1px solid #e6e4dd;padding:0}.hv-row:last-of-type{border-bottom:1px solid #e6e4dd}.hv-row>summary{display:grid;grid-template-columns:150px minmax(0,1fr) 190px;gap:16px;align-items:center;padding:14px 4px;cursor:pointer;list-style:none;font-size:13px}.hv-row>summary::-webkit-details-marker{display:none}
+.hv-bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:#f1eee7}.hv-bar i{display:block}.hv-count{font-size:11px;color:#807b70;text-align:right}
+.hv-bad{background:#d9604f}.hv-mid{background:#e3b04b}.hv-good{background:#5a9d7a}.hv-na{background:#c9c4b8}
+.hv-desc{font-size:12px;color:#807b70;margin:0 4px 10px;line-height:1.8}.hv-evidence{margin:0 4px 14px;padding-left:18px;font-size:12px;color:#5f5a50;line-height:1.9}.hv-evidence b{font-weight:500;color:#141413}.hv-more{list-style:none;color:#999184}
+@media(max-width:1020px){.hv-row>summary{grid-template-columns:1fr}.hv-count{text-align:left}}

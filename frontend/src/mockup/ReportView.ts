@@ -10,6 +10,7 @@ import { chartsMarkup } from './ReportCharts';
 import { DECISIONS, getDecision, setDecision } from './ReportDecision';
 import './report.css';
 import { printReport } from './ReportPrint';
+import { heuristicMarkup } from './HeuristicView';
 import { portraitMarkup, displayAttributes } from './DisplayPersona';
 import { audienceTraits, traitValueLabel } from './AudienceTraits';
 
@@ -103,7 +104,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
   function overview() {
     const active=model.findings[finding];
     return `<div class="rv-findings-layout"><section class="rv-findings"><div class="rv-section-heading"><div><span class="rv-eyebrow">KEY FINDINGS</span><h2>먼저 살펴볼 지점 <small>${model.findings.length}</small></h2></div></div><p class="rv-muted">같은 화면·중단 이유로 묶었어요.<br>관련 인원이 많은 순서입니다.</p><div class="rv-issue-list">${model.findings.map((f,i)=>`<button type="button" data-rv-finding="${i}" data-rv-focus="finding-${i}" aria-pressed="${i===finding}"><span class="rv-issue-top"><span>${String(i+1).padStart(2,'0')} / ${esc(screenTitle(study,f.screen))}</span><span>↗</span></span><strong>${esc(dropLabel(f.code))}</strong><span class="rv-issue-count">${f.records.length}<small> / ${model.records.length}명에서 기록</small></span><span class="rv-mini-bar" aria-hidden="true"><i style="width:${model.records.length?f.records.length/model.records.length*100:0}%"></i></span></button>`).join('') || '<div class="rv-empty-small">집계할 사용자 중단 기록이 없습니다. 목표 도달과 횟수까지 살펴본 기록을 함께 확인하세요.</div>'}</div>
-      ${active?`<div class="rv-related"><span class="rv-eyebrow">관련 페르소나</span><div>${personButtons(active.records.map(r=>r.id))}</div>${askFinding(active)}</div><div class="rv-hypothesis"><span>다음 확인 제안</span><p>${esc(checkHypothesis(active.code))}</p><small>원문에서 이어지는 검토 가설입니다.<br>수정 효과는 별도 테스트로 확인하세요.</small></div>`:''}</section>${evidence()}</div>${study.workflow?.source.site_map?siteCoverageMarkup(study,true):''}${coverage()}`;
+      ${active?`<div class="rv-related"><span class="rv-eyebrow">관련 페르소나</span><div>${personButtons(active.records.map(r=>r.id))}</div>${askFinding(active)}</div><div class="rv-hypothesis"><span>다음 확인 제안</span><p>${esc(checkHypothesis(active.code))}</p><small>원문에서 이어지는 검토 가설입니다.<br>수정 효과는 별도 테스트로 확인하세요.</small></div>`:''}</section>${evidence()}</div>${study.workflow?.source.site_map?siteCoverageMarkup(study,true):''}${coverage()}${heuristicMarkup(study)}`;
   }
   function records() {
     const people=[...study.personas.map(p=>({id:p.id,label:personaId(p),profile:`${p.attributes.profile.age}세 · ${p.attributes.profile.job_group}`})),...study.results.filter(r=>!study.personas.some(p=>p.id===r.id)).map(r=>({id:r.id,label:r.persona_id,profile:'프로필 정보 없음'}))];
