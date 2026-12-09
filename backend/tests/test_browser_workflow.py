@@ -1344,3 +1344,67 @@ async def test_no_heuristic_when_disabled_or_rule_engine(client, session, monkey
     await runner.execute_run(session, run.id)
     report = (await client.get(f"/runs/{run.id}/report")).json()
     assert report["heuristic"] is None  # 평가하지 않은 실행은 지어내지 않고 None
+
+
+async def test_sandbox_origins_open_only_the_listed_addresses(monkeypatch):
+    """SANDBOX_ORIGINS에 적은 주소만 내부 주소 검사를 통과하고 다른 포트는 막힌다."""
+    from app.core.config import settings
+
+    with pytest.raises(browser.BrowserError):
+        await browser.validate_url("http://127.0.0.1:9/api/x")  # 기본은 차단
+    monkeypatch.setattr(settings, "sandbox_origins", "http://127.0.0.1:9, 잘못된값")
+    assert await browser.validate_url("http://127.0.0.1:9/api/x") == "http://127.0.0.1:9/api/x"
+    with pytest.raises(browser.BrowserError):
+        await browser.validate_url("http://127.0.0.1:10/")
+    with pytest.raises(browser.BrowserError):
+        await browser.validate_url("http://169.254.169.254/")
+
+
+async def test_sandbox_origin_allows_post_but_other_origins_stay_blocked(monkeypatch):
+    """샌드박스 주소로 가는 POST만 서버에 도달하고, 지정하지 않은 주소로 가는 POST는 막힌다."""
+    import http.server
+    import threading
+
+    from app.core.config import settings
+
+    hits = {"a": 0, "b": 0}
+
+    def make(name, body):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                hits[name] += 1
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+
+    other = make("b", b"x")
+    sandbox = make("a", b"<title>sandbox</title><h1>sandbox</h1>")
+    sandbox_url = f"http://127.0.0.1:{sandbox.server_port}/"
+    monkeypatch.setattr(settings, "sandbox_origins", sandbox_url)
+    try:
+        async with browser.open_page({"kind": "url", "url": sandbox_url}) as (page, base, blocked):
+            call = (
+                "u => fetch(u, {method: 'POST', body: 'x'})"
+                ".then(r => r.status).catch(() => 'blocked')"
+            )
+            assert await page.evaluate(call, sandbox_url + "api") == 200
+            other_url = f"http://127.0.0.1:{other.server_port}/"
+            assert await page.evaluate(call, other_url) == "blocked"
+        assert hits == {"a": 1, "b": 0}
+    finally:
+        sandbox.shutdown()
+        other.shutdown()

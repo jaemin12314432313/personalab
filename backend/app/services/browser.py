@@ -86,6 +86,20 @@ def normalized(url):
     return urlunsplit((u.scheme, u.netloc, u.path or "/", u.query, u.fragment))
 
 
+def sandbox_origins():
+    """운영자가 SANDBOX_ORIGINS로 지정한 주소들. 잘못된 항목은 무시한다."""
+    found = set()
+    for item in settings.sandbox_origins.split(","):
+        parts = urlsplit(item.strip())
+        if (
+            parts.scheme in ("http", "https")
+            and parts.hostname
+            and not (parts.username or parts.password)
+        ):
+            found.add(origin(item.strip()))
+    return found
+
+
 async def validate_url(url, trusted_origin=None):
     try:
         u = urlsplit(url)
@@ -93,6 +107,8 @@ async def validate_url(url, trusted_origin=None):
             raise ValueError()
         port = u.port or (443 if u.scheme == "https" else 80)
         if trusted_origin and origin(url) == trusted_origin:
+            return url
+        if origin(url) in sandbox_origins():
             return url
         records = await asyncio.to_thread(
             socket.getaddrinfo, u.hostname, port, type=socket.SOCK_STREAM
@@ -306,7 +322,10 @@ async def open_page(source, viewport="desktop", *, navigation_timeout_ms=None):
             async def route(request_route):
                 req = request_route.request
                 try:
-                    if req.method not in ("GET", "HEAD"):
+                    if (
+                        req.method not in ("GET", "HEAD")
+                        and origin(req.url) not in sandbox_origins()
+                    ):
                         raise BrowserError("데이터를 변경하는 요청은 실행하지 않았습니다.")
                     if source["kind"] == "html" and origin(req.url) != base:
                         raise BrowserError("업로드 외부 요청")

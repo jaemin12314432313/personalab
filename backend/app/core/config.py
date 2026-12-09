@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     dev_max_turns: int = 3
 
     local_tools_enabled: bool = False
+    # 운영자가 환경변수로만 지정하는 '샌드박스' 주소(쉼표로 구분, 예: http://127.0.0.1:3000,http://127.0.0.1:8100).
+    # 이 주소는 내부 주소 검사를 건너뛰고, 이 주소로 가는 POST 등 데이터 변경 요청도 허용한다.
+    # 그 밖의 주소는 지금처럼 모두 차단한다. 테스트 전용 데이터가 있는 자기 앱에만 쓴다
+    sandbox_origins: str = ""
     run_mode: str = "live"
     auth_allowed_origins: list[str] = [
         "http://127.0.0.1:5173",
