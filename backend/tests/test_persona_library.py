@@ -95,6 +95,42 @@ def test_parquet_csv_viewer_are_checked_before_import(tmp_path):
         prepare_directory(path.parent, COMMIT, 2)
 
 
+def test_rule_block_is_kept_in_card_and_stored_separately(tmp_path):
+    """점수 v0.4: 카드 끝의 행동 규칙은 card_text에 남고 rule_lines로도 따로 저장된다."""
+    path = fixture_panel(tmp_path)
+    header = "화면에서의 행동 규칙(설계 가설):"
+    rules = [
+        "막히면 도움말이나 주변에 물어보며 계속한다.",
+        "입력 단계가 길어지면 부담을 느끼고 그만둘 수 있다.",
+    ]
+    frame = pd.read_parquet(path)
+    frame["card_text"] = frame["card_text"] + "\n" + header + "\n" + "\n".join(rules)
+    frame.to_parquet(path, index=False)
+    frame.to_csv(path.with_suffix(".csv"), index=False)
+    viewer = path.parent / "viewer.html"
+    data = json.loads(
+        viewer.read_text(encoding="utf-8").removeprefix("const DATA = ").removesuffix(";")
+    )
+    for row in data[path.stem]["rows"]:
+        row["card"]["rules_head"] = [header]
+        row["card"]["rules"] = rules
+    viewer.write_text(
+        "const DATA = " + json.dumps(data, ensure_ascii=False) + ";", encoding="utf-8"
+    )
+    attributes = prepare_directory(path.parent, COMMIT, 2)[0]["entries"][0]["attributes_json"]
+    assert attributes["rule_lines"] == rules
+    assert attributes["card_text"].endswith(rules[-1])
+    assert header not in attributes["behavior_lines"]
+    # 뷰어와 규칙 줄이 다르면 가져오기를 거부한다
+    for row in data[path.stem]["rows"]:
+        row["card"]["rules"] = ["다른 규칙"]
+    viewer.write_text(
+        "const DATA = " + json.dumps(data, ensure_ascii=False) + ";", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="카드 문구"):
+        prepare_directory(path.parent, COMMIT, 2)
+
+
 def test_viewer_mismatch_and_duplicate_ids_are_rejected(tmp_path):
     path = fixture_panel(tmp_path)
     viewer = path.parent / "viewer.html"
@@ -190,3 +226,39 @@ async def test_catalog_auth_ownership_pagination_and_run_snapshot(session, tmp_p
             ] == "테스트 복사본 수정"
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_older_panel_versions_are_hidden_from_listings(session):
+    """같은 panel_key의 이전 버전은 목록·후보에서 빠지고, 지워지지는 않는다."""
+    from app.repositories import audience as audience_repo
+    from app.repositories import persona_library as repo
+
+    def panel(version, ids):
+        return {
+            "panel_key": "panel_hidden_check",
+            "version_hash": version * 64,
+            "source_commit": "0" * 40,
+            "metadata": {},
+            "entries": [
+                {
+                    "source_persona_id": pid,
+                    "profile_hash": pid * 8,
+                    "attributes_json": {
+                        "profile": {"age": 30, "sex": "남", "job_group": "학생"},
+                        "traits": {},
+                        "card_text": "30세 남자 학생이다.",
+                        "source": {"persona_id": pid},
+                    },
+                }
+                for pid in ids
+            ],
+        }
+
+    old_id, _ = await repo.store_panel(session, panel("a", ["O1", "O2"]))
+    new_id, _ = await repo.store_panel(session, panel("b", ["N1", "N2", "N3"]))
+    listed = {p.id: count for p, count in await repo.list_panels(session)}
+    assert new_id in listed and old_id not in listed
+    candidates = await audience_repo.catalog(session)
+    assert all(row.panel_id != old_id for row in candidates)
+    assert sum(row.panel_id == new_id for row in candidates) == 3
+    assert await repo.get_panel(session, old_id) is not None  # 지워지지 않았다

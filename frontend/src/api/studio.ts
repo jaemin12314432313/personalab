@@ -93,7 +93,8 @@ export const createDraft = (name:string) => request<{id:number}>('/studies',{nam
 // images=false: 설정값만 필요한 호출은 화면 캡처 이미지를 빼고 받는다(응답이 수백 KB 줄어든다).
 export const getWorkflow = (id:number, images = true) => request<Workflow>(`/studies/${id}/workflow${images ? '' : '?images=0'}`);
 export const saveWorkflow = (id:number,scope:WorkflowScope) => request<Workflow>(`/studies/${id}/workflow`,{scope});
-export const connectWeb = (id:number,url:string,viewport:string,product_kind:'web'|'ios'|'android'='web') => request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/web`,{url,viewport,product_kind});
+// login은 로그인에 한 번만 쓰이고 서버에 저장되지 않는다. 호출하는 쪽도 상태·저장소에 남기지 않는다
+export const connectWeb = (id:number,url:string,viewport:string,product_kind:'web'|'ios'|'android'='web',login?:{username:string;password:string}) => request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/web`,{url,viewport,product_kind,...(login?{login}:{})});
 export const connectHtml = (id:number,files:{path:string;data:string}[],entry:string,viewport:string,product_kind:'web'|'ios'|'android'='web') => request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/html`,{files,entry,viewport,product_kind});
 export const getRevisions = (id:number) => request<Revision[]>(`/studies/${id}/revisions`);
 // carry=false: 대상 사용자·참여 구성·탐색 범위를 비운 채 새 앱·웹처럼 시작한다(이전 내용은 화면의 '가져오기'로)

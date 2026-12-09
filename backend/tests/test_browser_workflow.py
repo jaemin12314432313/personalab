@@ -419,7 +419,8 @@ async def test_source_inspection_reports_observed_structure_and_missing_content_
         meta["image_count"] == 1 and meta["unloaded_image_count"] == 1 and meta["frame_count"] == 1
     )
     assert meta["html_documents"] == ["index.html", "done.html"] and meta["captured_at"]
-    assert result["observed_screen"]["elements"][0]["href"] == "/done.html"
+    link = next(e for e in result["observed_screen"]["elements"] if e.get("href"))
+    assert link["href"] == "/done.html"
     import json
 
     assert "DO_NOT_EXPOSE_FIELD_VALUE" not in json.dumps(meta) + json.dumps(
@@ -1343,3 +1344,195 @@ async def test_no_heuristic_when_disabled_or_rule_engine(client, session, monkey
     await runner.execute_run(session, run.id)
     report = (await client.get(f"/runs/{run.id}/report")).json()
     assert report["heuristic"] is None  # 평가하지 않은 실행은 지어내지 않고 None
+
+
+async def test_sandbox_origins_open_only_the_listed_addresses(monkeypatch):
+    """SANDBOX_ORIGINS에 적은 주소만 내부 주소 검사를 통과하고 다른 포트는 막힌다."""
+    from app.core.config import settings
+
+    with pytest.raises(browser.BrowserError):
+        await browser.validate_url("http://127.0.0.1:9/api/x")  # 기본은 차단
+    monkeypatch.setattr(settings, "sandbox_origins", "http://127.0.0.1:9, 잘못된값")
+    assert await browser.validate_url("http://127.0.0.1:9/api/x") == "http://127.0.0.1:9/api/x"
+    with pytest.raises(browser.BrowserError):
+        await browser.validate_url("http://127.0.0.1:10/")
+    with pytest.raises(browser.BrowserError):
+        await browser.validate_url("http://169.254.169.254/")
+
+
+async def test_sandbox_origin_allows_post_but_other_origins_stay_blocked(monkeypatch):
+    """샌드박스 주소로 가는 POST만 서버에 도달하고, 지정하지 않은 주소로 가는 POST는 막힌다."""
+    import http.server
+    import threading
+
+    from app.core.config import settings
+
+    hits = {"a": 0, "b": 0}
+
+    def make(name, body):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                hits[name] += 1
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+
+    other = make("b", b"x")
+    sandbox = make("a", b"<title>sandbox</title><h1>sandbox</h1>")
+    sandbox_url = f"http://127.0.0.1:{sandbox.server_port}/"
+    monkeypatch.setattr(settings, "sandbox_origins", sandbox_url)
+    try:
+        async with browser.open_page({"kind": "url", "url": sandbox_url}) as (page, base, blocked):
+            call = (
+                "u => fetch(u, {method: 'POST', body: 'x'})"
+                ".then(r => r.status).catch(() => 'blocked')"
+            )
+            assert await page.evaluate(call, sandbox_url + "api") == 200
+            other_url = f"http://127.0.0.1:{other.server_port}/"
+            assert await page.evaluate(call, other_url) == "blocked"
+        assert hits == {"a": 1, "b": 0}
+    finally:
+        sandbox.shutdown()
+        other.shutdown()
+
+
+def _login_site(port_holder):
+    """아이디·비밀번호 칸과 로그인 버튼이 있는 작은 앱. 맞는 계정이면 토큰을 저장한다."""
+    import http.server
+    import json
+    import threading
+
+    page = (
+        "<title>login</title><div id='box'><input id='u' placeholder='아이디'>"
+        "<input id='p' type='password' placeholder='비밀번호'>"
+        "<button onclick='go()'>로그인 →</button></div><script>"
+        "async function go(){const r=await fetch('/api/login',{method:'POST',"
+        "body:JSON.stringify({u:u.value,p:p.value})});"
+        "if(r.ok){localStorage.setItem('token','abc');box.remove();document.body.append('환영합니다')}"
+        "else{document.body.append('실패')}}</script>"
+    )
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(page.encode())
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
+            ok = body.get("u") == "tester" and body.get("p") == "S3cret!"
+            self.send_response(200 if ok else 401)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}/"
+
+
+async def test_login_returns_only_a_session_and_never_the_password(monkeypatch):
+    import json
+
+    from app.core.config import settings
+
+    server, url = _login_site(None)
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    try:
+        state = await browser.login(url, "tester", "S3cret!")
+        # 로그인된 상태(저장값 토큰)만 남고 계정 정보는 어디에도 없다
+        assert any(item["name"] == "token" for o in state["origins"] for item in o["localStorage"])
+        assert "S3cret!" not in json.dumps(state) and "tester" not in json.dumps(state)
+        with pytest.raises(browser.BrowserError) as wrong:
+            await browser.login(url, "tester", "틀린비밀번호")
+        assert "틀린비밀번호" not in str(wrong.value) and "확인" in str(wrong.value)
+    finally:
+        server.shutdown()
+
+
+async def test_login_is_refused_outside_the_sandbox_and_session_is_reused(monkeypatch):
+    from app.core.config import settings
+    from app.services import sessions
+
+    server, url = _login_site(None)
+    try:
+        # 샌드박스로 지정하지 않으면 로그인 POST가 막혀 로그인할 수 없다
+        monkeypatch.setattr(browser, "BROWSER_LOCAL_PORTS", (server.server_port,))
+        monkeypatch.setattr(settings, "local_tools_enabled", True)
+        with pytest.raises(browser.BrowserError) as blocked:
+            await browser.login(url, "tester", "S3cret!")
+        assert "안전 규칙" in str(blocked.value)
+        # 세션을 저장해 두면 그 테스트에서 연 브라우저가 로그인된 상태로 시작한다
+        monkeypatch.setattr(settings, "sandbox_origins", url)
+        sessions.put(4242, await browser.login(url, "tester", "S3cret!"))
+        with browser.session_for(4242):
+            async with browser.open_page({"kind": "web", "url": url}) as (page, base, blocked_req):
+                assert await page.evaluate("localStorage.getItem('token')") == "abc"
+        with browser.session_for(999):  # 세션이 없는 테스트는 로그인 안 된 상태
+            async with browser.open_page({"kind": "web", "url": url}) as (page, base, blocked_req):
+                assert await page.evaluate("localStorage.getItem('token')") is None
+    finally:
+        sessions.drop(4242)
+        server.shutdown()
+
+
+async def test_connect_with_login_keeps_no_credentials_and_marks_authenticated(
+    client, session, monkeypatch
+):
+    """계정은 로그인에 한 번만 쓰이고, 응답과 저장된 연결 정보 어디에도 남지 않는다."""
+    import json
+
+    from app.core.config import settings
+    from app.services import sessions
+
+    server, url = _login_site(None)
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    sid = (await client.post("/studies", json={"name": "로그인 연결"})).json()["id"]
+    try:
+        body = {
+            "url": url,
+            "viewport": "desktop",
+            "login": {"username": "tester", "password": "S3cret!"},
+        }
+        response = await client.post(f"/studies/{sid}/sources/web", json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["source"]["inspection"]["authenticated"] is True
+        assert sessions.get(sid) is not None
+        stored = json.dumps((await client.get(f"/studies/{sid}/workflow")).json())
+        for text in (response.text, stored):
+            assert "S3cret!" not in text and "tester" not in text
+        # 계정 없이 다시 연결하면 이전 로그인은 쓰지 않는다
+        again = await client.post(
+            f"/studies/{sid}/sources/web", json={"url": url, "viewport": "desktop"}
+        )
+        assert (
+            again.status_code == 200
+            and again.json()["source"]["inspection"]["authenticated"] is False
+        )
+        assert sessions.get(sid) is None
+        # 틀린 비밀번호는 422이고 메시지에 값이 없다
+        bad = await client.post(
+            f"/studies/{sid}/sources/web",
+            json={**body, "login": {"username": "tester", "password": "nope1234"}},
+        )
+        assert bad.status_code == 422 and "nope1234" not in bad.text
+    finally:
+        sessions.drop(sid)
+        server.shutdown()

@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     dev_max_turns: int = 3
 
     local_tools_enabled: bool = False
+    # 운영자가 환경변수로만 지정하는 '샌드박스' 주소(쉼표로 구분, 예: http://127.0.0.1:3000,http://127.0.0.1:8100).
+    # 이 주소는 내부 주소 검사를 건너뛰고, 이 주소로 가는 POST 등 데이터 변경 요청도 허용한다.
+    # 그 밖의 주소는 지금처럼 모두 차단한다. 테스트 전용 데이터가 있는 자기 앱에만 쓴다
+    sandbox_origins: str = ""
     run_mode: str = "live"
     auth_allowed_origins: list[str] = [
         "http://127.0.0.1:5173",
@@ -257,11 +261,16 @@ LOCAL_CHECK_MAX_TURNS = 3
 # 브라우저 기반 UX 탐색의 비용·입력 상한
 BROWSER_TIMEOUT_MS = 15000
 BROWSER_RUN_MAX_TURNS = 30
-BROWSER_MAX_ELEMENTS = 60
+# 한 화면에서 AI에게 넘기는 요소 수. 요소 하나가 약 470자라 늘릴수록 호출당 입력이 커진다.
+# 60은 근거 없이 정한 값이라 실제 서비스(네이버 168개, Duolingo 86개)를 재 보고 150으로 올렸다
+BROWSER_MAX_ELEMENTS = 150
 BROWSER_MAX_TEXT = 6000
 BROWSER_MAX_FILES = 100
 BROWSER_UPLOAD_BYTES = 8 * 1024 * 1024
 BROWSER_LOCAL_PORTS = (3000, 4173, 5173, 8080)
+# 로그인한 브라우저 세션을 서버 메모리에 두는 시간(초). DB·디스크에는 저장하지 않는다
+BROWSER_SESSION_TTL_S = 3600
+BROWSER_LOGIN_SETTLE_MS = 2500
 BROWSER_RUNTIME = Path(__file__).resolve().parents[3] / ".localtools" / "personalab" / "browsers"
 
 SITE_SCAN_MAX_PAGES = 20
@@ -347,11 +356,23 @@ PREFLIGHT_HOVER_SETTLE_MS = 120
 
 # 연결 단계의 직접 URL 구조·이미지 수집. 실제 클릭 탐색은 Act에서 수행한다.
 SNAPSHOT_PAGE_STEP = 24
-SNAPSHOT_TIME_STEP = 20
+SNAPSHOT_TIME_STEP = 30
 SNAPSHOT_CONCURRENCY = 4
 SNAPSHOT_NAVIGATION_MS = 4000
 SNAPSHOT_READY_MS = 600
 SNAPSHOT_CAPTURE_MS = 1500
+# 찍은 이미지가 이보다 작으면 아직 안 그려진 빈 화면으로 보고, 잠시 기다렸다가 다시 찍는다
+# (실제 측정: 빈 화면 약 7KB, 정상 화면 26~28KB)
+# 로그인했거나 샌드박스로 지정한 앱에서만 주소가 안 바뀌는 화면(탭·메뉴)을 눌러 모은다(개수·대기)
+SNAPSHOT_STATE_LIMIT = 8
+SNAPSHOT_STATE_SETTLE_MS = 900
+SNAPSHOT_BLANK_IMAGE_BYTES = 12 * 1024
+SNAPSHOT_BLANK_RETRIES = 2
+SNAPSHOT_BLANK_RETRY_WAIT_MS = 900
+# 다시 찍은 이미지가 이 배수보다 커지지 않으면 화면이 더 변하지 않는 것으로 본다
+SNAPSHOT_BLANK_CHANGE_RATIO = 1.2
+# 주소 모양(첫 경로 + 깊이)이 같은 화면(예: 언어만 다른 학습 페이지)은 이만큼만 수집한다
+SNAPSHOT_SAME_PATTERN_LIMIT = 2
 
 # 실행 중 진입 페이드가 끝나기 전 흰 화면을 저장하지 않도록 유한하게 기다린다.
 BROWSER_ACTION_READY_MS = 1200

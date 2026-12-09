@@ -1424,11 +1424,10 @@ export function mountMockup(root: HTMLElement) {
     const old=study.workflow;study.workflow={study_id:study.serverId||0,root_study_id:old?.root_study_id||study.serverId||0,revision:old?.revision||1,source:{kind,url},scope:{...(old?.scope||defaultScope()),goal_url:'',goal_text:'',scenario:''}};
   }
   function syncProductKind(){
+    // 지금은 웹만 지원한다. 저장된 데이터의 제품 유형(product_kind)은 기본값 web으로 두고 화면에서는 고르지 않는다
     const kind=study.workflow?.scope.product_kind||'web',native=kind!=='web';
-    root.querySelectorAll<HTMLInputElement>('[name="productKind"]').forEach(n=>n.checked=n.value===kind);
-    root.querySelectorAll<HTMLElement>('[data-source-tab="web"],[data-source-tab="html"]').forEach(n=>n.hidden=false);root.querySelector<HTMLElement>('.wf-device')!.hidden=native;
-    if(native)root.querySelector<HTMLDetailsElement>('.wf-more')!.open=true;
-    el('productKindNote').textContent=native?`${kind==='ios'?'iOS':'Android'} 앱용 웹 링크·HTML·Figma·시안 이미지를 연결할 수 있어요. 링크와 HTML은 모바일 크기의 브라우저에서 탐색하며, 설치 앱의 OS 동작은 재현하지 않습니다.`:'실제 웹 주소 또는 개발 전 프로토타입을 연결하세요.';
+    root.querySelectorAll<HTMLElement>('[data-source-tab="web"],[data-source-tab="html"]').forEach(n=>n.hidden=false);
+    const device=root.querySelector<HTMLElement>('.wf-device');if(device)device.hidden=native;
   }
   function switchSource(kind:string){
     for(const key of ['web','html','figma']){el('source'+key[0].toUpperCase()+key.slice(1)).hidden=key!==kind;root.querySelector(`[data-source-tab="${key}"]`)?.setAttribute('aria-pressed',String(key===kind));}
@@ -1457,7 +1456,9 @@ export function mountMockup(root: HTMLElement) {
       if(kind==='sample')viewport='desktop';
       if(kind==='web'){try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol))throw new Error();}catch{throw new Error('HTTP(S) 웹 주소를 입력하세요.');}}
       const server=await ensureDraft();requireSession(owner,id);notice('시작 화면을 연결하고 있어요. 전체 구조 탐색은 연결 후에도 계속 진행됩니다.');
-      const result=kind==='recapture'?await api.recaptureSource(server):kind==='web'?await api.connectWeb(server,url,viewport,productKind):await api.connectHtml(server,payload!.files,payload!.entry,viewport,productKind);
+      const loginUser=root.querySelector<HTMLInputElement>('#sourceLoginUser'),loginPass=root.querySelector<HTMLInputElement>('#sourceLoginPass');
+      const login=kind==='web'&&loginUser?.value.trim()&&loginPass?.value?{username:loginUser.value.trim(),password:loginPass.value}:undefined;
+      let result;try{result=kind==='recapture'?await api.recaptureSource(server):kind==='web'?await api.connectWeb(server,url,viewport,productKind,login):await api.connectHtml(server,payload!.files,payload!.entry,viewport,productKind);}finally{if(loginPass)loginPass.value='';}
       requireSession(owner,id);study.workflow=result;study.screens=result.screens;study.evidence=[];study.task=result.scope.scenario||'주요 화면을 살펴보세요.';study.goal='__browser_goal__';study.status='draft';
       fillProductFromScreens();if(!study.product.features.length)study.product.features=[study.task];
       sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice('시작 화면이 연결됐어요. 다음 페이지에서 구조 탐색 진행과 화면·흐름을 확인하세요.');
@@ -1570,11 +1571,6 @@ export function mountMockup(root: HTMLElement) {
   root.addEventListener('change',event=>{
     const target=event.target as HTMLInputElement;
     if(target.id==='sourceScreenSelect'){sourceScreenId=target.value;renderSourceRecognition();return;}
-    if(target.name==='productKind'){
-      if(study.runs?.act||study.runs?.ask){syncProductKind();return;}
-      if(!study.workflow)setManualSource();study.workflow!.scope.product_kind=target.value as 'web'|'ios'|'android';
-      study.workflow!.scope.viewport=target.value==='web'?'desktop':'mobile';persist();syncWorkflow();renderStudioContext();return;
-    }
     if(target.id==='sourceFiles'||target.id==='sourceFolder'){sourceFiles=Array.from(target.files||[]);el('sourceFileStatus').textContent=`${sourceFiles.length}개 파일 선택됨`;}
     if(target.name==='explorationMode'){readScope();el('journeyScopeFields').hidden=siteMode(study);el('siteScopeInfo').hidden=!siteMode(study);persist();renderStudioContext();return;}
     if(target.name==='sourceViewport'&&study.workflow){study.workflow.scope.viewport=target.value==='mobile'?'mobile':'desktop';persist();renderSourceRecognition();renderStudioContext();}

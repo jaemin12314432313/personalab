@@ -9,11 +9,10 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src import config as C                                   # noqa: E402
-from src.cards import (AI_S, INFO_S, LEARN_S, NOVELTY_S, PROVINCE_DISPLAY, SKILL_S, TX_S,   # noqa: E402
+from src.cards import (ALL_BEHAVIOR, APP_PREFIX, RULE_HEADER, HELP_S, AI_S, INFO_S, LEARN_S, NOVELTY_S, PROVINCE_DISPLAY, SKILL_S, TX_S,   # noqa: E402
                        privacy_sentence)
 
-BEHAVIOR = set(LEARN_S.values()) | set(INFO_S.values()) | set(TX_S.values()) | set(AI_S.values()) | \
-           set(SKILL_S.values()) | {NOVELTY_S} | {privacy_sentence(v) for v in range(1, 6)}
+BEHAVIOR = ALL_BEHAVIOR                                   # cards.py가 만들 수 있는 모든 행동 문장
 FLAGS = {"건강 서술": C.HEALTH_PATTERN, "구직 서술": C.JOBSEEK_PATTERN}   # 카드에서 걸러졌어야 할 표현
 COLS = ["persona_id", "age", "sex", "province", "occupation", "education_level", "job_group",
         "student_inferred", "le_grade", "ic_grade", "ot_grade", "ai_familiarity", "ds_level",
@@ -22,10 +21,15 @@ COLS = ["persona_id", "age", "sex", "province", "occupation", "education_level",
 
 def split_card(text: str) -> dict:
     lines = text.split("\n")
+    rules_head, rules = [], []
+    if RULE_HEADER in lines:                                  # v0.4: 설계 가설 블록은 따로 뗀다
+        i = lines.index(RULE_HEADER)
+        lines, rules_head, rules = lines[:i], [RULE_HEADER], lines[i + 1:]
     head = [lines[0]] + [x for x in lines[1:3] if x.startswith("전공 계열은")]
     rest = lines[len(head):]
-    return {"head": head, "story": [x for x in rest if x not in BEHAVIOR],
-            "behavior": [x for x in rest if x in BEHAVIOR]}
+    return {"head": head, "story": [x for x in rest if x not in BEHAVIOR and not x.startswith(APP_PREFIX)],
+            "behavior": [x for x in rest if x in BEHAVIOR or x.startswith(APP_PREFIX)],
+            "rules_head": rules_head, "rules": rules}
 
 
 def load():

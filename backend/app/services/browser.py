@@ -24,6 +24,7 @@ from app.core.config import (
     BROWSER_ACTION_READY_MS,
     BROWSER_INTERACTIVE_SELECTOR,
     BROWSER_LOCAL_PORTS,
+    BROWSER_LOGIN_SETTLE_MS,
     BROWSER_MAX_ELEMENTS,
     BROWSER_MAX_TEXT,
     BROWSER_MAX_VISITS_PER_SCREEN,
@@ -86,6 +87,20 @@ def normalized(url):
     return urlunsplit((u.scheme, u.netloc, u.path or "/", u.query, u.fragment))
 
 
+def sandbox_origins():
+    """운영자가 SANDBOX_ORIGINS로 지정한 주소들. 잘못된 항목은 무시한다."""
+    found = set()
+    for item in settings.sandbox_origins.split(","):
+        parts = urlsplit(item.strip())
+        if (
+            parts.scheme in ("http", "https")
+            and parts.hostname
+            and not (parts.username or parts.password)
+        ):
+            found.add(origin(item.strip()))
+    return found
+
+
 async def validate_url(url, trusted_origin=None):
     try:
         u = urlsplit(url)
@@ -93,6 +108,8 @@ async def validate_url(url, trusted_origin=None):
             raise ValueError()
         port = u.port or (443 if u.scheme == "https" else 80)
         if trusted_origin and origin(url) == trusted_origin:
+            return url
+        if origin(url) in sandbox_origins():
             return url
         records = await asyncio.to_thread(
             socket.getaddrinfo, u.hostname, port, type=socket.SOCK_STREAM
@@ -212,6 +229,25 @@ class BlockedRequests(list):
 
 
 _SHARED = contextvars.ContextVar("personalab_shared_browser", default=None)
+# 로그인된 세션. source는 DB에 저장되고 응답에 나가므로 섞지 않고 따로 전달한다
+_SESSION = contextvars.ContextVar("personalab_session", default=None)
+
+
+def session_active():
+    """지금 브라우저가 로그인된 세션으로 시작하는지."""
+    return _SESSION.get() is not None
+
+
+@contextmanager
+def session_for(study_id):
+    """이 블록 안에서 열리는 브라우저는 그 테스트의 로그인 세션으로 시작한다(없으면 기존과 같다)."""
+    from app.services import sessions
+
+    token = _SESSION.set(sessions.get(study_id))
+    try:
+        yield
+    finally:
+        _SESSION.reset(token)
 
 
 class SharedBrowser:
@@ -291,6 +327,7 @@ async def open_page(source, viewport="desktop", *, navigation_timeout_ms=None):
             else:
                 browser = await holder.get()
             context = await browser.new_context(
+                storage_state=_SESSION.get(),
                 viewport={"width": 390, "height": 844}
                 if viewport == "mobile"
                 else {"width": 1365, "height": 900},
@@ -306,7 +343,10 @@ async def open_page(source, viewport="desktop", *, navigation_timeout_ms=None):
             async def route(request_route):
                 req = request_route.request
                 try:
-                    if req.method not in ("GET", "HEAD"):
+                    if (
+                        req.method not in ("GET", "HEAD")
+                        and origin(req.url) not in sandbox_origins()
+                    ):
                         raise BrowserError("데이터를 변경하는 요청은 실행하지 않았습니다.")
                     if source["kind"] == "html" and origin(req.url) != base:
                         raise BrowserError("업로드 외부 요청")
@@ -355,6 +395,54 @@ async def open_page(source, viewport="desktop", *, navigation_timeout_ms=None):
             server.__exit__(None, None, None)
 
 
+LOGIN_BUTTON = re.compile(r"로그인|log\s*in|sign\s*in|확인|submit", re.I)
+LOGIN_FIELD_TYPES = ("", "text", "email", "tel", "search", "number")
+
+
+async def login(url, username, password, viewport="desktop"):
+    """로그인 화면에서 계정으로 한 번 로그인하고, 로그인된 브라우저 세션(쿠키·저장값)만 돌려준다.
+
+    비밀번호는 여기서만 쓰고 어디에도 남기지 않는다. 오류 메시지에도 값을 넣지 않는다. 일반 규칙으로
+    비밀번호 칸과 바로 위 입력칸을 찾으므로 소셜 로그인만 있거나 인증 번호가 필요하면 실패한다.
+    """
+    async with open_page({"kind": "web", "url": url}, viewport) as (page, base, blocked):
+        await prepare_preview(page)
+        await settle(page)
+        pw = page.locator("input[type=password]:visible").first
+        if await pw.count() == 0:
+            raise BrowserError(
+                "로그인 화면(비밀번호 입력칸)을 찾지 못했어요. 로그인 화면 주소를 연결해 주세요."
+            )
+        user = None
+        for field in await page.locator("input:visible").all():  # 문서 순서
+            kind = ((await field.get_attribute("type")) or "").lower()
+            if kind == "password":
+                break
+            if kind in LOGIN_FIELD_TYPES:
+                user = field  # 비밀번호 칸 바로 앞의 입력칸이 남는다
+        if user is None:
+            raise BrowserError("아이디를 입력할 칸을 찾지 못했어요.")
+        before = blocked.stop_count
+        await user.fill(username)
+        await pw.fill(password)
+        button = page.locator(
+            "button:visible, input[type=submit]:visible, [role=button]:visible"
+        ).filter(has_text=LOGIN_BUTTON)
+        if await button.count():
+            await button.first.click()
+        else:
+            await pw.press("Enter")
+        await page.wait_for_timeout(BROWSER_LOGIN_SETTLE_MS)
+        await settle(page)
+        if blocked.stop_count > before:
+            raise BrowserError(
+                "로그인 요청이 안전 규칙으로 막혔어요. 샌드박스로 지정한 앱만 로그인할 수 있어요."
+            )
+        if await page.locator("input[type=password]:visible").count():
+            raise BrowserError("로그인하지 못했어요. 아이디와 비밀번호를 확인하세요.")
+        return await page.context.storage_state()
+
+
 DOM_VISIBILITY = r"""const visible=e=>{
  const r=e.getBoundingClientRect();if(r.width<=0||r.height<=0||e.closest('[inert],[hidden],[aria-hidden="true"]'))return false;
  for(let p=e;p;p=p.parentElement){
@@ -380,7 +468,8 @@ OBSERVE = r"""({max,textLimit}) => {
   const selected=e.getAttribute('aria-selected')==='true'||e.getAttribute('aria-current')==='page'||Boolean(nav&&['active','on','selected'].some(c=>e.classList.contains(c)));
   return {navigation:!!nav,nav_group:group,nav_kind:navKind,nav_parent:navKind==='section'?globalContext:null,selected,role:e.getAttribute('role'),clickable:typeof e.onclick==='function',dialog:!!dialog,in_view:r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth};
  };
- const ranked=candidates.map((e,index)=>({e,index,m:meta(e)})).sort((a,b)=>Number(b.m.dialog)-Number(a.m.dialog)||Number(b.m.navigation)-Number(a.m.navigation)||Number(b.m.in_view)-Number(a.m.in_view)||a.index-b.index);
+ const field=e=>['INPUT','TEXTAREA','SELECT'].includes(e.tagName)&&!['hidden','submit','button','image','reset'].includes(e.type);
+ const ranked=candidates.map((e,index)=>({e,index,m:meta(e)})).sort((a,b)=>Number(b.m.dialog)-Number(a.m.dialog)||Number(field(b.e))-Number(field(a.e))||Number(b.m.navigation)-Number(a.m.navigation)||Number(b.m.in_view)-Number(a.m.in_view)||a.index-b.index);
  const elements=ranked.slice(0,max).map(({e,m,index},i)=>{
   const id='pl-'+i;e.setAttribute('data-personalab-element',id);
   const named=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText||'').join(' ').trim();

@@ -376,4 +376,6 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
 async def execute_in_background(run_id: int) -> None:
     """요청이 끝난 뒤 돌기 때문에 요청 세션과 별도로 연다."""
     async with SessionLocal() as session:
-        await execute_run(session, run_id)
+        run = await run_repo.get_run(session, run_id)
+        with browser.session_for(run.study_id if run else None):
+            await execute_run(session, run_id)

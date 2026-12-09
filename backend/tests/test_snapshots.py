@@ -154,3 +154,106 @@ async def test_short_entry_fade_finishes_before_capture():
     result = await snapshots.collect(src)
     assert result["pages"][0]["capture_ready"] is True
     assert result["pages"][0]["image"]
+
+
+async def test_same_url_pattern_pages_are_capped_so_other_flows_get_room(monkeypatch):
+    """/course/<언어>/ko 처럼 틀이 같은 화면은 정해진 수만 수집하고 /register는 남긴다."""
+    import http.server
+    import threading
+
+    pages = {
+        "/": "".join(f'<a href="/course/l{i}/ko">c{i}</a>' for i in range(8))
+        + '<a href="/register">r</a>'
+    }
+    pages.update({f"/course/l{i}/ko": f"<title>C{i}</title><h1>C{i}</h1>" for i in range(8)})
+    pages["/register"] = "<title>Register</title><h1>Register</h1>"
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = pages.get(self.path.split("?")[0], "").encode()
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+
+    async def allow_local(url, trusted_origin=None):
+        return url
+
+    monkeypatch.setattr(browser, "validate_url", allow_local)
+    try:
+        result = await snapshots.collect({"kind": "url", "url": base + "/"})
+    finally:
+        server.shutdown()
+    urls = [p["url"] for p in result["pages"]]
+    course = [u for u in urls if "/course/" in u]
+    assert len(course) <= snapshots.c.SNAPSHOT_SAME_PATTERN_LIMIT
+    assert any(u.endswith("/register") for u in urls)
+    # 걸러진 화면으로 가는 선은 남기지 않는다(없는 화면을 가리키지 않게)
+    assert all(e["to"] in urls for e in result["edges"])
+
+
+def _spa_server():
+    """주소가 하나이고 하단 메뉴(홈·지도·내 정보·로그아웃)로 화면만 바뀌는 작은 앱."""
+    import http.server
+    import threading
+
+    page = """<title>SPA</title><nav><button onclick="show('홈 화면')">홈</button>
+<button onclick="show('지도 화면')">지도</button>
+<button onclick="show('내 정보 화면')">내 정보</button>
+<button onclick="show('로그아웃됨');window.__logout=1">로그아웃</button></nav>
+<main id="m"><h1>홈 화면</h1><p>홈 화면홈 화면</p></main><script>
+function show(t){document.getElementById('m').innerHTML='<h1>'+t+'</h1><p>'+t+t+'</p>'}
+</script>"""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(page.encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}/"
+
+
+async def test_sandbox_single_page_app_collects_one_screen_per_menu_button(monkeypatch):
+    """샌드박스 앱은 주소가 하나여도 메뉴마다 한 장씩 모으고 로그아웃은 누르지 않는다."""
+    server, url = _spa_server()
+    monkeypatch.setattr(browser.settings, "sandbox_origins", url)
+    try:
+        result = await snapshots.collect({"kind": "web", "url": url})
+    finally:
+        server.shutdown()
+    clicked = [p for p in result["pages"] if p.get("via") == "click"]
+    labels = [p["label"] for p in result["pages"]]
+    # 홈은 눌러도 첫 화면과 같아 더하지 않는다. 로그아웃은 누르지 않는다
+    assert {p["label"] for p in clicked} == {"지도", "내 정보"} and len(result["pages"]) == 3
+    assert result["clicks"] == 3 and "로그아웃" not in labels
+    assert all(p["image"] for p in result["pages"])
+    assert any(e["label"] == "지도" for e in result["edges"])
+
+
+async def test_menu_buttons_are_not_clicked_on_ordinary_public_pages(monkeypatch):
+    """샌드박스도 로그인도 아니면 클릭하지 않는다(공개 사이트는 읽기만 한다)."""
+    server, url = _spa_server()
+
+    async def allow_local(address, trusted_origin=None):
+        return address
+
+    monkeypatch.setattr(browser, "validate_url", allow_local)
+    try:
+        result = await snapshots.collect({"kind": "web", "url": url})
+    finally:
+        server.shutdown()
+    assert result["clicks"] == 0 and len(result["pages"]) == 1
