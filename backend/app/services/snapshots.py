@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import re
 from copy import deepcopy
 from datetime import UTC, datetime
 from time import monotonic
@@ -9,6 +10,8 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 from app.core import config as c
 from app.services import browser, site_map
+
+STATE_SKIP = re.compile(r"로그아웃|log\s*out|sign\s*out", re.I)
 
 # 메뉴에 직접 연결된 주소를 먼저 수집하고 하단의 반복 링크는 뒤로 둔다.
 READ_SNAPSHOT = (
@@ -49,6 +52,7 @@ async def collect(
     timed_out = False
     paused = False
     error = None
+    clicks = 0
     save_lock = asyncio.Lock()
 
     def result():
@@ -68,7 +72,7 @@ async def collect(
             "error": error,
             "collection_seconds": round(monotonic() - started, 2),
             "concurrency": c.SNAPSHOT_CONCURRENCY,
-            "clicks": 0,
+            "clicks": clicks,
         }
 
     async def publish():
@@ -169,6 +173,84 @@ async def collect(
                             break
                     return data
 
+                LABEL_ICON = re.compile(
+                    r"^[a-z][a-z_]+$"
+                )  # 아이콘 글자(예: map, center_focus_strong)
+
+                def state_label(text):
+                    words = (text or "").split()
+                    if len(words) > 1 and LABEL_ICON.match(words[0]):
+                        words = words[1:]
+                    return " ".join(words)[:40] or "화면"
+
+                async def capture_states(page, key):
+                    """주소가 안 바뀌는 화면(전체 메뉴·탭)을 눌러 모은다. 로그인했거나 샌드박스인
+                    앱에서만 호출하고, 위험한 이름(삭제·탈퇴·로그아웃 등)은 누르지 않는다."""
+                    nonlocal clicks
+                    screen, _ = await browser.observe(page)
+                    seen = {browser.state_fingerprint(screen)}
+                    labels = []
+                    for e in screen["elements"]:
+                        text = state_label(e["text"])
+                        if (
+                            e.get("navigation")
+                            and e.get("nav_kind") == "global"
+                            and not browser.SENSITIVE.search(e["text"])
+                            and not STATE_SKIP.search(e["text"])
+                            and text not in labels
+                        ):
+                            labels.append(text)
+                    for label in labels[: c.SNAPSHOT_STATE_LIMIT]:
+                        if len(pages) >= c.EXPLORATION_MAX_DISCOVERED:
+                            break
+                        try:
+                            # 앞서 연 화면이 메뉴를 가릴 수 있어 메뉴마다 첫 화면을 새로 연다
+                            await page.goto(
+                                initial,
+                                wait_until="domcontentloaded",
+                                timeout=c.SNAPSHOT_NAVIGATION_MS,
+                            )
+                            await browser.settle(page)
+                            screen, _ = await browser.observe(page)
+                            target = next(
+                                (
+                                    e
+                                    for e in screen["elements"]
+                                    if e.get("navigation") and state_label(e["text"]) == label
+                                ),
+                                None,
+                            )
+                            if target is None:
+                                continue
+                            locator = page.locator(f'[data-personalab-element="{target["id"]}"]')
+                            await locator.click(timeout=c.SNAPSHOT_NAVIGATION_MS)
+                            clicks += 1
+                            await page.wait_for_timeout(c.SNAPSHOT_STATE_SETTLE_MS)
+                            await browser.settle(page)
+                            shown, _ = await browser.observe(page)
+                            fingerprint = browser.state_fingerprint(shown)
+                            if fingerprint in seen:
+                                continue  # 눌러도 같은 화면이면 더하지 않는다
+                            seen.add(fingerprint)
+                            image = await shoot(page)
+                        except Exception:  # 한 메뉴가 안 눌려도 나머지는 계속 모은다
+                            continue
+                        state_key = f"{key}#{label}"
+                        pages[state_key] = {
+                            "url": state_key,
+                            "label": label,
+                            "state": "loaded",
+                            "issues": [],
+                            "capture_ready": True,
+                            "via": "click",
+                            "final_url": key,
+                            "image": "data:image/jpeg;base64," + base64.b64encode(image).decode(),
+                            "captured_at": datetime.now(UTC).isoformat(),
+                        }
+                        if len(edges) < c.EXPLORATION_MAX_DISCOVERED * 4:
+                            edges.append({"from": key, "to": state_key, "label": label})
+                        await publish()
+
                 async def capture(page, key, row, already_open=False):
                     target = urljoin(initial, key) if source["kind"] == "html" else key
                     try:
@@ -236,6 +318,25 @@ async def collect(
                 if pages[initial_key]["state"] == "pending" and attempted < page_limit:
                     await capture(initial_page, initial_key, pages[initial_key], True)
                     attempted += 1
+                if (
+                    source["kind"] == "web"
+                    and pages[initial_key]["state"] == "loaded"
+                    and (
+                        browser.session_active()
+                        or browser.origin(initial) in browser.sandbox_origins()
+                    )
+                ):
+                    state_tab = await initial_page.context.new_page()
+                    try:
+                        await state_tab.goto(
+                            initial, wait_until="domcontentloaded", timeout=c.SNAPSHOT_NAVIGATION_MS
+                        )
+                        await browser.settle(state_tab)
+                        await capture_states(state_tab, initial_key)
+                    except Exception:  # 눌러 보는 수집이 실패해도 링크로 모은 화면은 그대로 둔다
+                        pass
+                    finally:
+                        await state_tab.close()
                 tabs = [initial_page]
                 for _ in range(c.SNAPSHOT_CONCURRENCY - 1):
                     tab = await initial_page.context.new_page()

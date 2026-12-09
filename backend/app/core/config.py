@@ -363,6 +363,9 @@ SNAPSHOT_READY_MS = 600
 SNAPSHOT_CAPTURE_MS = 1500
 # 찍은 이미지가 이보다 작으면 아직 안 그려진 빈 화면으로 보고, 잠시 기다렸다가 다시 찍는다
 # (실제 측정: 빈 화면 약 7KB, 정상 화면 26~28KB)
+# 로그인했거나 샌드박스로 지정한 앱에서만 주소가 안 바뀌는 화면(탭·메뉴)을 눌러 모은다(개수·대기)
+SNAPSHOT_STATE_LIMIT = 8
+SNAPSHOT_STATE_SETTLE_MS = 900
 SNAPSHOT_BLANK_IMAGE_BYTES = 12 * 1024
 SNAPSHOT_BLANK_RETRIES = 2
 SNAPSHOT_BLANK_RETRY_WAIT_MS = 900

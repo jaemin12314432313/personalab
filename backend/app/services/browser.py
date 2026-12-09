@@ -233,6 +233,11 @@ _SHARED = contextvars.ContextVar("personalab_shared_browser", default=None)
 _SESSION = contextvars.ContextVar("personalab_session", default=None)
 
 
+def session_active():
+    """지금 브라우저가 로그인된 세션으로 시작하는지."""
+    return _SESSION.get() is not None
+
+
 @contextmanager
 def session_for(study_id):
     """이 블록 안에서 열리는 브라우저는 그 테스트의 로그인 세션으로 시작한다(없으면 기존과 같다)."""
