@@ -380,7 +380,8 @@ OBSERVE = r"""({max,textLimit}) => {
   const selected=e.getAttribute('aria-selected')==='true'||e.getAttribute('aria-current')==='page'||Boolean(nav&&['active','on','selected'].some(c=>e.classList.contains(c)));
   return {navigation:!!nav,nav_group:group,nav_kind:navKind,nav_parent:navKind==='section'?globalContext:null,selected,role:e.getAttribute('role'),clickable:typeof e.onclick==='function',dialog:!!dialog,in_view:r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth};
  };
- const ranked=candidates.map((e,index)=>({e,index,m:meta(e)})).sort((a,b)=>Number(b.m.dialog)-Number(a.m.dialog)||Number(b.m.navigation)-Number(a.m.navigation)||Number(b.m.in_view)-Number(a.m.in_view)||a.index-b.index);
+ const field=e=>['INPUT','TEXTAREA','SELECT'].includes(e.tagName)&&!['hidden','submit','button','image','reset'].includes(e.type);
+ const ranked=candidates.map((e,index)=>({e,index,m:meta(e)})).sort((a,b)=>Number(b.m.dialog)-Number(a.m.dialog)||Number(field(b.e))-Number(field(a.e))||Number(b.m.navigation)-Number(a.m.navigation)||Number(b.m.in_view)-Number(a.m.in_view)||a.index-b.index);
  const elements=ranked.slice(0,max).map(({e,m,index},i)=>{
   const id='pl-'+i;e.setAttribute('data-personalab-element',id);
   const named=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText||'').join(' ').trim();

@@ -419,7 +419,8 @@ async def test_source_inspection_reports_observed_structure_and_missing_content_
         meta["image_count"] == 1 and meta["unloaded_image_count"] == 1 and meta["frame_count"] == 1
     )
     assert meta["html_documents"] == ["index.html", "done.html"] and meta["captured_at"]
-    assert result["observed_screen"]["elements"][0]["href"] == "/done.html"
+    link = next(e for e in result["observed_screen"]["elements"] if e.get("href"))
+    assert link["href"] == "/done.html"
     import json
 
     assert "DO_NOT_EXPOSE_FIELD_VALUE" not in json.dumps(meta) + json.dumps(

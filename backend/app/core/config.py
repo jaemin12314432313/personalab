@@ -257,7 +257,9 @@ LOCAL_CHECK_MAX_TURNS = 3
 # 브라우저 기반 UX 탐색의 비용·입력 상한
 BROWSER_TIMEOUT_MS = 15000
 BROWSER_RUN_MAX_TURNS = 30
-BROWSER_MAX_ELEMENTS = 60
+# 한 화면에서 AI에게 넘기는 요소 수. 요소 하나가 약 470자라 늘릴수록 호출당 입력이 커진다.
+# 60은 근거 없이 정한 값이라 실제 서비스(네이버 168개, Duolingo 86개)를 재 보고 150으로 올렸다
+BROWSER_MAX_ELEMENTS = 150
 BROWSER_MAX_TEXT = 6000
 BROWSER_MAX_FILES = 100
 BROWSER_UPLOAD_BYTES = 8 * 1024 * 1024

@@ -102,7 +102,8 @@ async def test_primary_navigation_is_swept_after_setup_even_when_base_state_budg
     )
 
 
-async def test_observation_keeps_custom_navigation_when_content_exceeds_element_limit():
+async def test_observation_keeps_custom_navigation_when_content_exceeds_element_limit(monkeypatch):
+    monkeypatch.setattr(browser, "BROWSER_MAX_ELEMENTS", 60)
     html = (
         """<title>Many controls</title><h1>Content</h1>"""
         + "".join("<button>본문 " + str(i) + "</button>" for i in range(90))
@@ -254,3 +255,18 @@ async def test_unchanged_sibling_actions_reuse_the_replayed_origin_without_repla
     assert result["performance"]["restores"] == 1
     assert result["performance"]["replay_clicks"] == 4
     assert result["clicks"] == 15
+
+
+async def test_observation_keeps_form_fields_that_sit_after_many_links(monkeypatch):
+    """링크가 상한보다 많아도 뒤쪽의 입력칸은 앞쪽 링크보다 먼저 담긴다(가입 입력이 잘리지 않게)."""
+    monkeypatch.setattr(browser, "BROWSER_MAX_ELEMENTS", 30)
+    html = (
+        "<title>Many links</title><nav>"
+        + "".join(f'<a href="/p{i}">메뉴 {i}</a>' for i in range(50))
+        + "</nav><form><input name='email' placeholder='이메일'>"
+        + "<input name='pw' type='password'></form>"
+    )
+    async with browser.open_page(source(html)) as (page, base, blocked):
+        screen, image = await browser.observe(page)
+        kinds = [e["kind"] for e in screen["elements"]]
+        assert len(kinds) == 30 and kinds[:2] == ["input", "input"]
