@@ -87,7 +87,7 @@ export function mountWorkspaceSidebar(root: HTMLElement, options: Options) {
   }
   function render() {
     workspace.querySelectorAll<HTMLElement>('[data-ws-page]').forEach(button => { if (button.dataset.wsPage === page) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current'); });
-    if (page !== 'tests') workspace.querySelectorAll<HTMLElement>('[data-ws-list], [data-ws-calendar], [data-ws-testing], [data-ws-trash]').forEach(button => button.removeAttribute('aria-current'));
+    if (page !== 'tests') workspace.querySelectorAll<HTMLElement>('[data-ws-list], [data-ws-testing], [data-ws-trash]').forEach(button => button.removeAttribute('aria-current'));
     el('workspace-title').textContent = pages[page].title; el('workspaceDescription').textContent = pages[page].description; el('workspaceDescription').hidden = !pages[page].description; el('workspaceBreadcrumb').textContent = page === 'tests' ? '내 테스트' : pages[page].title;
     el('workspaceTestsPanel').hidden = page !== 'tests'; el('workspaceLibraryPanel').hidden = page !== 'library'; el('workspaceHistoryPanel').hidden = page !== 'history';
     if (page === 'library') el('workspaceLibraryContents').innerHTML = catalog();

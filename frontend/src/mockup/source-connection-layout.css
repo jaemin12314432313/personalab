@@ -1,0 +1,96 @@
+/* 화면 연결 단계의 글자 크기와 카드 배치 */
+#v-product {
+  --connection-ink: #142942;
+  --connection-muted: #536b84;
+  --connection-line: #dce6f0;
+  --connection-accent: #2456a2;
+  background: #f7fafe;
+  color: var(--connection-ink);
+  font-family: 'Noto Sans KR', sans-serif;
+}
+
+#v-product .qhead { margin-bottom: 20px; padding-bottom: 0; border-bottom: 0; }
+#v-product .qno { display: none; }
+#v-product .qtitle { margin: 0; font-size: clamp(23px, 2.6vw, 30px); line-height: 1.4; }
+#v-product .qdesc { color: var(--connection-muted); font-size: 14px; }
+#v-product .wf-setup-layout { gap: 16px; }
+
+#v-product .wf-source-panel,
+#v-product .wf-recognition-panel {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--connection-line);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px #1429420a;
+}
+
+#v-product .wf-source-panel { padding: clamp(16px, 2vw, 24px); }
+#v-product .wf-source-panel::before,
+#v-product .wf-recognition-panel .ri-heading h2 {
+  color: var(--connection-ink);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+#v-product .wf-source-panel::before { margin-bottom: 14px; padding-bottom: 12px; border-color: var(--connection-line); }
+#v-product .wf-source-panel .wf-test-details { margin-top: 0; padding-top: 0; border-top: 0; }
+#v-product .wf-test-details .label,
+#v-product .wf-source-input > label { font-size: 14px; }
+#v-product .wf-test-details .label .hint { color: var(--connection-muted); font-size: 12px; }
+#v-product .wf-test-details :is(.input, .textarea),
+#v-product .wf-source-input .input {
+  min-height: 42px;
+  background: #fff;
+  border-color: var(--connection-line);
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+#v-product .wf-test-details .textarea { min-height: 80px; }
+#v-product .wf-test-details .wf-desc-hint,
+#v-product .wf-source-input p { color: var(--connection-muted); font-size: 12px; line-height: 1.6; }
+#v-product .wf-connect-title { margin-bottom: 10px; font-size: 16px; }
+#v-product #sourceWeb > div { gap: 8px; }
+#v-product #sourceUrl { min-width: 0; }
+#v-product :is(#connectWeb, #connectHtml) { min-height: 42px; padding-inline: 12px; border-radius: 8px; font-size: 13px; }
+#v-product :is(#connectWeb, #connectHtml, .wf-step-actions .btn.solid):not([aria-disabled=true]):not(:disabled) {
+  background: var(--connection-accent);
+  border-color: var(--connection-accent);
+  color: #fff;
+}
+
+#v-product :is(.wf-desc-file, #connectSample, .wf-source-tabs button) { min-height: 32px; border-radius: 7px; font-size: 12px; }
+#v-product .wf-source-tabs { flex-wrap: wrap; }
+#v-product .wf-source-tabs button[aria-pressed=true] {
+  border-color: #c6d9f3;
+  background: #e9f2ff;
+  color: var(--connection-accent);
+}
+
+#v-product .wf-recognition-panel .ri-heading { padding: 14px 18px; border-color: var(--connection-line); }
+#v-product .ri-status { font-size: 12px; }
+#v-product .ri-empty {
+  min-height: 230px;
+  margin: 14px;
+  background: #f7fafe;
+  box-shadow: none;
+}
+
+#v-product .ri-review-brief { margin-inline: 18px; }
+#v-product .ri-source small,
+#v-product .ri-review-brief p,
+#v-product .ri-capture figcaption,
+#v-product .ri-empty p { color: var(--connection-muted); font-size: 12px; }
+
+#v-product .ri-capture img { height: clamp(200px, 26vw, 340px); }
+#v-product .wf-step-actions { background: #f8fbff; border-top-color: var(--connection-line); }
+#v-product .wf-step-actions .wf-action-status .hint { color: var(--connection-muted); }
+#v-product :is(button, input, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--connection-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  #v-product #sourceWeb > div { display: flex; flex-wrap: wrap; }
+  #v-product #sourceUrl { flex: 1 1 190px; }
+}

@@ -235,6 +235,62 @@ test('entry goes through workspace and new study keeps the previous draft',async
   });
 });
 
+test('history quota retries with compression and restores the full draft',async()=>{
+  await environment(async({dom,mount})=>{
+    const activeKey='personalab-connected-mockup-v1:user:7';
+    const historyKey=activeKey+':history';
+    const storage=dom.window.Storage.prototype, original=storage.setItem;
+    let attempts=0;
+    storage.setItem=function(key,value){
+      if(key===historyKey&&value.length>2048){
+        attempts++;
+        throw new dom.window.DOMException('Raw quota test error', 'QuotaExceededError');
+      }
+      return original.call(this,key,value);
+    };
+    globalThis.fetch=async(url)=>new Response(JSON.stringify(url.endsWith('/capabilities')?{missing:[]}:[]));
+    dom.window.location.hash='#workspace';mount();const d=dom.window.document;
+    await until(()=>d.getElementById('v-workspace').classList.contains('on'));
+    startNew(d,undefined,'보관할 테스트');await until(()=>dom.window.location.hash==='#product');
+    const description='저장 용량 검증용으로 보존할 입력입니다. '.repeat(300).trim();
+    const field=d.getElementById('pdesc');field.value=description;
+    field.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    const id=JSON.parse(dom.window.localStorage.getItem(activeKey)).id;
+    dom.window.location.hash='#workspace';await until(()=>d.getElementById('v-workspace').classList.contains('on'));
+    startNew(d,undefined,'다음 테스트');await until(()=>dom.window.location.hash==='#product');
+    assert.ok(attempts>0);
+    assert.match(dom.window.localStorage.getItem(historyKey),/^gzip:v1:/);
+    assert.doesNotMatch(d.getElementById('liveNotice').textContent,/QuotaExceeded|Raw quota/);
+    dom.window.location.hash='#workspace';
+    await until(()=>d.getElementById('v-workspace').classList.contains('on'));
+    const search=d.getElementById('workspaceSearch');search.value='보관할 테스트';
+    search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    const opener=`[data-open-local="${id}"]`;
+    await until(()=>d.querySelector(opener));d.querySelector(opener).click();
+    await until(()=>dom.window.location.hash==='#product');
+    assert.equal(d.getElementById('pdesc').value,description);
+  });
+});
+
+test('a draft that cannot be saved stays open without a storage error popup',async()=>{
+  await environment(async({dom,mount})=>{
+    const storage=dom.window.Storage.prototype, original=storage.setItem;
+    storage.setItem=function(key,value){
+      if(key==='personalab-connected-mockup-v1:user:7')throw new dom.window.DOMException('Forced quota', 'QuotaExceededError');
+      return original.call(this,key,value);
+    };
+    globalThis.fetch=async(url)=>new Response(JSON.stringify(url.endsWith('/capabilities')?{missing:[]}:[]));
+    dom.window.location.hash='#workspace';mount();const d=dom.window.document;
+    await until(()=>d.getElementById('v-workspace').classList.contains('on'));
+    startNew(d,undefined,'작성 중인 테스트');await until(()=>dom.window.location.hash==='#product');
+    const field=d.getElementById('pdesc');field.value='현재 수정 사항';
+    field.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    assert.equal(field.value,'현재 수정 사항');
+    assert.equal(d.getElementById('studioSaveState').textContent,'이 탭에서만 유지 중');
+    assert.equal(d.getElementById('liveNotice').textContent,'');
+  });
+});
+
 test('workspace opens stored server inputs and results',async()=>{
   await environment(async({dom,mount})=>{
     const calls=[];
@@ -768,6 +824,36 @@ test('management API failure keeps the card and provides a retryable dialog',asy
     d.querySelector('[data-wm-action="trash"]').click();submitManagement(dom);await until(()=>d.getElementById('workspaceManageError').textContent.includes('실행 중'));
     assert.equal(d.getElementById('workspaceManageSubmit').disabled,false);assert.equal(d.querySelectorAll('.ws-it:not(.ws-add)').length,1);assert.equal(d.getElementById('workspaceToast').hidden,true);assert.equal(failures,1);
     d.querySelector('[data-wm-close]').click();assert.equal(d.getElementById('workspaceManageDialog').open,false);
+  });
+});
+
+test('server management succeeds when browser history cannot be written',async()=>{
+  await environment(async({dom,mount})=>{
+    let workspace={display_name:'원본 테스트',archived:false,trashed:false};
+    const storage=dom.window.Storage.prototype, original=storage.setItem;
+    storage.setItem=function(key,value){
+      if(key==='personalab-connected-mockup-v1:user:7:history'){
+        throw new dom.window.DOMException('Raw quota test error', 'QuotaExceededError');
+      }
+      return original.call(this,key,value);
+    };
+    globalThis.fetch=async(url,options={})=>{
+      let data=[];
+      if(url.endsWith('/capabilities'))data={workspace_management_ready:true,missing:[]};
+      else if(url.startsWith('/api/studies?'))data=[{id:55,name:'원본 테스트',status:'draft',root_study_id:55,revision:1,workspace}];
+      else if(url.endsWith('/manage')){
+        workspace={...workspace,display_name:JSON.parse(options.body).name};
+        data={root_study_id:55,affected_study_ids:[55],workspace};
+      }
+      return new Response(JSON.stringify(data));
+    };
+    dom.window.location.hash='#workspace';mount();const d=dom.window.document;
+    await until(()=>d.querySelector('.ws-it [data-wm-action="rename"]'));
+    d.querySelector('.ws-it [data-wm-action="rename"]').click();
+    submitManagement(dom,'이름 변경 성공');
+    await until(()=>!d.getElementById('workspaceManageDialog').open);
+    assert.ok(d.getElementById('workspaceStudies').textContent.includes('이름 변경 성공'));
+    assert.doesNotMatch(d.getElementById('liveNotice').textContent,/QuotaExceeded|Raw quota/);
   });
 });
 
@@ -1559,9 +1645,8 @@ test('new app dialog only creates new apps; further checks stack as rounds',asyn
   });
 });
 
-test('search lives in the sidebar and the calendar tab shows rounds by date',async()=>{
+test('search lives in the sidebar and each project calendar shows its own rounds by date',async()=>{
   await environment(async({dom,mount})=>{
-    globalThis.KeyboardEvent=dom.window.KeyboardEvent; // 워크스페이스 핸들러가 참조한다(실제 브라우저에는 있다)
     globalThis.fetch=async()=>new Response(JSON.stringify({detail:'offline'}),{status:503});
     dom.window.location.hash='#workspace';mount();const d=dom.window.document,w=dom.window;
     await until(()=>d.querySelector('.workspace-server-note:not(.ws-loading)'));
@@ -1575,8 +1660,9 @@ test('search lives in the sidebar and the calendar tab shows rounds by date',asy
     assert.equal(d.querySelectorAll('.ws-it').length,1);assert.ok(d.querySelector('.ws-it .ws-it-name').textContent.startsWith('북쉘프'));
     q.value='전반';q.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('.ws-it').length,2);
     q.value='';q.dispatchEvent(new w.Event('input',{bubbles:true}));
-    // 캘린더: 선택한 테스트의 회차를 날짜 칸에 보여 준다
-    assert.ok([...d.querySelectorAll('[data-ws-tab]')].some(b=>b.dataset.wsTab==='cal'&&!b.hidden));
+    assert.equal(d.querySelector('[data-ws-calendar], [data-studio-nav="calendar"]'),null);
+    d.querySelector('[data-home-project]').click();
+    assert.equal(d.getElementById('v-workspace').dataset.workspaceScreen,'testing');
     d.querySelector('[data-ws-tab="cal"]').click();
     assert.ok(d.querySelector('.ws-calx'));assert.equal(d.querySelectorAll('.ws-cal-h').length,7);
     assert.ok(d.querySelectorAll('.ws-cal-e').length>=1);

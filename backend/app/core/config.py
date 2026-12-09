@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     rule_step_delay_ms: int = 1800
     # 브라우저 탐색을 동시에 돌리는 사람 수(각자 브라우저를 따로 연다). 1이면 한 명씩
     run_concurrency: int = 4
+    # 탐색을 마친 사람마다 휴리스틱 평가(services/heuristic.py)를 한 번 더 호출한다. LLM 엔진일
+    # 때만 동작하고, 끄면 호출이 사람당 한 번씩 줄어든다
+    heuristic_eval: bool = True
 
     figma_access_token: str = ""
 
@@ -60,6 +63,18 @@ AUTH_HASH_PARALLELISM = 1
 AUTH_TOKEN_BYTES = 32
 AUTH_RATE_WINDOW_SECONDS = 60
 AUTH_RATE_MAX_ATTEMPTS = 10
+
+_RELATIVE_TRAIT_GRADES = ("낮음", "중간", "높음")
+AUDIENCE_TRAIT_OPTIONS = {
+    "learning_ease": _RELATIVE_TRAIT_GRADES,
+    "information_verification": _RELATIVE_TRAIT_GRADES,
+    "online_transaction_familiarity": _RELATIVE_TRAIT_GRADES,
+    "privacy_concern": (1, 2, 3, 4, 5),
+    "generative_ai_familiarity": ("이용", "앎", "들어봄", "모름"),
+    "digital_skills": ("낮음", "중간", "충분"),
+    "help_availability": _RELATIVE_TRAIT_GRADES,
+    "novelty": _RELATIVE_TRAIT_GRADES,
+}
 
 
 # ── 이탈 이유 카테고리 (계획서 8-5) ─────────────────────────────
@@ -121,6 +136,92 @@ OPENAI_RETRY_WAIT_SEC = 2
 LLM_RATE_LIMIT_WAIT_SEC = 30  # 429 면 쉬었다 재시도. 재시도 2번이면 분당 한도 창을 넘긴다
 LLM_SERVER_BUSY_WAIT_SEC = 10  # 503 과부하 등 서버 쪽 오류
 LLM_IMAGE_TYPES: tuple[str, ...] = ("image/png", "image/jpeg", "image/webp", "image/gif")
+
+# ── 휴리스틱 평가 (services/heuristic.py) ──────────────────────
+# 닐슨 10대 사용성 휴리스틱(NN/G, 1994)을 이 서비스의 입력(화면 문구·요소·행동 기록)에 맞게 8개로
+# 통합했다(팀 결정). 5(오류 예방)+9(오류 인식·복구), 7(유연성·효율성)+10(도움말). 키의 번호는 닐슨
+# 원본 번호다. 한국어 이름과 설명은 팀의 풀이이며, 설명은 평가 프롬프트에 그대로 들어간다.
+# 이탈 이유 8개(DROP_REASONS)는 이 기준과 별개이며 바꾸지 않는다.
+HEURISTIC_PROMPT_REV = "log-nn-v0.3"  # 프롬프트·기준 문구·기록 표기를 바꾸면 올린다
+HEURISTIC_CRITERIA: dict[str, tuple[str, str]] = {
+    "h1": (
+        "현재 상태 안내",
+        "지금 어디까지 왔는지, 내가 한 일이 어떻게 됐는지 화면이 알려 주는가. "
+        "확인할 것: 진행 단계 표시(예: 2/4), 누른 뒤의 완료·저장 문구. 이런 안내가 없으면 나쁨.",
+    ),
+    "h2": (
+        "익숙한 표현 사용",
+        "화면의 말이 이 사람에게 익숙한 말인가. "
+        "확인할 것: 어려운 전문용어, 영어, 줄임말, 이 사람이 모를 만한 표현. 쉬운 말이면 좋음.",
+    ),
+    "h3": (
+        "자유로운 되돌리기",
+        "잘못 눌러도 빠져나오거나 되돌릴 수 있는가. "
+        "확인할 것: 뒤로·이전·취소 버튼, 건너뛰기, 다른 길로 나가는 링크.",
+    ),
+    "h4": (
+        "일관성과 표준 준수",
+        "같은 것은 같은 모양과 말로 되어 있고, 흔한 앱처럼 쓰는가. "
+        "확인할 것: 다음·완료 같은 흔한 버튼 문구, 필수·선택 표시 방식이 화면마다 같은지, "
+        "가입 뒤 완료 화면.",
+    ),
+    "h5_9": (
+        "오류 예방과 복구 지원",
+        "실수하기 전에 막아 주고, 실수하면 고치는 법을 알려 주는가. "
+        "확인할 것: 필수·선택 표시, 제출 전 확인 단계, 입력 예시. 오류 안내 문구는 기록에 오류 "
+        "화면이 있을 때만 판단하고, 없으면 그 부분은 판단하지 않는다(나쁨으로 쓰지 않는다).",
+    ),
+    "h6": (
+        "기억보다 인식",
+        "외우지 않고 화면만 봐도 할 수 있는가. "
+        "확인할 것: 입력칸마다 이름·안내·예시가 있는지, 글 없이 아이콘만 있는 버튼이 없는지.",
+    ),
+    "h7_10": (
+        "빠른 경로와 도움말 제공",
+        "익숙한 사람을 위한 빠른 길과, 막혔을 때 도움받을 길이 있는가. "
+        "확인할 것: 간편 로그인, 건너뛰기, 도움말·문의·FAQ 링크.",
+    ),
+    "h8": (
+        "간결한 화면 구성",
+        "지금 필요한 것만 보여 주는가. "
+        "확인할 것: 한 화면의 입력칸·선택지 수, 목표와 상관없는 문구나 입력. "
+        "색·배치·글자 크기는 입력에 없으면 판단불가.",
+    ),
+}
+HEURISTIC_LABELS: tuple[str, ...] = ("좋음", "보통", "나쁨", "판단불가")
+HEURISTIC_NOT_JUDGED = HEURISTIC_LABELS[3]
+HEURISTIC_IMPORTANCE: tuple[str, ...] = ("높음", "중간", "낮음")
+HEURISTIC_COMPLETE: tuple[str, ...] = ("예", "아니오")
+HEURISTIC_SCREEN_COMMENTS = (1, 3)  # 화면별 한마디 개수 (최소, 최대)
+HEURISTIC_MIN_REASON_CHARS = 8  # 완주 이유 최소 글자 수. 코드만 쓴 응답은 한글 여부로 따로 거른다
+HEURISTIC_MAX_OUTPUT_TOKENS = 4000  # 기준 8개 × 4항목 + 완주 + 의견이라 기본 한도(900)보다 길다
+HEURISTIC_DESCRIPTION_CHARS = 300  # 화면 문구를 프롬프트에 넣는 최대 글자 수
+HEURISTIC_REASON_CHARS = 140  # 행동 이유를 프롬프트에 넣는 최대 글자 수
+# 특정 화면이 아니라 흐름 전체를 근거로 댈 때 인정하는 표현
+HEURISTIC_FLOW_REFS: tuple[str, ...] = ("전체", "모든 화면", "어느 화면", "자동 집계")
+HEURISTIC_ABSENCE_PATTERN = (
+    r"없|부족|않|모호|불명확"  # '나쁨'의 근거가 '없다'는 말이면 화면 id 없이 인정
+)
+# [자동 집계] 줄을 코드로 세기 위한 단어 목록. 버튼·문구에 들어 있으면 해당 요소가 '있다'고 센다
+HEURISTIC_EXIT_WORDS: tuple[str, ...] = ("뒤로", "이전", "취소", "닫기", "나가기", "돌아가기")
+HEURISTIC_SKIP_WORDS: tuple[str, ...] = ("건너뛰기", "나중에", "다음에 하기", "skip")
+HEURISTIC_SOCIAL_WORDS: tuple[str, ...] = (
+    "카카오", "네이버", "구글", "Google", "애플", "Apple", "소셜", "간편 로그인", "간편가입",
+)  # fmt: skip
+HEURISTIC_HELP_WORDS: tuple[str, ...] = ("도움말", "문의", "고객센터", "FAQ", "help", "자주 묻는")
+HEURISTIC_PROGRESS_PATTERN = r"\d+\s*/\s*\d+|\d+\s*단계|STEP\s*\d+"  # '2/4', '2단계'
+HEURISTIC_INPUT_KINDS: tuple[str, ...] = ("input", "textarea", "select")
+# 프롬프트에 이탈 이유의 뜻을 알려 주는 한국어 설명. 키는 DROP_REASONS 와 같아야 한다(테스트로 검사)
+HEURISTIC_DROP_REASON_KO: dict[str, str] = {
+    "UNCLEAR_PURPOSE": "무슨 앱인지 모르겠다",
+    "TOO_MANY_STEPS": "단계·입력 항목이 너무 많다",
+    "PRIVACY": "개인정보를 과하게 요구한다",
+    "PRICE": "가격이 부담된다",
+    "TRUST": "믿기 어렵다",
+    "FEATURE_MISSING": "필요한 기능이 없다",
+    "SWITCHING_COST": "쓰던 것을 옮기기 번거롭다",
+    "NAVIGATION_LOST": "어디로 가야 할지 모르겠다",
+}
 
 # ── 리포트 표기 (services/report.py) ───────────────────────────
 # 페르소나 표시 ID. 페르소나 데이터에 persona_id 가 없으면 DB 번호로 만든다 (P007)

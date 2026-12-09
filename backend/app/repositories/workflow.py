@@ -41,39 +41,6 @@ async def save_run_meta(session, study_id, run_id, meta):
     await session.commit()
 
 
-# 평가 에이전트의 완주 판단은 탐색 에이전트의 실제 행동과 어긋날 수 있다(P003: 평가는 '아니오',
-# 행동은 포기 없음). 리포트의 완료·이탈 집계는 행동 기록(act)만 쓰므로, 응답에는 싣지 않는다.
-# 저장된 값은 그대로 두고 읽을 때만 거른다. 평가 프롬프트가 바뀌면 이 목록도 같이 본다.
-FLOW_EVAL_HIDDEN_KEYS = ("complete", "complete_reason", "drop_screen", "drop_reason")
-
-
-def public_flow_eval(evaluation: dict) -> dict:
-    return {k: v for k, v in evaluation.items() if k not in FLOW_EVAL_HIDDEN_KEYS}
-
-
-async def flow_evals(session, study_id, run_id):
-    """실행 뒤 흐름 평가(AI·데이터 팀 7개 기준) 결과. 키는 persona id 문자열.
-
-    완주 판단(complete 등)은 내보내지 않는다. 기준별 라벨·근거·중요도와 의견만 돌려 준다.
-    """
-    row = await get(session, study_id)
-    saved = ((row.source_json or {}).get("flow_eval") or {}).get(str(run_id)) if row else None
-    if saved is None:
-        return None
-    return {pid: public_flow_eval(e) for pid, e in saved.items() if isinstance(e, dict)}
-
-
-async def save_flow_evals(session, study_id, run_id, evals):
-    """persona id(문자열) -> 평가 결과를 source_json의 flow_eval에 남긴다(DB 구조 변경 없이)."""
-    row = await ensure(session, study_id)
-    source = dict(row.source_json or {})
-    saved = dict(source.get("flow_eval") or {})
-    saved[str(run_id)] = evals
-    source["flow_eval"] = saved
-    row.source_json = source
-    await session.commit()
-
-
 async def ensure(session, study_id):
     row = await get(session, study_id)
     if row is None:
@@ -187,24 +154,17 @@ async def evidence(session, run_id, persona_id=None):
     return list(await session.scalars(q.order_by(BrowserEvidence.id)))
 
 
-async def evidence_light(session, run_id):
-    """흐름 평가용: 이미지 열(image_data)은 읽지 않는다. persona_id별 [{turn, screen, action}]."""
+async def evidence_rows(session, run_id, persona_id):
+    """
+    한 사람이 본 화면과 행동 판단: (turn, screen_json, action_json) 목록, turn 순. 화면 캡처 이미지
+    열은 읽지 않는다(휴리스틱 평가는 텍스트만 쓴다).
+    """
     rows = await session.execute(
-        select(
-            BrowserEvidence.persona_id,
-            BrowserEvidence.turn,
-            BrowserEvidence.screen_json,
-            BrowserEvidence.action_json,
-        )
-        .where(BrowserEvidence.run_id == run_id)
-        .order_by(BrowserEvidence.id)
+        select(BrowserEvidence.turn, BrowserEvidence.screen_json, BrowserEvidence.action_json)
+        .where(BrowserEvidence.run_id == run_id, BrowserEvidence.persona_id == persona_id)
+        .order_by(BrowserEvidence.turn)
     )
-    grouped: dict[int, list[dict]] = {}
-    for persona_id, turn, screen, action in rows:
-        grouped.setdefault(persona_id, []).append(
-            {"turn": turn, "screen": screen or {}, "action": action or {}}
-        )
-    return grouped
+    return [(turn, screen or {}, action or {}) for turn, screen, action in rows]
 
 
 async def annotations(session, run_id):

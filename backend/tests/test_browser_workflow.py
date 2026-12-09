@@ -1222,11 +1222,37 @@ def test_extra_good_observations_are_trimmed_not_rejected(monkeypatch):
     assert result["observations"] == [good, issue]
 
 
-async def test_flow_evals_are_saved_and_returned_in_report(client, session, monkeypatch):
-    """탐색이 끝나면 페르소나별 흐름 평가가 저장되고 리포트로 내려간다(실제 AI 호출 없이)."""
-    from app.services import flow_eval, runner
+# ── 휴리스틱 평가: 러너를 통과해 저장되고 리포트 API로 나오는지 ────────────────────
 
-    sid, run = await _two_persona_run(client, session)
+
+def _heuristic_output(screens):
+    from app.core.config import HEURISTIC_CRITERIA
+
+    ref = screens[0]["id"]
+    return {
+        "criteria": {
+            key: {
+                "label": "보통",
+                "evidence": f"{ref} 화면에서 확인했다",
+                "importance": "중간",
+                "importance_reason": "이 사람에게는 보통 중요하다",
+            }
+            for key in HEURISTIC_CRITERIA
+        },
+        "complete": "예",
+        "complete_reason": "버튼이 분명해서 끝까지 해 볼 것 같다",
+        "drop_screen": "",
+        "drop_reason": "",
+        "opinions": {
+            "screen_comments": [{"screen": ref, "comment": "버튼이 잘 보였다"}],
+            "liked": "단순했다",
+            "disliked": "불편한 점은 없었다",
+            "suggestion": "지금도 괜찮다",
+        },
+    }
+
+
+def _click_result_decider(monkeypatch, runner):
     original = browser.explore
 
     def decide(persona, task, screen, image, history):
@@ -1236,49 +1262,84 @@ async def test_flow_evals_are_saved_and_returned_in_report(client, session, monk
             "target": element["id"],
             "value": None,
             "drop_reason": None,
-            "reason": "누른다",
+            "reason": "가상 선택",
         }
-
-    def fake_call(system, contents, schema, check=None, max_output_tokens=None):
-        out = {
-            "criteria": {
-                key: {
-                    "label": "보통",
-                    "evidence": "S01 화면에서 확인",
-                    "importance": "중간",
-                    "importance_reason": "일반적인 사용자다",
-                }
-                for key in flow_eval.CRITERIA
-            },
-            "complete": "예",
-            "complete_reason": "끝까지 해 볼 만했어요",
-            "drop_screen": "",
-            "drop_reason": "",
-            "opinions": {
-                "screen_comments": [{"screen": "S01", "comment": "시작 화면이 단순해요"}],
-                "liked": "단순했다",
-                "disliked": "불편한 점은 적었다",
-                "suggestion": "안내 문구를 더해 주세요",
-            },
-        }
-        assert check(out) is None
-        return out
 
     async def simulated(*args, **kw):
         return await original(*args, decide=decide, **kw)
 
     monkeypatch.setattr(runner, "require_persona_transmission", lambda: None)
-    monkeypatch.setattr(flow_eval, "require_persona_transmission", lambda: None)
     monkeypatch.setattr(runner.rule_agent, "use_rule_engine", lambda: False)
     monkeypatch.setattr(browser, "explore", simulated)
-    monkeypatch.setattr(flow_eval, "call_llm", fake_call)
+
+
+async def test_heuristic_is_saved_per_person_and_returned_by_both_report_endpoints(
+    client, session, monkeypatch
+):
+    from app.core.config import HEURISTIC_CRITERIA, HEURISTIC_PROMPT_REV, settings
+    from app.services import runner
+
+    sid, run = await _two_persona_run(client, session)
+    _click_result_decider(monkeypatch, runner)
+    monkeypatch.setattr(settings, "heuristic_eval", True)
+    cards = []
+
+    def fake_evaluate(card_text, task, screens):
+        cards.append(card_text)
+        return _heuristic_output(screens)
+
+    monkeypatch.setattr(runner.heuristic, "evaluate", fake_evaluate)
+    await runner.execute_run(session, run.id)
+
+    assert sorted(cards) == ["A 가상 인물", "B 가상 인물"]  # 사람마다 한 번
+    report = (await client.get(f"/runs/{run.id}/report")).json()
+    h = report["heuristic"]
+    assert h["rev"] == HEURISTIC_PROMPT_REV and h["failed_personas"] == 0
+    assert [c["key"] for c in h["criteria"]] == list(HEURISTIC_CRITERIA)
+    assert sorted(r["persona_id"] for r in h["results"]) == sorted(
+        r["id"] for r in report["results"]
+    )
+    assert all(v["보통"] == 2 and v["좋음"] == 0 for v in h["summary"].values())
+    assert h["results"][0]["screens"][0]["id"] == "V1"
+    assert report["meta"]["failed_personas"] == 0  # 탐색 결과는 평가와 상관없이 그대로
+    live = (await client.get(f"/studies/{sid}/report")).json()
+    assert live["heuristic"]["summary"] == h["summary"]
+
+
+async def test_heuristic_failure_never_breaks_the_exploration_result(client, session, monkeypatch):
+    from app.core.config import settings
+    from app.services import runner
+    from app.services.llm import LLMError
+
+    sid, run = await _two_persona_run(client, session)
+    _click_result_decider(monkeypatch, runner)
+    monkeypatch.setattr(settings, "heuristic_eval", True)
+
+    def always_fails(card_text, task, screens):
+        raise LLMError("평가 호출 실패")
+
+    monkeypatch.setattr(runner.heuristic, "evaluate", always_fails)
+    await runner.execute_run(session, run.id)
+
+    report = (await client.get(f"/runs/{run.id}/report")).json()
+    assert len(report["results"]) == 2 and all(r["act"] for r in report["results"])
+    assert report["heuristic"]["results"] == [] and report["heuristic"]["failed_personas"] == 2
+    assert report["meta"]["failed_personas"] == 0  # 평가 실패는 탐색 실패로 세지 않는다
+    assert (await client.get(f"/runs/{run.id}/status")).json()["status"] == "done"
+
+
+async def test_no_heuristic_when_disabled_or_rule_engine(client, session, monkeypatch):
+    from app.core.config import settings
+    from app.services import runner
+
+    sid, run = await _two_persona_run(client, session)
+    _click_result_decider(monkeypatch, runner)
+    monkeypatch.setattr(
+        runner.heuristic,
+        "evaluate",
+        lambda *a: pytest.fail("끈 상태에서는 평가를 호출하지 않는다"),
+    )
+    assert settings.heuristic_eval is False  # 테스트 기본값
     await runner.execute_run(session, run.id)
     report = (await client.get(f"/runs/{run.id}/report")).json()
-    assert report["meta"]["flow_eval"]["done"] == 2
-    assert report["meta"]["flow_eval"]["failed"] == 0
-    assert len(report["flow_evals"]) == 2
-    one = next(iter(report["flow_evals"].values()))
-    assert "S01" in one["screens"] and len(one["criteria"]) == len(flow_eval.CRITERIA)
-    assert one["opinions"]["liked"] == "단순했다"
-    # 평가 에이전트의 완주 판단은 탐색 에이전트의 실제 행동과 어긋날 수 있어 응답에 싣지 않는다
-    assert not {"complete", "complete_reason", "drop_screen", "drop_reason"} & set(one)
+    assert report["heuristic"] is None  # 평가하지 않은 실행은 지어내지 않고 None

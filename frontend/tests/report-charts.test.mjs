@@ -40,19 +40,3 @@ test('report overview mounts the chart section',async()=>withReport(async({fixtu
   assert.ok(dom.window.document.querySelector('#a .rc-wrap'),'개요에 지표 영역이 있어야 한다');
   assert.ok(dom.window.document.querySelectorAll('#a .rc-row').length>=6);
 }));
-test('usability criteria count saved flow evaluations without scores or percentages',async()=>withReport(async({fixture,model,charts})=>{
-  const s=fixture();s.source='server';
-  const ids=s.results.map(r=>String(r.id));
-  const crit=(bad)=>Object.fromEntries(['simplicity','feedback','control','clarity','consistency','error','flexibility'].map(k=>[k,{label:k==='control'&&bad?'나쁨':'보통',evidence:'S02에 뒤로가기가 없다',importance:'높음',importance_reason:'x'}]));
-  s.flowEvals=Object.fromEntries(ids.map((id,i)=>[id,{criteria:crit(i<2)}]));
-  const html=charts.chartsMarkup(s,model.analyzeReport(s));
-  assert.ok(html.includes('사용성 기준')&&html.includes('7개 기준으로 평가했어요'));
-  assert.ok(html.includes('나쁨 2명'),'통제 기준 나쁨 인원');
-  assert.ok(html.includes('전문가 평가를 대체하지 않는 단서'));
-  assert.ok(!/\d\s*%/.test(html.replace(/style="[^"]*"/g,'')),'비율(%)을 쓰면 안 된다');
-}));
-test('usability criteria say records are missing when no evaluation was saved',async()=>withReport(async({fixture,model,charts})=>{
-  const s=fixture();s.source='server';s.flowEvals=null;
-  const html=charts.chartsMarkup(s,model.analyzeReport(s));
-  assert.ok(html.includes('7개 기준의 라벨과 중요도 기록이 없어요'));
-}));

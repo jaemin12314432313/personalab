@@ -66,12 +66,39 @@ def build_contents(card_text: str, flow_text: str) -> list[str]:
     return [f"[페르소나]\n{card_text}", f"[화면 흐름]\n{flow_text}"]
 
 
-def check_eval(out: dict, flow: dict) -> str | None:
+# ── 탐색 기록 입력판 (log-v0.1) ─────────────────────────────────────────
+# 위 SYSTEM(화면 흐름 전체 요약을 읽는 v0.6)은 그대로 두고, 첫 문장만 바꿔
+# '이 사람이 실제로 지나간 화면과 행동 기록'을 평가하게 한다. 기준·라벨·완주·이탈·의견 규칙은 같다.
+_FLOW_INPUT = "입력은 화면 전체의 구조 요약(화면 이름, 문구, 입력 필드, 클릭 가능 요소, 화면 연결)이다."
+_LOG_INPUT = ("입력은 이 사용자가 실제로 지나간 화면과 그때 한 행동의 기록이다(화면 이름, 문구, 입력 필드와 클릭 가능 요소, "
+              "선택한 행동과 그 이유). 기록에 없는 화면은 이 사용자가 본 적이 없으므로 평가하지 않고, "
+              "'있어야 할 요소가 없다'는 판단도 이 사용자가 본 화면 안에서만 한다. 기록에 있는 이 사용자의 행동 이유는 "
+              "그 사람이 직접 남긴 말이며, 화면의 사실과 구분해서 참고한다. '시스템 종료'는 탐색 도구가 턴 한도 등으로 "
+              "끊은 것이지 사용자가 그만둔 것이 아니므로, 이를 이탈이나 완주 실패의 근거로 쓰지 않는다.")
+assert _FLOW_INPUT in SYSTEM, "SYSTEM 문구가 바뀌었다: 탐색 기록 입력판의 치환 문장을 맞추세요"
+SYSTEM_LOG = SYSTEM.replace(_FLOW_INPUT, _LOG_INPUT).replace("(예: S02)", "(예: V2)")
+PROMPT_VERSION_LOG = "log-v0.1"
+_criteria_nn = "\n".join(f"{i}. {name}: {desc}" for i, (name, desc) in enumerate(C.CRITERIA_NN.values(), start=1))
+assert _criteria in SYSTEM_LOG, "기준 목록 치환 위치를 찾지 못했다"
+SYSTEM_LOG_NN = SYSTEM_LOG.replace(_criteria, _criteria_nn)    # 닐슨 10개 기준판
+PROMPT_VERSION_LOG_NN = "log-nn-v0.2"
+
+
+def make_schema(criteria: dict) -> dict:
+    """기준 목록이 다른 응답 스키마 (닐슨 10개 등)."""
+    import copy
+    s = copy.deepcopy(SCHEMA)
+    s["properties"]["criteria"] = {"type": "object", "properties": {k: _criterion for k in criteria},
+                                   "required": list(criteria)}
+    return s
+
+
+def check_eval(out: dict, flow: dict, criteria: dict | None = None) -> str | None:
     """응답을 그대로 믿지 않는다 (CLAUDE.md). 문제가 있으면 이유를, 없으면 None -> call_llm이 다시 묻는다."""
     ids = {s["id"] for s in flow["screens"]}
     names = {s["label"] for s in flow["screens"]}
     crit = out.get("criteria") or {}
-    for key, (name, _) in C.CRITERIA.items():
+    for key, (name, _) in (criteria or C.CRITERIA).items():
         c = crit.get(key)
         if not isinstance(c, dict):
             return f"기준 누락: {name}"

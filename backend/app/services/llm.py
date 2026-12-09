@@ -203,11 +203,14 @@ def call_llm(
     check: Check | None = None,
     max_output_tokens: int | None = None,
 ) -> dict:
+    """max_output_tokens: 응답이 긴 호출(휴리스틱 평가 등)만 기본 한도보다 크게 줄 때 쓴다."""
     last_error = "사용할 수 있는 JSON 응답이 없습니다."
     for attempt in range(settings.llm_max_retries):
         try:
             if settings.llm_provider == "openai":
-                text = openai_text(system, contents, schema, max_output_tokens)
+                # 지정하지 않으면 기존과 똑같이 호출한다(인자를 넘기지 않는다)
+                extra = {"max_output_tokens": max_output_tokens} if max_output_tokens else {}
+                text = openai_text(system, contents, schema, **extra)
             else:
                 config = types.GenerateContentConfig(
                     system_instruction=system,

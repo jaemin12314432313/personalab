@@ -1,0 +1,554 @@
+/* 실행 중과 저장된 탐색 기록에 공통으로 적용하는 배치 */
+#v-run #runStateChip {
+  gap: 8px 12px;
+  padding: 11px 14px;
+  background: #f7fafe;
+  border: 1px solid #e5ebf2;
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+#v-run #runStateChip b {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #edf2f7;
+  color: #30557d;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#v-run #runStateChip[data-kind=bad] b { background: #fdf0ee; color: #a7383c; }
+#v-run #runStateChip[data-kind=run] b { background: #e8f1ff; color: #214d86; }
+#v-run #runStateChip[data-kind=ok] b { background: #ebfaf3; color: #087655; }
+#v-run #runStateChip :is(span, em) { color: #5b718c; font-size: 13px; }
+
+#v-run.execution-started #browserExecution {
+  --ls-line: #e5ebf2;
+  --ls-blue: #2563eb;
+  --ls-text-muted: #5b718c;
+  --ls-person-ink: #183656;
+  --ls-selection: #eff6ff;
+  --ls-selection-line: #a8c2ef;
+  --ls-text-small: 12px;
+  --ls-text-control: 13px;
+  --ls-text-body: 14px;
+  container-type: inline-size;
+  background: #fff;
+  border: 1px solid var(--ls-line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 3px 12px #101b330b;
+}
+
+#v-run.execution-started #browserExecution .ls-toolbar {
+  padding: 12px 22px;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+}
+
+#browserExecution .ls-title-row,
+#browserExecution .ls-identity-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+#v-run.execution-started #browserExecution .ls-toolbar h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.35;
+  letter-spacing: -.03em;
+}
+
+#v-run.execution-started #browserExecution .ls-heading [data-ls-sub] {
+  margin: 4px 0 0;
+  font-size: var(--ls-text-small);
+  line-height: 1.5;
+  color: var(--ls-text-muted);
+}
+
+#v-run.execution-started #browserExecution [data-ls-count] {
+  padding: 2px 7px;
+  background: #f1f5f9;
+  border: 1px solid var(--ls-line);
+  border-radius: 7px;
+  color: var(--ls-text-muted);
+  font-size: var(--ls-text-small);
+  line-height: 1.4;
+}
+
+#v-run.execution-started #browserExecution .ls-follow-controls .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  background: #fff;
+  border: 1px solid var(--ls-line);
+  border-radius: 7px;
+  color: #294769;
+  font-size: var(--ls-text-control);
+}
+
+#v-run.execution-started #browserExecution [data-ls-zoom]::before { content: '⛶'; }
+
+#v-run.execution-started #browserExecution [data-ls-follow][aria-pressed=true] {
+  background: #eff6ff;
+  border-color: #c9dcff;
+  color: #1b51c4;
+}
+
+#v-run.execution-started #browserExecution[data-running=true] [data-ls-follow][aria-pressed=true]::before,
+#v-run.execution-started #browserExecution .ls-people button[aria-pressed=true]::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ls-blue);
+}
+
+#v-run.execution-started #browserExecution .ls-follow-controls #cancelRun { color: #b42343; }
+
+#v-run.execution-started #browserExecution .ls-progress {
+  height: 1px;
+  margin: 0;
+  background: var(--ls-line);
+}
+
+#v-run.execution-started #browserExecution .ls-progress i { background: var(--ls-blue); }
+
+#v-run.execution-started #browserExecution .ls-workspace {
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 28%);
+  grid-template-rows: auto 1fr auto;
+  align-items: stretch;
+  background: #fff;
+}
+
+#v-run.execution-started #browserExecution .ls-people {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  min-width: 0;
+  padding: 12px 22px 0;
+  gap: 5px;
+  background: #f8fafc;
+  border-bottom: 1px solid var(--ls-line);
+}
+
+#v-run.execution-started #browserExecution .ls-people button {
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 11px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px 8px 0 0;
+  color: #294769;
+  font-size: var(--ls-text-control);
+}
+
+#v-run.execution-started #browserExecution .ls-people button[aria-pressed=true] {
+  background: var(--ls-selection);
+  border-color: var(--ls-selection-line);
+  box-shadow: inset 0 -2px var(--ls-blue);
+}
+
+#v-run.execution-started #browserExecution .ls-people button[aria-pressed=true]::before { background: #169fe4; }
+
+#v-run.execution-started #browserExecution .ls-people button small,
+#browserExecution [data-ls-person-status] {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #edf2f7;
+  color: var(--ls-text-muted);
+  font-size: var(--ls-text-small);
+  line-height: 1.3;
+}
+
+#v-run.execution-started #browserExecution .ls-ticks { display: none; }
+#browserExecution [data-ls-person-status][data-kind=live] { background: #ebfaf3; color: #087655; }
+#browserExecution [data-ls-person-status][data-kind=stop] { background: #fdf0ee; color: #a7383c; }
+
+#v-run.execution-started #browserExecution .ls-stage-card {
+  grid-column: 1;
+  grid-row: 2;
+  margin: 20px 22px 0;
+  padding: 0;
+  gap: 12px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+#v-run.execution-started #browserExecution .ls-stage-card .ls-who {
+  align-self: stretch;
+  padding: 10px 12px;
+  gap: 9px;
+  background: #fff;
+  border: 1px solid var(--ls-line);
+  border-radius: 11px;
+  box-shadow: 0 1px 3px #101b330b;
+}
+
+#v-run.execution-started #browserExecution .ls-portrait {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  background: linear-gradient(135deg, #5c6cec, #119fe5);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#v-run.execution-started #browserExecution .ls-person-summary strong { font-size: var(--ls-text-body); }
+#browserExecution [data-ls-profile] { margin-top: 2px; color: var(--ls-text-muted); font-size: var(--ls-text-control); }
+
+#v-run.execution-started #browserExecution .ls-canvas {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 16px clamp(12px, 1.5cqi, 22px);
+  background: #eef1f4;
+  border: 1px solid var(--ls-line);
+  border-radius: 13px;
+}
+
+#v-run.execution-started #browserExecution .ls-stage-card .ls-deck {
+  width: 100%;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+}
+
+#browserExecution .ls-canvas .ls-frames { display: grid; justify-items: center; height: auto; margin-top: 0; }
+
+#v-run.execution-started #browserExecution .ls-frame {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: min(100%, 940px);
+  border: 1px solid #d4deea;
+  border-radius: 10px;
+  transform: none;
+}
+
+#v-run.execution-started #browserExecution[data-viewport=mobile] .ls-frame { width: min(100%, 235px); }
+#browserExecution[data-viewport=mobile] .ls-viewport { aspect-ratio: 390 / 844; }
+
+#v-run.execution-started #browserExecution .ls-frame-top {
+  padding: 4px 10px;
+  background: #f4f7fb;
+  border-color: var(--ls-line);
+}
+
+#v-run.execution-started #browserExecution .ls-frame-top i {
+  width: 7px;
+  height: 7px;
+  margin-right: 24px;
+  background: #ff7581;
+  box-shadow: 10px 0 #ffc55b, 20px 0 #40d3a1;
+}
+
+#browserExecution .ls-frame-top strong {
+  padding: 1px 5px;
+  background: #fff;
+  border: 1px solid var(--ls-line);
+  border-radius: 4px;
+}
+
+#v-run.execution-started #browserExecution .ls-person-code {
+  color: var(--ls-person-ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#browserExecution .ls-event-card {
+  box-sizing: border-box;
+  width: min(76%, 440px);
+  padding: 12px 15px;
+  background: #fff;
+  border: 1px solid var(--ls-line);
+  border-radius: 10px;
+  box-shadow: 0 2px 6px #101b3308;
+}
+
+#v-run.execution-started #browserExecution .ls-event-card .ls-detail {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  row-gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+#v-run.execution-started #browserExecution .ls-event-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 9px;
+  min-width: 0;
+}
+
+#v-run.execution-started #browserExecution .ls-detail::before { display: none; }
+#v-run.execution-started #browserExecution .ls-event-card .ls-activity { justify-content: center; margin: 7px 0 0; font-size: var(--ls-text-small); }
+#v-run.execution-started #browserExecution .ls-event-card .ls-reason { grid-column: 1 / -1; grid-row: 2; font-size: var(--ls-text-body); line-height: 1.6; overflow-wrap: anywhere; }
+#v-run.execution-started #browserExecution .ls-event-card :is(.ls-action, .ls-text-button) { font-size: var(--ls-text-small); }
+#v-run.execution-started #browserExecution .ls-event-card .ls-action[data-kind=failed] { background: #fdf0ee; color: #a7383c; }
+#v-run.execution-started #browserExecution .ls-event-card .ls-target-label { font-size: var(--ls-text-body); white-space: normal; overflow-wrap: anywhere; }
+#v-run.execution-started #browserExecution .ls-event-card [data-ls-reason] { grid-column: 2; grid-row: 1; padding: 4px 8px; border: 1px solid var(--ls-line); border-radius: 6px; color: #30557d; }
+#v-run.execution-started #browserExecution .ls-event-card [data-ls-reason]:hover { background: var(--ls-selection); }
+#v-run.execution-started #browserExecution :is(.ls-frame-top strong, .ls-image-status) { font-size: var(--ls-text-small); }
+#v-run.execution-started #browserExecution .ls-event-card[data-waiting=true] .ls-detail { display: flex; flex-direction: column; text-align: center; }
+
+#v-run.execution-started #browserExecution .ls-history {
+  grid-column: 1;
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  min-width: 0;
+  margin: 12px 22px 18px;
+  padding: 10px 12px;
+  background: #f7fafe;
+  border: 1px solid var(--ls-line);
+  border-radius: 12px;
+}
+
+#v-run.execution-started #browserExecution .ls-playback { flex-wrap: wrap; gap: 6px; min-width: 0; }
+
+#v-run.execution-started #browserExecution .ls-playback button {
+  min-height: 32px;
+  height: 32px;
+  border-color: #d7e3f0;
+  border-radius: 7px;
+  font-size: var(--ls-text-control);
+}
+
+#v-run.execution-started #browserExecution .ls-playback [data-ls-play] {
+  background: var(--ls-selection);
+  color: #214d86;
+}
+
+#v-run.execution-started #browserExecution .ls-playback [data-ls-play][aria-pressed=true] {
+  background: var(--ls-blue);
+  border-color: var(--ls-blue);
+  color: #fff;
+}
+
+#v-run.execution-started #browserExecution .ls-replay-position {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  color: var(--ls-text-muted);
+  font-size: var(--ls-text-control);
+  font-variant-numeric: tabular-nums;
+}
+
+#v-run.execution-started #browserExecution .ls-timeline {
+  grid-column: 1 / -1;
+  position: static;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  box-sizing: border-box;
+  scrollbar-color: #b9cce0 #f0f5fa;
+}
+
+#v-run.execution-started #browserExecution .ls-timeline::before { content: none; }
+
+#v-run.execution-started #browserExecution .ls-timeline button.ls-m {
+  --ls-step-bg: #fff;
+  --ls-step-ink: #30557d;
+  --ls-step-line: #ceddeb;
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--ls-step-line);
+  border-radius: 8px;
+  background: var(--ls-step-bg);
+  color: var(--ls-step-ink);
+  transform: none;
+}
+
+#v-run.execution-started #browserExecution .ls-timeline .ls-m::before,
+#v-run.execution-started #browserExecution .ls-timeline .ls-m::after { content: none; }
+
+#v-run.execution-started #browserExecution .ls-timeline .ls-m:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: 7px;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: #b9cce0;
+  box-shadow: none;
+  transform: translateY(-50%);
+}
+
+#v-run.execution-started #browserExecution .ls-timeline .ls-m span {
+  display: block;
+  margin: 0;
+  color: inherit;
+  font-size: var(--ls-text-control);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#v-run.execution-started #browserExecution .ls-timeline .ls-m:is(.is-fail, .is-stop) {
+  --ls-step-bg: #fff6f6;
+  --ls-step-ink: #a7383c;
+  --ls-step-line: #edcbd0;
+}
+
+#v-run.execution-started #browserExecution .ls-timeline .ls-m.is-goal {
+  --ls-step-bg: #ebfaf3;
+  --ls-step-ink: #087655;
+  --ls-step-line: #bce5d5;
+}
+
+#v-run.execution-started #browserExecution .ls-timeline .ls-m[aria-pressed=true] {
+  border-color: var(--ls-blue);
+  background: var(--ls-blue);
+  color: #fff;
+  box-shadow: 0 0 0 2px #dbeafe;
+}
+
+#v-run.execution-started #browserExecution :is(.ls-playback, .ls-timeline, .ls-people, .ls-log) button:hover:not(:disabled):not([aria-pressed=true]) {
+  background: var(--ls-selection);
+  border-color: var(--ls-selection-line);
+}
+
+#v-run.execution-started #browserExecution button:focus-visible {
+  outline: 2px solid var(--ls-blue);
+  outline-offset: 2px;
+}
+
+#v-run.execution-started #browserExecution .ls-people button:focus-visible { outline-offset: -3px; }
+
+#v-run.execution-started #browserExecution .ls-screen-dialog {
+  background: #fff;
+  border-color: var(--ls-line);
+  color: var(--ls-person-ink);
+  box-shadow: 0 20px 64px rgb(15 30 51 / 24%);
+}
+
+#v-run.execution-started #browserExecution .ls-screen-dialog::backdrop {
+  background: rgb(15 30 51 / 48%);
+  backdrop-filter: blur(3px);
+}
+
+#v-run.execution-started #browserExecution .ls-screen-dialog img {
+  background: #eff4f9;
+  border-radius: 8px;
+}
+
+#v-run.execution-started #browserExecution .ls-screen-dialog p { color: var(--ls-text-muted); }
+
+#v-run.execution-started #browserExecution .ls-screen-dialog [data-ls-close-screen] {
+  background: #f7fafe;
+  border: 1px solid var(--ls-line);
+  color: var(--ls-person-ink);
+}
+
+#v-run.execution-started #browserExecution .ls-screen-dialog [data-ls-close-screen]:hover {
+  background: var(--ls-selection);
+  border-color: var(--ls-selection-line);
+}
+
+#v-run.execution-started #browserExecution .ls-inspector {
+  grid-column: 2;
+  grid-row: 2 / 4;
+  /* 왼쪽 실행 화면에 높이를 맞추고, 긴 기록은 목록 안에서 스크롤한다. */
+  contain: size;
+  padding: 16px 18px;
+  gap: 10px;
+  background: #fff;
+  border-left: 1px solid var(--ls-line);
+  min-height: 0;
+  max-height: none;
+  align-self: stretch;
+}
+
+#v-run.execution-started #browserExecution .ls-feed-head { padding-bottom: 11px; border-bottom: 1px solid var(--ls-line); }
+#v-run.execution-started #browserExecution .ls-feed-title { font-size: 16px; }
+#v-run.execution-started #browserExecution .ls-logtabs { padding: 2px; border: 0; border-radius: 7px; }
+#v-run.execution-started #browserExecution .ls-logtabs button { padding: 4px 8px; border-radius: 5px; font-size: var(--ls-text-small); }
+#v-run.execution-started #browserExecution .ls-logtabs button[aria-pressed=true] { background: #fff; color: #14253e; box-shadow: 0 1px 2px #101b3314; }
+#v-run.execution-started #browserExecution .ls-log { padding: 1px; flex: 1; max-height: none; min-height: 0; }
+#v-run.execution-started #browserExecution .ls-log li button { grid-template-columns: 30px minmax(0,1fr); padding: 9px 10px; gap: 9px; }
+#v-run.execution-started #browserExecution .ls-log li.on button { background: #f3f7fd; border-color: #a8c2ef; box-shadow: none; }
+#v-run.execution-started #browserExecution .ls-log li.on button::after { display: none; }
+#v-run.execution-started #browserExecution .ls-log-portrait,
+#v-run.execution-started #browserExecution .ls-log li.on .ls-log-portrait { width: 28px; height: 28px; background: #f1f5fa; border-color: var(--ls-line); color: #294769; }
+#v-run.execution-started #browserExecution .ls-log small { font-size: var(--ls-text-control); }
+#v-run.execution-started #browserExecution .ls-log q { font-size: var(--ls-text-body); line-height: 1.6; overflow-wrap: anywhere; }
+
+#v-run.execution-started #browserExecution .ls-log li.empty {
+  flex: 1;
+  min-height: 290px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px;
+  text-align: center;
+  color: var(--ls-text-muted);
+  font-size: var(--ls-text-control);
+}
+
+#browserExecution .ls-empty-clock {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--ls-line);
+  border-radius: 12px;
+  background: #f7f9fc;
+  color: #7e93b0;
+}
+
+#browserExecution .ls-empty-clock::before,
+#browserExecution .ls-empty-clock::after { content: ''; position: absolute; left: 50%; top: 50%; }
+#browserExecution .ls-empty-clock::before { width: 13px; height: 13px; border: 1px solid currentColor; border-radius: 50%; transform: translate(-50%, -50%); }
+#browserExecution .ls-empty-clock::after { width: 3px; height: 4px; border-left: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-100%); }
+#browserExecution .ls-log li.empty small { padding: 3px 8px; background: #f1f5f9; border-radius: 8px; font-size: var(--ls-text-small); }
+
+@container (max-width: 680px) {
+  #v-run.execution-started #browserExecution .ls-toolbar { flex-wrap: wrap; }
+  #v-run.execution-started #browserExecution .ls-follow-controls { justify-content: flex-start; margin-left: 0; }
+  #v-run.execution-started #browserExecution .ls-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  #v-run.execution-started #browserExecution .ls-stage-card,
+  #v-run.execution-started #browserExecution .ls-history,
+  #v-run.execution-started #browserExecution .ls-inspector { grid-column: 1; grid-row: auto; }
+  #v-run.execution-started #browserExecution .ls-stage-card { margin: 14px 12px 0; }
+  #browserExecution .ls-event-card { width: 100%; }
+  #v-run.execution-started #browserExecution .ls-history { margin-inline: 12px; }
+  #v-run.execution-started #browserExecution .ls-history { grid-template-columns: minmax(0, 1fr); }
+  #v-run.execution-started #browserExecution .ls-replay-position { justify-content: flex-start; }
+  #v-run.execution-started #browserExecution .ls-playback button { min-height: 40px; }
+  #v-run.execution-started #browserExecution .ls-timeline button.ls-m { flex-basis: 40px; height: 40px; }
+  #v-run.execution-started #browserExecution .ls-inspector { contain: none; padding: 14px 12px; border-left: 0; border-top: 1px solid var(--ls-line); }
+  #v-run.execution-started #browserExecution .ls-log { max-height: min(480px, 65dvh); }
+  #v-run.execution-started #browserExecution .ls-log li.empty { min-height: 140px; }
+}

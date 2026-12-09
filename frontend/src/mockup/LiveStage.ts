@@ -1,7 +1,7 @@
 import type { Study, BrowserEvidence } from '../studio/model';
 import { DROP_LABELS } from '../studio/model';
 import { outcome } from './ReportModel';
-import { portraitMarkup, displayAttributes } from './DisplayPersona';
+import { portraitMarkup, portraitPath } from './DisplayPersona';
 import './live-stage.css';
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const actionName=(e?:BrowserEvidence)=>e?.action.status==='failed'?'실행 차단':e?({click:'클릭',fill:'입력',scroll:'스크롤',abandon:'탐색 중단',complete:'목표 도달',stop:e.action.drop_reason==='MAX_TURNS'?'횟수까지':'탐색 종료'}[e.action.action||'']||'화면 관찰'):'기록 대기';
@@ -15,16 +15,87 @@ export function mountLiveStage(host:HTMLElement){
  let replayTimer:ReturnType<typeof setTimeout>|undefined,liveTimer:ReturnType<typeof setTimeout>|undefined;
  const frames=new Map<number,Frame>();
  host.classList.add('ls-compact');
- host.innerHTML=`<header class="ls-toolbar"><div class="ls-heading"><h2 data-ls-title>지금 <span class="ls-ul">탐색</span>하고 있어요</h2><div class="ls-summary"><p data-ls-sub></p><span data-ls-count></span></div></div><div class="ls-follow-controls"><button type="button" class="btn sm" data-ls-zoom aria-label="선택한 화면 확대">크게 보기</button><button type="button" class="btn sm" data-ls-all hidden>전체 실행 따라가기</button><button type="button" class="btn sm" data-ls-follow aria-pressed="true">실시간 따라가는 중</button></div></header><div class="ls-progress" role="progressbar" aria-label="탐색 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><div class="ls-stats" role="status" aria-label="진행 현황"></div><div class="ls-workspace"><div class="ls-observation"><div class="ls-people" role="group" aria-label="화면을 볼 페르소나"></div><p class="ls-hint">사람을 누르면 그 사람의 화면으로 바뀌고, 아래 점을 누르면 그 순간으로 돌아가요. 지나간 기록은 자동으로 저장돼요.</p><div class="ls-deck" role="region" aria-label="실제 탐색 화면 3D 뷰어"><div class="ls-floor" aria-hidden="true"></div><div class="ls-frames"></div></div><div class="ls-caption"><span id="browserEvidenceLabel"></span></div><div class="ls-history"><div class="ls-playback" role="group" aria-label="저장된 행동 재생"><button type="button" data-ls-previous aria-label="이전 행동">←</button><button type="button" data-ls-play aria-pressed="false">재생 ▷</button><button type="button" data-ls-next aria-label="다음 행동">→</button><span data-ls-position></span></div><div class="ls-timeline" id="browserEvidenceSteps" role="group" aria-label="선택한 페르소나의 행동 기록"></div></div></div><aside class="ls-inspector"><div class="ls-person-summary"><span class="ls-portrait" data-ls-portrait></span><div><strong data-ls-identity></strong><span data-ls-profile></span></div></div><div class="ls-detail" aria-live="polite"><span class="ls-action"></span><strong class="ls-target-label"></strong><p class="ls-reason"></p><button type="button" class="ls-text-button" data-ls-reason>자세히 ↗</button></div><div class="ls-activity" role="status"><span class="ls-live-dot" aria-hidden="true"></span><strong data-ls-status></strong><button type="button" class="ls-text-button" data-ls-retry hidden>이미지 다시 불러오기 ↻</button></div><div class="ls-logbox"><div class="ls-logtabs" role="group" aria-label="기록 보기"><button type="button" data-ls-logmode="person" aria-pressed="true">이 사람</button><button type="button" data-ls-logmode="all" aria-pressed="false">전체 실시간</button></div><ol class="ls-log"></ol></div></aside></div><dialog class="ls-reason-dialog" aria-label="저장된 판단 원문"><header><strong>저장된 판단 원문</strong><button type="button" class="btn sm" data-ls-close>닫기 ×</button></header><p data-ls-full-reason></p><small>AI 페르소나의 기록 · 실제 사용자 응답과 구분하세요.</small></dialog><dialog class="ls-screen-dialog" aria-label="탐색 화면 확대"><header><strong data-ls-zoom-label></strong><button type="button" class="btn sm" data-ls-close-screen>닫기 ×</button></header><img alt="선택한 실제 탐색 화면"><p data-ls-zoom-action></p></dialog>`;
- { // 무대 배치: 사람 소개 → 화면 → 말풍선을 한 장에 모으고, 오른쪽에는 '방금 일어난 일'만 남긴다
-  const q=(s:string)=>host.querySelector<HTMLElement>(s)!,doc=host.ownerDocument;
-  const card=doc.createElement('section');card.className='ls-stage-card';
-  q('.ls-person-summary').classList.add('ls-who');
-  card.append(q('.ls-person-summary'),q('.ls-deck'),q('.ls-detail'),q('.ls-activity'));
-  q('.ls-hint').after(card);
-  const title=doc.createElement('h3');title.className='ls-feed-title';title.textContent='방금 일어난 일';q('.ls-inspector').prepend(title);
- }
+ host.innerHTML=`
+  <header class="ls-toolbar">
+   <div class="ls-heading">
+    <div class="ls-title-row"><h2 data-ls-title>지금 탐색하고 있어요</h2><span data-ls-count></span></div>
+    <p data-ls-sub></p>
+   </div>
+   <div class="ls-follow-controls">
+    <button type="button" class="btn sm" data-ls-zoom aria-label="선택한 화면 확대">크게 보기</button>
+    <button type="button" class="btn sm" data-ls-all hidden>전체 실행 따라가기</button>
+    <button type="button" class="btn sm" data-ls-follow aria-pressed="true">실시간 따라가는 중</button>
+   </div>
+  </header>
+  <div class="ls-progress" role="progressbar" aria-label="탐색 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+  <div class="ls-stats" role="status" aria-label="진행 현황"></div>
+  <div class="ls-workspace">
+   <div class="ls-people" role="group" aria-label="화면을 볼 페르소나"></div>
+   <section class="ls-stage-card">
+    <div class="ls-person-summary ls-who">
+     <span class="ls-portrait" data-ls-portrait></span>
+     <div>
+      <div class="ls-identity-row"><strong class="ls-person-code" data-ls-identity></strong><small data-ls-person-status></small></div>
+      <span data-ls-profile></span>
+     </div>
+    </div>
+    <div class="ls-canvas">
+     <div class="ls-deck" role="region" aria-label="실제 탐색 화면">
+      <div class="ls-floor" aria-hidden="true"></div><div class="ls-frames"></div>
+     </div>
+     <div class="ls-caption"><span id="browserEvidenceLabel"></span></div>
+     <div class="ls-event-card">
+      <div class="ls-detail" aria-live="polite">
+       <div class="ls-event-heading"><span class="ls-action"></span><strong class="ls-target-label"></strong></div>
+       <button type="button" class="ls-text-button" data-ls-reason>상세 보기</button>
+       <p class="ls-reason"></p>
+      </div>
+      <div class="ls-activity" role="status">
+       <span class="ls-live-dot" aria-hidden="true"></span><strong data-ls-status></strong>
+       <button type="button" class="ls-text-button" data-ls-retry hidden>이미지 다시 불러오기 ↻</button>
+      </div>
+     </div>
+    </div>
+   </section>
+   <div class="ls-history">
+    <div class="ls-playback" role="group" aria-label="저장된 행동 재생">
+     <button type="button" data-ls-previous aria-label="이전 행동">←</button>
+     <button type="button" data-ls-play aria-pressed="false">처음부터 다시 보기</button>
+     <button type="button" data-ls-next aria-label="다음 행동">→</button>
+    </div>
+    <div class="ls-replay-position"><strong class="ls-person-code" data-ls-position-person></strong><span data-ls-position></span></div>
+    <div class="ls-timeline" id="browserEvidenceSteps" role="group" aria-label="선택한 페르소나의 행동 기록"></div>
+   </div>
+   <aside class="ls-inspector">
+    <div class="ls-feed-head">
+     <h3 class="ls-feed-title">방금 일어난 일</h3>
+     <div class="ls-logtabs" role="group" aria-label="기록 보기">
+      <button type="button" data-ls-logmode="person" aria-pressed="false">이 사람</button>
+      <button type="button" data-ls-logmode="all" aria-pressed="true">전체 실시간</button>
+     </div>
+    </div>
+    <div class="ls-logbox"><ol class="ls-log"></ol></div>
+   </aside>
+  </div>
+  <dialog class="ls-reason-dialog" aria-label="저장된 판단 원문">
+   <header><strong>저장된 판단 원문</strong><button type="button" class="btn sm" data-ls-close>닫기 ×</button></header>
+   <p data-ls-full-reason></p><small>AI 페르소나의 기록 · 실제 사용자 응답과 구분하세요.</small>
+  </dialog>
+  <dialog class="ls-screen-dialog" aria-label="탐색 화면 확대">
+   <header><strong data-ls-zoom-label></strong><button type="button" class="btn sm" data-ls-close-screen>닫기 ×</button></header>
+   <img alt="선택한 실제 탐색 화면"><p data-ls-zoom-action></p>
+  </dialog>`;
  const el=<T extends HTMLElement=HTMLElement>(s:string)=>host.querySelector<T>(s)!;
+ function renderButtons(container:HTMLElement, markup:string, key:string){
+  if(container.innerHTML===markup)return;
+  const focused=container.ownerDocument.activeElement;
+  const id=focused&&container.contains(focused)?focused.getAttribute(key):null;
+  container.innerHTML=markup;
+  if(id!==null){
+   Array.from(container.querySelectorAll<HTMLButtonElement>(`button[${key}]`))
+    .find(button=>button.getAttribute(key)===id)?.focus({preventScroll:true});
+  }
+ }
  const events=()=>[...new Map((study?.evidence||[]).map(e=>[e.id,e])).values()].sort((a,b)=>a.id-b.id);
  const eligible=()=>events().filter(e=>automatic||e.persona_id===person);
  function latest(){const e=eligible().at(-1);if(e){selected=e.id;person=e.persona_id;}}
@@ -38,7 +109,7 @@ export function mountLiveStage(host:HTMLElement){
  function ensureFrame(id:number){
   let f=frames.get(id);if(f)return f;
   const node=host.ownerDocument.createElement('button');node.type='button';node.className='ls-frame';node.dataset.lsFrame=String(id);node.dataset.lsPerson=String(id);
-  node.innerHTML='<span class="ls-frame-top"><i aria-hidden="true"></i><strong></strong><small></small></span><span class="ls-viewport"><img class="ls-current-image" alt=""><img class="ls-image-buffer" alt="" hidden aria-hidden="true"><span class="ls-placeholder">첫 화면을 준비하고 있어요</span><span class="ls-image-status" role="status" hidden></span><i class="ls-target-box" aria-hidden="true" hidden></i><i class="ls-pointer" aria-hidden="true" hidden></i><i class="ls-marker" aria-hidden="true" hidden></i><span class="ls-scroll-cue" aria-hidden="true" hidden>↓<small>스크롤</small></span></span><span class="ls-frame-bottom"></span>';
+  node.innerHTML='<span class="ls-frame-top"><i aria-hidden="true"></i><strong class="ls-person-code"></strong></span><span class="ls-viewport"><img class="ls-current-image" alt=""><img class="ls-image-buffer" alt="" hidden aria-hidden="true"><span class="ls-placeholder">첫 화면을 준비하고 있어요</span><span class="ls-image-status" role="status" hidden></span><i class="ls-target-box" aria-hidden="true" hidden></i><i class="ls-pointer" aria-hidden="true" hidden></i><i class="ls-marker" aria-hidden="true" hidden></i><span class="ls-scroll-cue" aria-hidden="true" hidden>↓<small>스크롤</small></span></span><span class="ls-frame-bottom"></span>';
   const image=node.querySelector<HTMLImageElement>('.ls-current-image')!,buffer=node.querySelector<HTMLImageElement>('.ls-image-buffer')!;
   const preview=imageSource(study?.workflow?.source.preview);if(preview)image.src=preview;else image.hidden=true;
   f={node,image,buffer,requested:'',loading:false,error:false,token:0};frames.set(id,f);el('.ls-frames').append(node);return f;
@@ -79,9 +150,13 @@ export function mountLiveStage(host:HTMLElement){
   person ||= study.personas[0]?.id||0;
   if(!selected){const first=automatic?(study.status==='running'?all[0]:all.at(-1)):all.filter(e=>e.persona_id===person).at(-1);if(first){selected=first.id;person=first.persona_id;}}
   const active=all.find(e=>e.id===selected&&e.persona_id===person)||all.filter(e=>e.persona_id===person).at(-1);selected=active?.id||0;
+  const isRunning=study.status==='running';
+  host.dataset.running=String(isRunning);
   host.dataset.viewport=study.workflow?.scope.viewport==='mobile'?'mobile':'desktop';host.dataset.follow=String(follow);host.dataset.playing=String(playing);
   const ids=study.personas.map(p=>p.id);if(!ids.length)ids.push(0);const activeIndex=Math.max(0,ids.indexOf(person));
-  const controls=el<HTMLButtonElement>('[data-ls-follow]');controls.setAttribute('aria-pressed',String(follow));controls.textContent=follow?(study.status==='running'?automatic?'● 실시간 따라가는 중':'● 이 사람을 실시간으로':'마지막 기록'):'최신 화면으로 →';el('[data-ls-all]').hidden=automatic||study.status!=='running';
+  const controls=el<HTMLButtonElement>('[data-ls-follow]');controls.setAttribute('aria-pressed',String(follow));
+  controls.textContent=follow?(isRunning?(automatic?'실시간 따라가는 중':'이 사람을 실시간으로'):'마지막 기록'):'최신 화면으로 →';
+  el('[data-ls-all]').hidden=automatic||!isRunning;
   { const rs=(study.results||[]).filter(r=>r.act),n=study.personas.length;
     const done=rs.filter(r=>outcome(r)==='complete').length,stopped=rs.filter(r=>outcome(r)==='drop').length,wrapped=rs.filter(r=>outcome(r)==='system').length,missing=Math.max(0,n-rs.length),ended=(study.status==='done'||study.status==='failed')&&rs.length>0,going=ended?0:missing,lost=ended?missing:0;
     const chip=(label:string,value:number,kind:string)=>`<div class="ls-stat" data-k="${kind}"><b>${value}</b><span>${label}</span></div>`;
@@ -90,18 +165,18 @@ export function mountLiveStage(host:HTMLElement){
   const terminal=(study.results||[]).filter(r=>r.act).length;el('[data-ls-count]').textContent=`${terminal} / ${study.personas.length}명 종료`;
   { const total=study.personas.length,pct=total?Math.round(terminal/total*100):0,lostPeople=(study.status==='done'||study.status==='failed')&&terminal>0?Math.max(0,total-terminal):0,finished=total>0&&(terminal>=total||lostPeople>0);
     host.dataset.finished=String(finished);
-    el('[data-ls-title]').innerHTML=finished?'탐색을 <span class="ls-ul">마쳤어요</span>':study.status==='running'?'지금 <span class="ls-ul">탐색</span>하고 있어요':'저장된 <span class="ls-ul">탐색</span> 기록';
+    el('[data-ls-title]').textContent=isRunning?'지금 탐색하고 있어요':finished?'탐색을 마쳤어요':'저장된 탐색 기록';
     const rs2=(study.results||[]).filter(r=>r.act),good=rs2.filter(r=>outcome(r)==='complete').length,bad=rs2.filter(r=>outcome(r)==='drop').length;
     el('[data-ls-sub]').textContent=`${study.product?.name||study.name||'테스트'} · ${total}명 중 ${terminal}명이 끝냈어요${good?` · 목표 도달 ${good}명`:''}${bad?` · 중간에 멈춘 ${bad}명`:''}${lostPeople?` · 오류로 기록이 없는 ${lostPeople}명`:''}`;
     const bar=el('.ls-progress');bar.setAttribute('aria-valuenow',String(pct));bar.querySelector<HTMLElement>('i')!.style.width=`${pct}%`; }
-  const peopleMarkup=study.personas.map(p=>{const mine=all.filter(e=>e.persona_id===p.id),last=mine.at(-1),ended=(study!.results||[]).find(r=>r.id===p.id)?.act;const ticks=mine.map((e,i)=>`<b class="is-${markerKind(e,i===mine.length-1,ended?.end.result)}"></b>`).join('');return `<button type="button" data-ls-person="${p.id}" data-goal="${ended?.end.result==='complete'}" aria-pressed="${person===p.id}"><strong>${esc(personLabel(p.id))}</strong><i class="ls-ticks" aria-hidden="true">${ticks}</i><small>${ended?ended.end.drop_reason==='MAX_TURNS'?'횟수까지':ended.end.result==='complete'?'목표 도달':'탐색 종료':last?actionName(last):'기록 대기'}</small></button>`;}).join('');
-  if(el('.ls-people').innerHTML!==peopleMarkup)el('.ls-people').innerHTML=peopleMarkup;
+  const peopleMarkup=study.personas.map(p=>{const mine=all.filter(e=>e.persona_id===p.id),last=mine.at(-1),ended=(study!.results||[]).find(r=>r.id===p.id)?.act;const ticks=mine.map((e,i)=>`<b class="is-${markerKind(e,i===mine.length-1,ended?.end.result)}"></b>`).join('');return `<button type="button" data-ls-person="${p.id}" data-goal="${ended?.end.result==='complete'}" aria-pressed="${person===p.id}"><strong class="ls-person-code">${esc(personLabel(p.id))}</strong><i class="ls-ticks" aria-hidden="true">${ticks}</i><small>${ended?ended.end.drop_reason==='MAX_TURNS'?'횟수까지':ended.end.result==='complete'?'목표 도달':'탐색 종료':last?actionName(last):'기록 대기'}</small></button>`;}).join('');
+  renderButtons(el('.ls-people'),peopleMarkup,'data-ls-person');
   for(const[id,f]of frames)if(!ids.includes(id)){clearTimeout(f.timer);f.token++;f.node.remove();frames.delete(id);}
   ids.forEach((id,i)=>{
    const record=id===person?active:all.filter(e=>e.persona_id===id).at(-1),f=ensureFrame(id);loadFrame(f,record);
    let distance=i-activeIndex;if(ids.length>2){if(distance>ids.length/2)distance-=ids.length;if(distance<-ids.length/2)distance+=ids.length;}
    const center=id===person||id===0,hidden=Math.abs(distance)>2;f.node.style.setProperty('--offset',String(distance));f.node.style.setProperty('--depth',`${-Math.abs(distance)*240}px`);f.node.style.setProperty('--angle',`${distance*-36}deg`);f.node.style.opacity=hidden?'0':center?'1':'.66';f.node.style.zIndex=String(10-Math.abs(distance));f.node.style.visibility=hidden?'hidden':'visible';f.node.tabIndex=hidden?-1:0;f.node.setAttribute('aria-pressed',String(center));f.node.setAttribute('aria-label',`${personLabel(id)} ${record?'관찰 화면':'기록 대기'} 선택`);
-   f.node.querySelector('strong')!.textContent=personLabel(id);f.node.querySelector('small')!.textContent=f.loading?'캡처 불러오는 중':record?actionName(record):'기록 대기';
+   f.node.querySelector('.ls-frame-top strong')!.textContent=personLabel(id);
    if(center)f.image.id='browserEvidenceImage';else f.image.removeAttribute('id');
    f.image.alt=f.record?`${personLabel(id)}가 관찰한 ${f.record.screen.label}`:'연결 시점의 시작 화면 · 실행 캡처 대기';
    f.node.querySelector<HTMLElement>('.ls-placeholder')!.hidden=Boolean(f.image.getAttribute('src'));
@@ -109,25 +184,82 @@ export function mountLiveStage(host:HTMLElement){
    f.node.querySelector('.ls-frame-bottom')!.textContent=f.record?f.record.screen.label:'연결한 시작 화면 · 탐색 캡처 대기';mark(f,f.record,center);
   });
   const frame=frames.get(person),shown=frame?.record;
+  const items=all.filter(e=>e.persona_id===person);
+  const previousEvidence=host.dataset.evidence;
   host.dataset.evidence=String(shown?.id||0);
+  const eventCard=el('.ls-event-card');
+  eventCard.dataset.waiting=String(!shown);
   const waiting=eligible().filter(e=>e.id>selected).length;host.dataset.pending=String(waiting);
   if(follow&&waiting)controls.title=`아직 보지 못한 기록 ${waiting}개가 순서대로 재생돼요`;else controls.removeAttribute('title');
   el('#browserEvidenceLabel').textContent=shown?`${shown.screen.label}${frame?.loading?' · 캡처 불러오는 중':''}`:'연결한 시작 화면 · 첫 행동 기록을 기다리고 있어요';
-  el('[data-ls-status]').textContent=playing?'저장된 기록 재생 중':frame?.error?'캡처 연결 지연':frame?.loading?'다음 캡처 불러오는 중':follow&&waiting?'행동별 실제 캡처 재생':study.status==='running'?follow?'다음 행동을 기다리는 중':'선택한 기록 관찰 중':'저장된 실행 기록';
+  el('[data-ls-status]').textContent=playing?'저장된 기록 재생 중':frame?.error?'캡처 연결 지연':frame?.loading?'다음 캡처 불러오는 중':follow&&waiting?'행동별 실제 캡처 재생':isRunning?follow?'다음 행동을 기다리는 중':'선택한 기록 관찰 중':'';
+  el('.ls-activity').hidden=!el('[data-ls-status]').textContent;
   el('[data-ls-retry]').hidden=!frame?.error;
-  el('.ls-action').textContent=actionName(shown);el('.ls-target-label').textContent=shown?.screen.elements.find(e=>e.id===shown.action.target)?.text||(shown?.action.action==='scroll'?'아래로 스크롤':'');
-  const fullReason=shown?.action.error||shown?.action.reason||(shown?.action.action==='complete'?'설정한 완료 지점에 도달했습니다.':shown?.action.drop_reason?DROP_LABELS[shown.action.drop_reason]||shown.action.drop_reason:shown?'추가 판단 기록이 없습니다.':'행동과 이유가 저장되면 여기에 표시됩니다.');
+  const action=el('.ls-action');
+  const failed=shown?.action.status==='failed';
+  action.dataset.kind=failed?'failed':'default';
+  action.textContent=failed?'조작 실패':shown||isRunning?actionName(shown):'기록 없음';
+  el('.ls-target-label').textContent=shown?.screen.elements.find(e=>e.id===shown.action.target)?.text||(shown?.action.action==='scroll'?'아래로 스크롤':'');
+  const fullReason=shown?.action.error||shown?.action.reason||(shown?.action.action==='complete'?'설정한 완료 지점에 도달했습니다.':shown?.action.drop_reason?DROP_LABELS[shown.action.drop_reason]||shown.action.drop_reason:shown?'추가 판단 기록이 없습니다.':isRunning?'행동과 이유가 저장되면 여기에 표시됩니다.':'이 페르소나의 저장된 행동이 없습니다.');
   el('.ls-reason').textContent=fullReason.length>180?fullReason.slice(0,180)+'…':fullReason;
   el('[data-ls-full-reason]').textContent=fullReason;el<HTMLButtonElement>('[data-ls-reason]').hidden=!shown?.action.reason&&!shown?.action.error;
-  const profile=study.personas.find(p=>p.id===person);el('[data-ls-portrait]').innerHTML=profile?portraitMarkup(displayAttributes(profile.attributes),'ls-portrait-img'):'';el('[data-ls-identity]').textContent=personLabel(person);el('[data-ls-profile]').textContent=profile?`${profile.attributes.profile.age}세 · ${profile.attributes.profile.job_group}`:'';
-  const timeline=el('.ls-timeline'),items=all.filter(e=>e.persona_id===person);const endResult=(study!.results||[]).find(r=>r.id===person)?.act?.end.result;const markup=items.map((e,i)=>`<button type="button" class="ls-m is-${markerKind(e,i===items.length-1,endResult)}" data-n="${e.turn+1}" title="${esc(`${e.turn+1}번째 · ${actionName(e)}`)}" data-ls-evidence="${e.id}" aria-pressed="${shown?.id===e.id}"><span>${String(e.turn+1).padStart(2,'0')}</span> ${esc(actionName(e))}</button>`).join('');if(timeline.innerHTML!==markup)timeline.innerHTML=markup;
+  const profile=study.personas.find(p=>p.id===person);
+  el('.ls-who').hidden=!profile;
+  if(profile){
+   const portrait=portraitPath(profile.attributes)?portraitMarkup(profile.attributes,'ls-portrait-img'):'<span class="ls-portrait-initial" aria-hidden="true">P</span>';
+   const avatar=el('[data-ls-portrait]');if(avatar.innerHTML!==portrait)avatar.innerHTML=portrait;
+   el('[data-ls-identity]').textContent=personLabel(person);
+   el('[data-ls-profile]').textContent=`${profile.attributes.profile.age}세 · ${profile.attributes.profile.job_group}`;
+   const status=el('[data-ls-person-status]');
+   const ended=Boolean(study.results?.find(r=>r.id===person)?.act);
+   const blocked=items.at(-1)?.action.status==='failed';
+   status.dataset.kind=blocked?'stop':isRunning&&!ended?'live':'saved';
+   status.textContent=blocked?'실행 차단':ended?'탐색 종료':isRunning?'세션 진행 중':active?'저장된 기록':'기록 없음';
+  }
+  const timeline=el('.ls-timeline');
+  const endResult=study.results?.find(r=>r.id===person)?.act?.end.result;
+  const markup=items.map((e,i)=>{
+   const label=esc(`${e.turn+1}번째 · ${actionName(e)}`);
+   return `<button type="button" class="ls-m is-${markerKind(e,i===items.length-1,endResult)}" title="${label}" aria-label="${label}" data-ls-evidence="${e.id}" aria-pressed="${shown?.id===e.id}"><span>${e.turn+1}</span></button>`;
+  }).join('');
+  timeline.hidden=!items.length;
+  renderButtons(timeline,markup,'data-ls-evidence');
+  if(previousEvidence!==host.dataset.evidence){
+   const current=timeline.querySelector('[aria-pressed="true"]');
+   if(current){
+    const step=current.getBoundingClientRect(),track=timeline.getBoundingClientRect();
+    if(step.left<track.left+5)timeline.scrollLeft+=step.left-track.left-5;
+    else if(step.right>track.right-5)timeline.scrollLeft+=step.right-track.right+5;
+   }
+  }
   const log=el('.ls-log'),shownItems=logAll?[...all].reverse().slice(0,60):items;
-  host.querySelectorAll<HTMLElement>('[data-ls-logmode]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.lsLogmode==='all')===logAll)));
-  const logMarkup=shownItems.map(e=>`<li class="${shown?.id===e.id?'on':''}${e.action.action==='abandon'?' stop':''}"><button type="button" data-ls-log="${e.id}" aria-pressed="${shown?.id===e.id}"><span class="ls-log-portrait" aria-label="AI ????">AI</span><b>${logAll?esc(personLabel(e.persona_id)):String(e.turn+1).padStart(2,'0')}</b><span><small>${esc(personLabel(e.persona_id))} · ${esc(e.screen.label)}</small><em>${esc(actionName(e))}</em>${e.action.reason?`<q>${esc(e.action.reason)}</q>`:''}</span></button></li>`).join('')||'<li class="empty">첫 행동이 저장되면 이유와 함께 여기에 쌓여요.</li>';
-  if(log.innerHTML!==logMarkup){const keep=log.scrollTop;log.innerHTML=logMarkup;const on=log.querySelector<HTMLElement>('li.on');if(on&&!logAll)log.scrollTop=Math.max(0,on.offsetTop-log.clientHeight/2);else log.scrollTop=logAll?0:keep;}
-  const at=all.findIndex(e=>e.id===selected),mine=all.filter(e=>e.persona_id===person),mineAt=mine.findIndex(e=>e.id===selected);el<HTMLButtonElement>('[data-ls-previous]').disabled=mineAt<=0;el<HTMLButtonElement>('[data-ls-next]').disabled=mineAt<0||mineAt>=mine.length-1;el<HTMLButtonElement>('[data-ls-play]').disabled=!all.length;el('[data-ls-play]').textContent=playing?'멈추기 Ⅱ':'처음부터 다시 보기 ▷';el('[data-ls-play]').setAttribute('aria-pressed',String(playing));{const pos=el('[data-ls-position]');pos.textContent=mine.length?`${personLabel(person)} · ${Math.max(0,mineAt)+1}/${mine.length}번째`:all.length?'이 사람의 기록 대기':'기록 대기';pos.title=all.length?`전체 기록 ${at+1}/${all.length} 중`:'';}
-  el<HTMLButtonElement>('[data-ls-zoom]').disabled=!shown;
-  const screenDialog=el<HTMLDialogElement>('.ls-screen-dialog');if(screenDialog.open&&shown){screenDialog.querySelector('img')!.src=frame!.image.src;el('[data-ls-zoom-label]').textContent=shown.screen.label;el('[data-ls-zoom-action]').textContent=`${personLabel(person)} · ${actionName(shown)} · ${fullReason}`;}
+  host.querySelectorAll<HTMLElement>('[data-ls-logmode]').forEach(b=>{
+   const showAll=b.dataset.lsLogmode==='all';
+   b.setAttribute('aria-pressed',String(showAll===logAll));
+   if(showAll)b.textContent=isRunning?'전체 실시간':'전체 기록';
+  });
+  const logMarkup=shownItems.map(e=>`<li class="${shown?.id===e.id?'on':''}${e.action.action==='abandon'?' stop':''}"><button type="button" data-ls-log="${e.id}" aria-pressed="${shown?.id===e.id}"><span class="ls-log-portrait" aria-hidden="true">AI</span><span><small><strong class="ls-person-code">${esc(personLabel(e.persona_id))}</strong> · ${esc(e.screen.label)}</small><em>${esc(actionName(e))}</em>${e.action.reason?`<q>${esc(e.action.reason)}</q>`:''}</span></button></li>`).join('')||(isRunning?'<li class="empty"><span class="ls-empty-clock" aria-hidden="true"></span>첫 행동이 저장되면 이유와 함께 여기에 쌓여요.<small>모니터링 대기 중</small></li>':'<li class="empty">저장된 행동 기록이 없습니다.</li>');
+  const keep=log.scrollTop;
+  renderButtons(log,logMarkup,'data-ls-log');
+  log.scrollTop=keep;
+  const mineAt=items.findIndex(e=>e.id===selected);
+  el<HTMLButtonElement>('[data-ls-previous]').disabled=mineAt<=0;
+  el<HTMLButtonElement>('[data-ls-next]').disabled=mineAt<0||mineAt>=items.length-1;
+  el<HTMLButtonElement>('[data-ls-play]').disabled=!all.length;
+  el('[data-ls-play]').textContent=playing?'멈추기 Ⅱ':'처음부터 다시 보기 ▷';
+  el('[data-ls-play]').setAttribute('aria-pressed',String(playing));
+  el('[data-ls-position-person]').textContent=profile?personLabel(person):'';
+  const shownIndex=items.findIndex(e=>e.id===shown?.id);
+  const pos=el('[data-ls-position]');
+  pos.textContent=shown&&shownIndex>=0?`${shownIndex+1} / ${items.length}번째 · ${actionName(shown)}`:frame?.error?'캡처 연결 지연':items.length?'캡처 불러오는 중':isRunning?'기록 대기':'기록 없음';
+  const zoomImage=frame?.image.getAttribute('src');
+  el<HTMLButtonElement>('[data-ls-zoom]').disabled=!zoomImage;
+  const screenDialog=el<HTMLDialogElement>('.ls-screen-dialog');
+  if(screenDialog.open&&zoomImage){
+   screenDialog.querySelector('img')!.src=zoomImage;
+   el('[data-ls-zoom-label]').textContent=shown?.screen.label||'연결한 시작 화면';
+   el('[data-ls-zoom-action]').textContent=shown?`${personLabel(person)} · ${actionName(shown)} · ${fullReason}`:'화면을 연결할 때 저장한 캡처입니다.';
+  }
   followNext();
  }
  function move(delta:number,scope:'person'|'all'='all'){const all=events().filter(e=>scope==='all'||e.persona_id===person),at=all.findIndex(e=>e.id===selected),next=all[Math.max(0,Math.min(all.length-1,at+delta))];if(next){selected=next.id;person=next.persona_id;follow=false;automatic=false;draw();}}

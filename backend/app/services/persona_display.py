@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 
+from app.core.config import AUDIENCE_TRAIT_OPTIONS
 from app.core.regions import region_name
 
 
@@ -41,7 +42,18 @@ def public_attributes(attributes, display_id=""):
     if display_id:
         origin["persona_id"] = display_id
     origin["synthetic"] = True
-    out = {"profile": visible, "traits": behaviors, "card_text": summary, "source": origin}
+    audience_traits = {
+        key: value
+        for key, values in AUDIENCE_TRAIT_OPTIONS.items()
+        if type(value := traits.get(key)) in (str, int) and value in values
+    }
+    out = {
+        "profile": visible,
+        "traits": behaviors,
+        "audience_traits": audience_traits,
+        "card_text": summary,
+        "source": origin,
+    }
     if lines:
         out["behavior_lines"] = lines
     return out

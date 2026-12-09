@@ -5,16 +5,15 @@ export const DROP_LABELS: Record<string, string> = {
 };
 export interface Product { name: string; description: string; features: string[]; price: string }
 export interface Screen { image?:string|null; id: string; label: string; description: string; elements: { text: string; to: string | null }[] }
-export interface Persona { id: number; attributes: { profile: { age: number; sex?: string; region?: string; job_group: string }; card_text: string; behavior_lines?: string[]; traits: Record<string, string | number>; source: { persona_id?: string; stub?: boolean; scoring_version?: string; match_level?: number; stand_in?: boolean; library_entry_id?: number; library_panel_id?: number; library_version?: string; panel_key?: string; nvidia_uuid?: string } } }
-/** 탐색 뒤 흐름 평가(7개 기준) 한 명의 결과. 백엔드 flow_eval과 같은 모양 */
-export interface FlowEval { criteria: Record<string, { label: string; evidence: string; importance: string; importance_reason?: string }>; opinions?: { screen_comments: { screen: string; comment: string }[]; liked: string; disliked: string; suggestion: string }; screens?: Record<string, string> }
-// 평가 에이전트의 완주 판단(complete 등)은 탐색 에이전트의 실제 행동과 어긋날 수 있어 서버가 보내지 않는다. 이탈 집계는 act 기록만 쓴다.
-export const FLOW_CRITERIA: [string, string][] = [['simplicity', '단순함'], ['feedback', '상태 및 피드백'], ['control', '통제'], ['clarity', '이해'], ['consistency', '일관성'], ['error', '오류 예방 및 복구'], ['flexibility', '유연성 및 도움']];
+export interface Persona { id: number; attributes: { profile: { age: number; sex?: string; region?: string; job_group: string }; card_text: string; behavior_lines?: string[]; traits: Record<string, string | number>; audience_traits?: Record<string, string | number>; source: { persona_id?: string; stub?: boolean; scoring_version?: string; match_level?: number; stand_in?: boolean; library_entry_id?: number; library_panel_id?: number; library_version?: string; panel_key?: string; nvidia_uuid?: string } } }
 export interface RunMeta { engine: "rule" | "llm"; model?: string | null; prompt_rev?: string | null; usage?: { calls: number; input_tokens: number; output_tokens: number } | null; failed_personas?: number }
 export interface Ask { usage_intention: number; willingness_to_pay: number; concern: string; needed_features: string[]; unneeded_features: string[]; reason: string }
 export interface Observation { dimension: string; polarity: "issue" | "good"; severity?: "minor" | "moderate" | "blocking" | null; note: string }
 export const OBS_DIMENSIONS = ["이해", "길찾기", "시각", "입력·피드백", "신뢰", "조작성", "인상"] as const;
 export interface Act { path: string[]; events: { turn: number; screen: string; action: "click" | "abandon" | "fill" | "scroll"; target: string | null; to?: string | null; reason?: string | null; drop_reason?: string | null; concern?: { code: string; note: string } | null; observations?: Observation[] }[]; end: { result: "complete" | "drop"; screen: string | null; drop_reason?: string | null } }
+export type HeuristicLabel = "좋음" | "보통" | "나쁨" | "판단불가";
+export interface HeuristicPersonaResult { persona_id: number; screens: { id: string; label: string }[]; criteria: Record<string, { label: HeuristicLabel; evidence: string; importance?: string | null; importance_reason?: string | null }>; complete?: string | null; complete_reason?: string | null; drop_screen?: string | null; drop_reason?: string | null; opinions?: { screen_comments?: { screen: string; comment: string }[]; liked?: string | null; disliked?: string | null; suggestion?: string | null } | null }
+export interface Heuristic { rev: string; criteria: { key: string; name: string; description: string }[]; results: HeuristicPersonaResult[]; summary: Record<string, Record<string, number>>; failed_personas?: number }
 export interface Result { id: number; persona_id: string; ask: Ask | null; act: Act | null }
 export interface ObservedScreen extends Screen { url?:string; elements:(Screen['elements'][number]&{id?:string;kind?:string;type?:string;href?:string|null;role?:string|null;navigation?:boolean;selected?:boolean})[] }
 export interface SourceInspection { capture_ready?:boolean; captured_at:string;layout_viewport?:{width:number;height:number};viewport:{width:number;height:number};document:{width:number;height:number};headings:{level:number;text:string}[];heading_count:number;landmarks:{role:string;label:string}[];landmark_count:number;element_count:number;elements_truncated:boolean;image_count:number;unloaded_image_count:number;frame_count:number;dialog_count:number;blocked_request_count:number;html_documents:string[] }
@@ -50,8 +49,8 @@ export interface Study {
   conditions: { preset: string; age: string; price: string[] }; count: number; seed: number;
   workflow?: Workflow; evidence?: BrowserEvidence[];
   reportSource?: "ui-mock" | "local-demo";
+  heuristic?: Heuristic | null; // 휴리스틱 평가 에이전트 결과(AI 응답)
   runMeta?: RunMeta | null; // 이 결과를 만든 실행의 엔진·모델·프롬프트 개정·사용량
-  flowEvals?: Record<string, FlowEval> | null; // 페르소나 id(문자열) -> 흐름 평가. 규칙 기반이나 평가 전이면 없음
   panelSource?: 'library' | 'engine'; libraryPanelId?: number;
   personas: Persona[]; results: Result[]; serverId?: number; runs?: { ask?: number; act?: number };
 }

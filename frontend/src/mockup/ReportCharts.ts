@@ -1,7 +1,7 @@
 // 리포트 지표와 분포 차트. 이미 저장된 기록(경로·종료·관찰)을 세기만 한다. 새 AI 호출이나 저장 구조는 쓰지 않는다.
 // 체류 시간·시선·감정·만족도는 측정하지 않는다. 비율(%)은 쓰지 않고 명수만 보여 준다(AI 구성의 기록 수이지 실제 고객 비율이 아니다).
 import type { Study } from '../studio/model';
-import { FLOW_CRITERIA, OBS_DIMENSIONS, personaId } from '../studio/model';
+import { OBS_DIMENSIONS, personaId } from '../studio/model';
 import { displayAttributes, portraitMarkup } from './DisplayPersona';
 import { dropLabel, goalFlow, outcome, screenTitle, type analyzeReport } from './ReportModel';
 import { journeyMarkup, journeyRows } from './ReportJourney';
@@ -198,25 +198,12 @@ function reasonAndObservation(study: Study, model: Model) {
 
 /** 사용성 기준(7개) 구역. 실제 실행에서는 저장된 흐름 평가를 기준별로 센다. 점수는 만들지 않는다. */
 function usabilityCriteria(study: Study) {
-  const NOTE = 'AI 판정은 전문가 평가를 대체하지 않는 단서예요. 입력에 없는 정보는 “판단불가”로 두고, 심각도는 확정하지 않아요.';
   if (study.source === 'demo') {
     // [기준, 그 외(좋음·보통·판단불가), 나쁨, 중요도 높음 인원]. 이미지에 제시된 48명의 예시 수치다.
     const rows: [string, number, number, number][] = [['단순함', 0, 48, 18], ['상태 및 피드백', 21, 27, 15], ['통제', 30, 18, 16], ['이해', 42, 6, 29], ['일관성', 41, 7, 3], ['오류 예방 및 복구', 0, 48, 35], ['유연성 및 도움', 0, 48, 29]];
     return `<section class="rc-card rc-wide"><h3>사용성 기준</h3><p class="rc-sub">이미지에 제시된 48명의 예시 수치예요. 현재 실행 기록의 집계가 아닙니다.</p><div class="rc-use-scroll"><div class="rc-use-table"><div class="rc-use-row rc-use-head"><span>기준</span><span>나쁨 / 그 외</span><span>나쁨으로 본 인원</span><span>중요도 높음</span></div>${rows.map(([name, other, bad, imp]) => `<div class="rc-use-row"><strong>${name}</strong><div class="rc-use-bar">${other ? `<i class="neutral" style="width:${other / 48 * 100}%">${other}</i>` : ''}${bad ? `<i class="bad" style="width:${bad / 48 * 100}%">${bad}</i>` : ''}</div><span>${bad}명</span><div class="rc-use-importance"><i style="width:${imp / 48 * 100}%"></i><span>${imp}명</span></div></div>`).join('')}</div></div></section>`;
   }
-  const evals = Object.values(study.flowEvals || {}).filter(e => e && e.criteria);
-  if (!evals.length) return `<section class="rc-card rc-wide"><h3>사용성 기준</h3><p class="rc-sub">이 실행에는 7개 기준의 라벨과 중요도 기록이 없어요. AI 판단 실행에서 탐색이 끝난 뒤 평가가 저장된 경우에만 보여요.</p></section>`;
-  const total = evals.length;
-  const rows = FLOW_CRITERIA.map(([key, name]) => {
-    const cells = evals.map(e => e.criteria[key]).filter(Boolean);
-    const count = (label: string) => cells.filter(c => c.label === label).length;
-    const bad = count('나쁨'), unknown = count('판단불가'), other = cells.length - bad;
-    const important = cells.filter(c => c.label === '나쁨' && c.importance === '높음').length;
-    const quote = cells.find(c => c.label === '나쁨' && c.evidence)?.evidence || '';
-    return { name, bad, unknown, other, important, quote, n: cells.length };
-  });
-  const body = rows.map(r => `<div class="rc-use-row"><strong>${esc(r.name)}</strong><div class="rc-use-bar" role="img" aria-label="${esc(`${r.name}: 나쁨 ${r.bad}명, 그 외 ${r.other}명`)}">${r.other ? `<i class="neutral" style="width:${r.other / Math.max(1, r.n) * 100}%">${r.other}</i>` : ''}${r.bad ? `<i class="bad" style="width:${r.bad / Math.max(1, r.n) * 100}%">${r.bad}</i>` : ''}</div><span title="${esc(r.quote)}">나쁨 ${r.bad}명${r.unknown ? ` · 판단불가 ${r.unknown}명` : ''}</span><div class="rc-use-importance"><i style="width:${r.bad ? r.important / r.bad * 100 : 0}%"></i><span>${r.important}명</span></div></div>`).join('');
-  return `<section class="rc-card rc-wide"><h3>사용성 기준</h3><p class="rc-sub">${total}명의 AI 페르소나가 지나간 화면 흐름을 7개 기준으로 평가했어요. “나쁨”으로 본 인원만 세고 점수는 만들지 않아요. ${esc(NOTE)}</p><div class="rc-use-scroll"><div class="rc-use-table"><div class="rc-use-row rc-use-head"><span>기준</span><span>나쁨 / 그 외</span><span>나쁨으로 본 인원</span><span>그중 중요도 높음</span></div>${body}</div></div></section>`;
+  return ''; // 실제 실행의 기준별 평가는 휴리스틱 평가 카드(HeuristicView)가 보여 준다
 }
 
 function tables(screens: ReturnType<typeof screenRows>['rows'], attrs: { dim: string; groups: Group[] }[], paths: (string | number)[][]) {

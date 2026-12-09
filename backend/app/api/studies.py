@@ -36,7 +36,7 @@ from app.schemas.study import (
     TaskOut,
 )
 from app.schemas.workspace import WorkspaceState
-from app.services import rule_agent, runner
+from app.services import heuristic, rule_agent, runner
 from app.services.figma.importer import FigmaImportError, import_file
 from app.services.persona.sample import sample_personas
 from app.services.report import build_results
@@ -331,8 +331,10 @@ async def get_report(
             if act_run and (m := await workflow_repo.run_meta(session, study.id, act_run.id))
             else None
         ),
-        flow_evals=(
-            await workflow_repo.flow_evals(session, study.id, act_run.id) if act_run else None
+        heuristic=(
+            heuristic.from_run_meta(await workflow_repo.run_meta(session, study.id, act_run.id))
+            if act_run
+            else None
         ),
     )
 

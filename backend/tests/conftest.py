@@ -25,17 +25,14 @@ def pin_llm_engine(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def block_real_flow_eval_calls(monkeypatch):
+def no_heuristic_eval_by_default(monkeypatch):
     """
-    실행 뒤 흐름 평가가 테스트에서 진짜 AI를 부르지 않게 막는다. 필요한 테스트는 따로 대체한다.
+    휴리스틱 평가는 사람마다 LLM 호출을 더한다. 기존 테스트가 외부 모델을 부르지 않도록 기본은 끄고,
+    평가를 확인하는 테스트만 켠다(그때도 평가 함수를 모의 객체로 바꾼다).
     """
-    from app.services import flow_eval
-    from app.services.llm import LLMError
+    from app.core.config import settings
 
-    def refuse(*args, **kwargs):
-        raise LLMError("테스트에서는 실제 AI를 호출하지 않습니다.")
-
-    monkeypatch.setattr(flow_eval, "call_llm", refuse)
+    monkeypatch.setattr(settings, "heuristic_eval", False)
 
 
 @pytest.fixture(autouse=True)

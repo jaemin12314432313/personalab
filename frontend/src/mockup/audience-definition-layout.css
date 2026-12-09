@@ -1,0 +1,80 @@
+/* 대상 사용자 설명 단계 */
+#v-panel:has(#audienceBuilder[data-page=people]:not([hidden])) {
+  --audience-ink: #142942;
+  --audience-muted: #536b84;
+  --audience-line: #dce6f0;
+  --audience-accent: #2456a2;
+  background: #f7fafe;
+  color: var(--audience-ink);
+  font-family: 'Noto Sans KR', sans-serif;
+}
+
+#v-panel:has(#audienceBuilder[data-page=people]:not([hidden])) .qhead { margin-bottom: 20px; padding-bottom: 0; border-bottom: 0; }
+#v-panel:has(#audienceBuilder[data-page=people]:not([hidden])) .qno { display: none; }
+#v-panel:has(#audienceBuilder[data-page=people]:not([hidden])) .qtitle { margin: 0; font-size: clamp(23px, 2.6vw, 30px); line-height: 1.4; }
+#v-panel:has(#audienceBuilder[data-page=people]:not([hidden])) .qdesc { color: var(--audience-muted); }
+
+#v-panel #audienceBuilder[data-page=people] .ab-definition {
+  min-width: 0;
+  padding: clamp(16px, 2.5vw, 24px);
+  background: #fff;
+  border: 1px solid var(--audience-line);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px #1429420a;
+}
+
+#v-panel #audienceBuilder[data-page=people] .ab-definition h2 {
+  margin: 0 0 16px;
+  padding: 0 0 12px;
+  border-color: var(--audience-line);
+  color: var(--audience-ink);
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+#v-panel #audienceBuilder[data-page=people] .ab-description-fields { gap: 16px; }
+#v-panel #audienceBuilder[data-page=people] .ab-description-fields .label {
+  align-content: start;
+  min-width: 0;
+  row-gap: 8px;
+  color: var(--audience-ink);
+  font-size: 14px;
+}
+
+#v-panel #audienceBuilder[data-page=people] .ab-description-fields .label > span {
+  padding: 2px 7px;
+  background: #edf3f9;
+  border-radius: 5px;
+  color: var(--audience-muted) !important;
+  font-size: 12px;
+}
+
+#v-panel #audienceBuilder[data-page=people] .ab-description-fields .label > .ab-required {
+  background: #e9f2ff;
+  color: var(--audience-accent) !important;
+}
+
+#v-panel #audienceBuilder[data-page=people] .ab-description-fields .textarea {
+  box-sizing: border-box;
+  margin-top: 0;
+  padding: 12px;
+  resize: vertical;
+  background: #fff;
+  border-color: var(--audience-line);
+  border-radius: 8px;
+  color: var(--audience-ink);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+#v-panel #audienceBuilder[data-page=people] .ab-description-fields .textarea::placeholder { color: #677e96; }
+#v-panel #audienceBuilder[data-page=people] .ab-description-fields .textarea:focus { border-color: #8caede; box-shadow: 0 0 0 3px #e9f2ff; }
+#v-panel #audienceBuilder[data-page=people] .ab-definition .ab-note {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f3f8fe;
+  color: var(--audience-muted) !important;
+  font-size: 13px !important;
+  line-height: 1.6;
+}

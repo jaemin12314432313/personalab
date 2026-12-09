@@ -1,0 +1,6 @@
+/* 모든 페이지와 입력 요소에 같은 글꼴을 적용한다. */
+html, body,
+#root#root#root#root, #root#root#root#root *,
+#root#root#root#root *::before, #root#root#root#root *::after {
+  font-family: 'Noto Sans KR', sans-serif !important;
+}

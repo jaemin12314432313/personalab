@@ -1,0 +1,12 @@
+{
+  "model": "gpt-5.4-mini",
+  "prompt_version": "log-nn-v0.1",
+  "criteria": "nn",
+  "n": 4,
+  "usage": {
+    "calls": 4,
+    "input_tokens": 16366,
+    "output_tokens": 5338
+  },
+  "seconds": 32
+}
