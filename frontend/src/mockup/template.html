@@ -37,7 +37,7 @@
   <button type="button" class="ws-sidebar-reopen" data-ws-expand aria-label="사이드바 펼치기" aria-controls="workspaceSidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 9l3 3-3 3"/></svg></button>
   <aside class="ws-sidebar" id="workspaceSidebar" aria-label="워크스페이스 메뉴">
     <button type="button" class="ws-sidebar-collapse" data-ws-collapse aria-label="사이드바 접기" aria-controls="workspaceSidebar" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 9l-3 3 3 3"/></svg></button>
-    <a class="logo ws-brand" href="#workspace" data-workspace-home aria-label="PersonaLab 워크스페이스 홈으로"><svg class="brand-symbol" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M5 3h12c7 0 11 4 11 10S24 23 17 23h-6v6H5V3Zm6 6v8h6c3.3 0 5-1.3 5-4s-1.7-4-5-4h-6Z"/></svg><span class="brand-wordmark">Persona<span>Lab</span></span></a>
+    <a class="logo ws-brand" href="#workspace" data-workspace-home aria-label="Persona Studio 워크스페이스 홈으로">{{PERSONALAB_BRAND}}</a>
     <nav class="ws-navigation" aria-label="Workspace">
       <button type="button" data-ws-page="tests" data-ws-home aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9H3z"/></svg>홈</button>
       <button type="button" data-ws-page="library"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><circle cx="17" cy="17" r="3"/></svg>AI 페르소나</button>
@@ -69,7 +69,7 @@
   <button type="button" class="studio-sidebar-toggle" data-studio-sidebar-toggle aria-label="사이드바 펼치기" aria-controls="studioSidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 9l3 3-3 3"/></svg></button>
   <div class="studio-sidebar-backdrop" data-studio-sidebar-close hidden></div>
   <aside class="studio-sidebar-drawer" id="studioSidebar" aria-label="워크스페이스 메뉴" hidden>
-    <div class="studio-sidebar-heading"><span class="studio-sidebar-brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3h12c7 0 11 4 11 10S24 23 17 23h-6v6H5V3Zm6 6v8h6c3.3 0 5-1.3 5-4s-1.7-4-5-4h-6Z"/></svg>PersonaLab</span><button type="button" data-studio-sidebar-close aria-label="사이드바 접기"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 9l-3 3 3 3"/></svg></button></div>
+    <div class="studio-sidebar-heading"><span class="studio-sidebar-brand">{{PERSONALAB_BRAND}}</span><button type="button" data-studio-sidebar-close aria-label="사이드바 접기"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 9l-3 3 3 3"/></svg></button></div>
     <nav aria-label="워크스페이스 이동">
       <button type="button" data-studio-nav="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9H3z"/></svg>홈</button>
       <button type="button" data-studio-nav="library"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><circle cx="17" cy="17" r="3"/></svg>AI 페르소나</button>

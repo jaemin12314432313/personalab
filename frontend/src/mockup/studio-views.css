@@ -165,28 +165,9 @@
 #audienceBuilder[data-page=personas] .ab-digital-breakdown p{margin:0;display:flex;gap:4px}
 #audienceBuilder[data-page=personas] .ab-selection .ab-note{flex-basis:100%;margin:0;font-size:12px;order:9}
 #audienceBuilder[data-page=personas] .ab-save-state{flex-basis:100%;margin:0;font-size:12px;order:10}
-/* 분포 지도: 그래프와 선택한 사람 정보를 나란히 */
-#audienceBuilder[data-page=personas] .ab-map{margin:0 0 8px;padding:16px 18px;gap:10px;border-radius:20px}
-#audienceBuilder[data-page=personas] .ab-map-head p{display:none}
-#audienceBuilder[data-page=personas] .ab-map-head h3{font-size:16px}
-#audienceBuilder[data-page=personas] .ab-map-body{grid-template-columns:minmax(0,1fr) 250px!important;gap:18px}
-#audienceBuilder[data-page=personas] .ab-plot{aspect-ratio:2/1}
-#audienceBuilder[data-page=personas] .ab-shares{display:none}
-#audienceBuilder[data-page=personas] .ab-dot-detail{gap:6px;font-size:12.5px}
-#audienceBuilder[data-page=personas] .ab-rank{display:none}
-#audienceBuilder[data-page=personas] .ab-dot-card p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:4px 0 0}
 #audienceBuilder[data-page=personas] #audienceStatus{margin:0;padding:2px 4px}
 #audienceBuilder[data-page=personas] .ab-source-notice{margin-top:12px}
-@media(max-width:1100px){#audienceBuilder[data-page=personas] .ab-layout{grid-template-columns:1fr!important}#audienceBuilder[data-page=personas] .ab-map-body{grid-template-columns:1fr!important}}
-#audienceBuilder[data-page=personas] .ab-persona-browser{grid-template-columns:340px minmax(0,1fr)!important;gap:24px!important}
-#audienceBuilder[data-page=personas] .ab-map-body{grid-template-columns:minmax(0,1fr) 270px!important}
-#audienceBuilder[data-page=personas] .ab-dot-detail{display:flex!important;flex-direction:column;gap:6px;padding:12px 14px;min-width:0}
-#audienceBuilder[data-page=personas] .ab-dot-detail .ab-dot-id{display:flex;align-items:center;gap:10px}
-#audienceBuilder[data-page=personas] .ab-dot-detail .ab-chip{white-space:nowrap}
-#audienceBuilder[data-page=personas] .ab-dot-detail .ab-trait{display:grid;grid-template-columns:78px 1fr auto;gap:8px;align-items:center}
-#audienceBuilder[data-page=personas] .ab-dot-detail .ab-dot-card{padding:10px 12px}
-#audienceBuilder[data-page=personas] .ab-dot-detail .btn{align-self:flex-start;min-height:34px;font-size:12.5px}
-#audienceBuilder[data-page=personas] .ab-plot-wrap{min-width:0}
+@media(max-width:1100px){#audienceBuilder[data-page=personas] .ab-layout{grid-template-columns:1fr!important}}
 /* 높이 줄이기: 상단 여백, 안내 문구를 한 줄로, 지도 낮게 */
 .studio-active #v-panel[data-page-step] .page,#v-panel .page{padding-top:14px}
 #v-panel .qhead{margin-bottom:10px!important;padding-bottom:6px!important}
@@ -194,14 +175,9 @@
 #audienceBuilder[data-page=personas] .ab-selection{gap:4px 22px;padding:12px 20px;margin-bottom:10px}
 #audienceBuilder[data-page=personas] .ab-selection .ab-note,#audienceBuilder[data-page=personas] .ab-save-state{flex:1 1 auto;flex-basis:auto;order:9;font-size:12px;color:var(--sv-fg3)}
 #audienceBuilder[data-page=personas] .ab-results-heading{margin-bottom:2px}
-#audienceBuilder[data-page=personas] .ab-plot{aspect-ratio:2.4/1}
-#audienceBuilder[data-page=personas] .ab-map{padding:14px 18px}
 #audienceBuilder[data-page=personas] .ab-persona-browser>section:first-child{padding:22px}
 #audienceBuilder[data-page=personas] .ab-persona-browser .label{margin:14px 0 6px}
 #audienceBuilder[data-page=personas] .ab-persona-browser .ab-note{margin-bottom:0}
-#audienceBuilder[data-page=personas] .ab-plot-wrap{grid-template-columns:minmax(0,1fr);overflow:hidden}
-#audienceBuilder[data-page=personas] .ab-plot{width:100%;min-width:0}
-#audienceBuilder[data-page=personas] .ab-axis.x{justify-self:end}
 
 /* ───────── 실행 · 무대 (시안 1번 구조) ───────── */
 #browserExecution .ls-hint{display:none}

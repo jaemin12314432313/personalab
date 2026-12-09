@@ -69,6 +69,19 @@
 
 #v-product .wf-recognition-panel .ri-heading { padding: 14px 18px; border-color: var(--connection-line); }
 #v-product .ri-status { font-size: 12px; }
+#v-product .ri-status.is-partial {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 4px 8px;
+  border-color: var(--connection-line);
+  border-radius: 6px;
+  background: #edf3fa;
+  color: var(--connection-muted);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
 #v-product .ri-empty {
   min-height: 230px;
   margin: 14px;
@@ -77,6 +90,13 @@
 }
 
 #v-product .ri-review-brief { margin-inline: 18px; }
+#v-product .ri-review-brief.is-partial {
+  padding: 12px 14px;
+  border-color: var(--connection-line);
+  border-radius: 10px;
+  background: #f3f7fb;
+}
+
 #v-product .ri-source small,
 #v-product .ri-review-brief p,
 #v-product .ri-capture figcaption,

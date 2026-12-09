@@ -217,10 +217,15 @@ test('a persona who reached the goal still contributes UX observations by dimens
   assert.equal(a.evaluation[0].polarity,'issue');                         // 문제가 잘 된 점보다 먼저
   const view=mount('a',s,{compact:true,independentInterview:true});const host=dom.window.document.getElementById('a');
   view.showTab('overview');
-  const box=host.querySelector('.rp-obs');
-  assert.ok(box&&box.textContent.includes('차원별 평가')&&box.textContent.includes('이탈로 세지 않아요'));
-  assert.ok(box.textContent.includes('왜 이 정보가 필요한지 설명이 없다')&&box.querySelector('.rp-sev.blocking')&&box.querySelector('.rp-sev.good'));
+  const box=host.querySelector('.rc-finding-screens');
+  assert.ok(box&&box.textContent.includes('화면별 발견과 근거'));
+  assert.match(box.textContent, /왜 이 정보가 필요한지 설명이 없다/);
+  assert.match(box.textContent, /불편 · 막힘/);
+  assert.match(box.textContent, /잘 된 점/);
   assert.ok(box.textContent.includes('AI 인상 · 확인 필요'));              // 시각·인상은 낮은 신뢰로 표시
+  box.querySelector('blockquote button[data-rv-record-turn="1"]').click();
+  assert.equal(host.querySelector('.rv-root').dataset.reportTab,'records');
+  assert.equal(host.querySelector('.rv-selected-evidence h2').textContent,model.screenTitle(s,screen));
 }));
 
 test('legacy concern records are read as a moderate issue in the closest dimension',async()=>withReport(async({fixture,model})=>{

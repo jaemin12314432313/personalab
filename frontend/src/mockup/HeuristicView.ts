@@ -21,7 +21,7 @@ function suggestions(h: Heuristic) {
   return [...seen].sort((a, b) => b[1] - a[1]).slice(0, MAX_SUGGESTIONS);
 }
 /** 휴리스틱 평가 카드. 평가가 없으면 빈 문자열이다 */
-export function heuristicMarkup(study: Study): string {
+export function heuristicMarkup(study: Study, inReport = false): string {
   const h = study.heuristic;
   if (!h || !h.results.length) return '';
   const total = h.results.length;
@@ -34,5 +34,5 @@ export function heuristicMarkup(study: Study): string {
   }).join('');
   const done = h.results.filter(r => r.complete === '예').length;
   const tips = suggestions(h);
-  return `<section class="hv" data-hv><div class="rv-section-heading"><div><span class="rv-eyebrow">HEURISTIC EVALUATION</span><h2>휴리스틱 평가 <small>${total}명</small></h2></div><p>Nielsen 10 휴리스틱을 8개로 묶은 기준입니다.<br>화면 기록을 본 AI의 판단이며 실제 참가자의 응답이 아닙니다 (Synthetic User Response).</p></div><div class="hv-legend">${LABELS.map(l => `<span><i class="hv-${CLASS[l]}"></i>${l}</span>`).join('')}</div>${rows}${h.failed_personas ? `<p class="rv-muted">평가하지 못한 사람 ${h.failed_personas}명은 제외했습니다.</p>` : ''}${done ? `<p class="rv-muted">평가 AI가 목표를 마쳤다고 본 사람: ${done} / ${total}명</p>` : ''}${tips.length ? `<details class="hv-row"><summary><strong>수정 제안</strong><span class="hv-count">${tips.length}건</span></summary><ul class="hv-evidence">${tips.map(([t, n]) => `<li>${esc(t)}${n > 1 ? ` <small>(${n}명)</small>` : ''}</li>`).join('')}</ul></details>` : ''}</section>`;
+  return `<section class="hv${inReport ? ' rc-card rc-wide rc-heuristic' : ''}" data-hv><div class="rv-section-heading"><div><span class="rv-eyebrow">HEURISTIC EVALUATION</span><h2>휴리스틱 평가 <small>${total}명</small></h2></div><p>Nielsen 10 휴리스틱을 8개로 묶은 기준입니다.<br>화면 기록을 본 AI의 판단이며 실제 참가자의 응답이 아닙니다 (Synthetic User Response).</p></div><div class="hv-legend">${LABELS.map(l => `<span><i class="hv-${CLASS[l]}"></i>${l}</span>`).join('')}</div>${rows}${h.failed_personas ? `<p class="rv-muted">평가하지 못한 사람 ${h.failed_personas}명은 제외했습니다.</p>` : ''}${done ? `<p class="rv-muted">평가 AI가 목표를 마쳤다고 본 사람: ${done} / ${total}명</p>` : ''}${tips.length ? `<details class="hv-row"><summary><strong>수정 제안</strong><span class="hv-count">${tips.length}건</span></summary><ul class="hv-evidence">${tips.map(([t, n]) => `<li>${esc(t)}${n > 1 ? ` <small>(${n}명)</small>` : ''}</li>`).join('')}</ul></details>` : ''}</section>`;
 }
