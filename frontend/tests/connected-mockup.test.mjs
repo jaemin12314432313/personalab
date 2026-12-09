@@ -921,26 +921,23 @@ test('customer audience searches across cards and explicitly selects, replaces, 
 test('customer audience blocks insufficient selection and unsaved configuration without model calls',async()=>{
  await environment(async({dom,mount})=>{const calls=[];globalThis.fetch=audienceFetch(calls);mount();const d=dom.window.document;await until(()=>d.querySelectorAll('.ab-person').length===4);
  registerFixtureScreens(dom);dom.window.location.hash='#panel';await until(()=>d.getElementById('v-panel').classList.contains('on'));
- d.getElementById('audienceCount').value='20';d.querySelector('[data-audience-action="auto"]').click();await until(()=>d.getElementById('audienceError').textContent.includes('4명만'));
+ d.getElementById('audienceCount').value='20';d.querySelector('[data-audience-action="auto"]').click();await until(()=>d.getElementById('audienceShortfall').textContent.includes('4명만'));
  assert.equal(d.getElementById('audienceSelectedCount').textContent,'0');assert.ok(!calls.some(c=>c.url.endsWith('/panel/select')));
  d.getElementById('audienceDescription').value='직접 입력한 대상';d.getElementById('audienceDescription').dispatchEvent(new dom.window.Event('input',{bubbles:true}));
  dom.window.location.hash='#run';await until(()=>d.getElementById('liveNotice').textContent.includes('먼저 저장'));assert.equal(dom.window.location.hash,'#panel');assert.ok(d.getElementById('liveNotice').textContent.includes('아직 열 수 없어요'));
  });
 });
 
-test('source setup offers only web: no iOS/Android choices, screen size stays visible and mobile web sends a mobile viewport',async()=>{
- await environment(async({dom,mount})=>{const calls=[];const normal=audienceFetch(calls);globalThis.fetch=async(url,options={})=>{
- if(url.endsWith('/sources/web')){const body=JSON.parse(options.body);calls.push({url,body});return new Response(JSON.stringify({study_id:51,root_study_id:51,revision:1,source:{kind:'web',url:body.url,title:'웹 앱',suggestions:[]},scope:{product_kind:body.product_kind,viewport:body.viewport,mode:'general',focus:'',goal_url:'',goal_text:'',scenario:''},screens:[{id:'W1',label:'앱 시작',description:'버튼',elements:[]}]}));}
- return normal(url,options);
- };dom.window.location.hash='#product';mount();const d=dom.window.document;await until(()=>d.querySelectorAll('.ab-person').length===4);
- assert.equal(d.querySelectorAll('[name="productKind"]').length,0);assert.equal(d.querySelector('.wf-package-guide'),null);assert.equal(d.getElementById('productKindNote'),null);
- const mobile=d.querySelector('[name="sourceViewport"][value="mobile"]');assert.ok(mobile&&!mobile.closest('details'));mobile.checked=true;mobile.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
- d.getElementById('sourceUrl').value='https://example.com/app';d.getElementById('connectWeb').click();await until(()=>calls.some(c=>c.url.endsWith('/sources/web')));
- const source=calls.find(c=>c.url.endsWith('/sources/web')).body;assert.equal(source.product_kind,'web');assert.equal(source.viewport,'mobile');assert.equal('login' in source,false);
+test('native product setup uses mobile prototype flow and preserves kind when editing screens',async()=>{
+ await environment(async({dom,mount})=>{const calls=[];globalThis.fetch=audienceFetch(calls);dom.window.location.hash='#product';mount();const d=dom.window.document;await until(()=>d.querySelectorAll('.ab-person').length===4);
+ const ios=d.querySelector('[name="productKind"][value="ios"]');ios.checked=true;ios.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+ assert.equal(d.querySelector('[data-source-tab="web"]').hidden,false);assert.equal(d.querySelector('[data-source-tab="html"]').hidden,false);assert.ok(d.getElementById('productKindNote').textContent.includes('설치 앱'));
  d.querySelector('[data-source-tab="html"]').click();assert.equal(d.getElementById('sourceHtml').hidden,false);
  d.querySelector('[data-source-tab="figma"]').click();assert.equal(d.getElementById('sourceFigma').hidden,false);
+ registerFixtureScreens(dom);const saved=JSON.parse(dom.window.localStorage.getItem('personalab-connected-mockup-v1:user:7'));assert.equal(saved.workflow.scope.product_kind,'ios');assert.equal(saved.workflow.scope.viewport,'mobile');assert.ok(d.getElementById('editScreenImage'));
  });
 });
+
 
 test('late audience lookup after logout cannot restore private candidates',async()=>{
  await environment(async({dom,mount})=>{const calls=[];const normal=audienceFetch(calls);let finish;
@@ -988,6 +985,18 @@ test('wizard blocks missing description and retains persona choices on save fail
  d.getElementById('panelContinue').click();await until(()=>d.getElementById('audienceError').textContent.includes('한두 문장'));assert.equal(d.activeElement.id,'audienceDescription');assert.equal(dom.window.location.hash,'#panel');
  d.getElementById('audienceDescription').value='직접 고른 사용자';d.getElementById('audienceDescription').dispatchEvent(new dom.window.Event('input',{bubbles:true}));d.getElementById('panelContinue').click();await until(()=>dom.window.location.hash==='#personas');
  d.querySelector('[data-audience-pick="400"]').click();d.getElementById('panelContinue').click();await until(()=>d.getElementById('audienceError').textContent.includes('저장 연결 실패'));assert.equal(dom.window.location.hash,'#personas');assert.equal(d.getElementById('panelContinue').disabled,false);assert.equal(d.getElementById('audienceDescription').value,'직접 고른 사용자');assert.equal(d.getElementById('audienceSelectedCount').textContent,'1');
+ });
+});
+
+
+test('Android URL connection transmits product kind and mobile viewport and keeps source options',async()=>{
+ await environment(async({dom,mount})=>{const calls=[];const normal=audienceFetch(calls);globalThis.fetch=async(url,options={})=>{
+ if(url.endsWith('/sources/web')){const body=JSON.parse(options.body);calls.push({url,body});return new Response(JSON.stringify({study_id:51,root_study_id:51,revision:1,source:{kind:'web',url:body.url,title:'앱 프로토타입',suggestions:[]},scope:{product_kind:body.product_kind,viewport:body.viewport,mode:'general',focus:'',goal_url:'',goal_text:'',scenario:''},screens:[{id:'W1',label:'앱 시작',description:'버튼',elements:[]}]}));}
+ return normal(url,options);
+ };dom.window.location.hash='#product';mount();const d=dom.window.document;await until(()=>d.querySelectorAll('.ab-person').length===4);
+ const android=d.querySelector('[name="productKind"][value="android"]');android.checked=true;android.dispatchEvent(new dom.window.Event('change',{bubbles:true}));d.getElementById('sourceUrl').value='https://example.com/app';d.getElementById('connectWeb').click();await until(()=>d.getElementById('sourcePreview').textContent.includes('앱 프로토타입'));
+ const source=calls.find(c=>c.url.endsWith('/sources/web')).body;assert.equal(source.product_kind,'android');assert.equal(source.viewport,'mobile');assert.equal(d.querySelector('[data-source-tab="web"]').hidden,false);assert.ok(d.getElementById('sourcePreview').textContent.includes('모바일 브라우저'));
+ const saved=JSON.parse(dom.window.localStorage.getItem('personalab-connected-mockup-v1:user:7'));assert.equal(saved.workflow.scope.product_kind,'android');assert.equal(saved.workflow.source.kind,'web');
  });
 });
 

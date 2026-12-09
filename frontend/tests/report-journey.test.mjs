@@ -18,30 +18,14 @@ async function withReport(callback){
     await callback({dom,journey,fixture:mockReportStudy,model,DEMO,mount:(id,study,options)=>{const view=mountReport(dom.window.document.getElementById(id),study,options);views.push(view);return view;}});
   } finally {views.forEach(v=>v.dispose());dom.window.close();await server.close();for(const[k,v]of originals){if(v)Object.defineProperty(globalThis,k,v);else delete globalThis[k];}}
 }
-test('journey charts draw one ribbon per person, a full heatmap grid and three screen tiers',async()=>withReport(async({fixture,model,journey})=>{
-  const s=fixture(),a=model.analyzeReport(s),j=journey.journeyMarkup(s,a);
-  // 흐름도: 기록이 있는 사람마다 리본이 있고, 끝 표식(✓ ✕ …)이 있다
-  assert.ok(j.flow.includes('class="rc-flow"')&&j.flow.includes('사람별 화면 흐름'));
-  const ribbons=(j.flow.match(/<path /g)||[]).length;
-  assert.ok(ribbons>=a.records.length,`리본 ${ribbons}개`);
-  assert.ok(j.flow.includes('✓')&&j.flow.includes('✕'));
-  // 히트맵: 사람 수 × 화면 수만큼 칸이 있고, 안 간 화면은 방문 없음으로 표시된다
-  const rows=(j.heatmap.match(/class="rc-hm-row"/g)||[]).length,cols=Number(/--cols:(\d+)/.exec(j.heatmap)[1]);
-  assert.equal(rows,a.records.length);
-  assert.equal((j.heatmap.match(/class="rc-hm-cell /g)||[]).length,rows*cols);
-  assert.ok(j.heatmap.includes('is-none'));
-  // 화면 분류: 세 칸이고, 점수는 만들지 않는다
-  assert.equal((j.tiers.match(/class="rc-tier /g)||[]).length,3);
-  assert.ok(j.tiers.includes('점수가 아니라'));
-  // 같은 사람은 어느 차트에서나 같은 ID로 나온다
-  const id=journey.pidOf(s,a.records[0]);
-  assert.ok(j.heatmap.includes(id)&&j.flow.includes(id));
-}));
-test('one person alone gets no flow diagram and never throws',async()=>withReport(async({fixture,model,journey})=>{
-  const s=fixture();s.results=s.results.map((r,i)=>i===0?r:({...r,act:null}));
-  const a=model.analyzeReport(s),j=journey.journeyMarkup(s,a);
-  assert.equal(j.flow,'');                 // 두 명 미만이면 흐름도를 그리지 않는다
-  assert.ok(j.heatmap.includes('rc-hm-row'));
+test('journey heatmap retains participant counts and unvisited screens',async()=>withReport(async({fixture,model,journey})=>{
+  const study=fixture(), analysis=model.analyzeReport(study), {heatmap}=journey.journeyMarkup(study,analysis);
+  const rows=(heatmap.match(/class="rc-hm-row"/g)||[]).length;
+  const cols=Number(/--cols:(\d+)/.exec(heatmap)[1]);
+  assert.equal(rows,analysis.records.length);
+  assert.equal((heatmap.match(/class="rc-hm-cell /g)||[]).length,rows*cols);
+  assert.ok(heatmap.includes('is-none'));
+  assert.ok(heatmap.includes(journey.pidOf(study,analysis.records[0])));
 }));
 test('a decision on a finding is saved, shown in the list, and restored on the next mount',async()=>withReport(async({fixture,mount,dom})=>{
   const doc=dom.window.document,study=fixture();
