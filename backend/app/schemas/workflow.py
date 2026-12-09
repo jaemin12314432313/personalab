@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from app.core.config import (
     BROWSER_RUN_MAX_TURNS,
@@ -38,10 +38,18 @@ class WorkflowIn(BaseModel):
     scope: ScopeIn
 
 
+class LoginIn(BaseModel):
+    """테스트 전용 계정. 로그인에 한 번만 쓰고 저장하지 않으며 응답·기록에 나가지 않는다."""
+
+    username: str = Field(min_length=1)
+    password: SecretStr = Field(min_length=1)
+
+
 class WebSourceIn(BaseModel):
     product_kind: Literal["web", "ios", "android"] = "web"
     url: str = Field(min_length=1, max_length=2000)
     viewport: Literal["desktop", "mobile"] = "desktop"
+    login: LoginIn | None = None
 
 
 class HtmlFile(BaseModel):

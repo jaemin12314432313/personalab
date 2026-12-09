@@ -1457,7 +1457,9 @@ export function mountMockup(root: HTMLElement) {
       if(kind==='sample')viewport='desktop';
       if(kind==='web'){try{const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol))throw new Error();}catch{throw new Error('HTTP(S) 웹 주소를 입력하세요.');}}
       const server=await ensureDraft();requireSession(owner,id);notice('시작 화면을 연결하고 있어요. 전체 구조 탐색은 연결 후에도 계속 진행됩니다.');
-      const result=kind==='recapture'?await api.recaptureSource(server):kind==='web'?await api.connectWeb(server,url,viewport,productKind):await api.connectHtml(server,payload!.files,payload!.entry,viewport,productKind);
+      const loginUser=root.querySelector<HTMLInputElement>('#sourceLoginUser'),loginPass=root.querySelector<HTMLInputElement>('#sourceLoginPass');
+      const login=kind==='web'&&loginUser?.value.trim()&&loginPass?.value?{username:loginUser.value.trim(),password:loginPass.value}:undefined;
+      let result;try{result=kind==='recapture'?await api.recaptureSource(server):kind==='web'?await api.connectWeb(server,url,viewport,productKind,login):await api.connectHtml(server,payload!.files,payload!.entry,viewport,productKind);}finally{if(loginPass)loginPass.value='';}
       requireSession(owner,id);study.workflow=result;study.screens=result.screens;study.evidence=[];study.task=result.scope.scenario||'주요 화면을 살펴보세요.';study.goal='__browser_goal__';study.status='draft';
       fillProductFromScreens();if(!study.product.features.length)study.product.features=[study.task];
       sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice('시작 화면이 연결됐어요. 다음 페이지에서 구조 탐색 진행과 화면·흐름을 확인하세요.');

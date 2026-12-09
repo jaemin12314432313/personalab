@@ -29,7 +29,7 @@ from app.schemas.workflow import (
     WorkflowIn,
     WorkflowOut,
 )
-from app.services import browser, exploration, site_map
+from app.services import browser, exploration, sessions, site_map
 
 router = APIRouter(tags=["workflow"])
 
@@ -124,13 +124,36 @@ async def save_workflow(
     return output(row, study.id)
 
 
-async def connect(source, viewport, study, session, background, launcher, product_kind="web"):
+async def connect(
+    source,
+    viewport,
+    study,
+    session,
+    background,
+    launcher,
+    product_kind="web",
+    login=None,
+    reuse_session=False,
+):
     if product_kind != "web":
         viewport = "mobile"
+    if login is not None:
+        # 계정은 여기서 한 번 로그인에만 쓰고 버린다. 남는 것은 로그인된 세션(서버 메모리)뿐이다
+        try:
+            state = await browser.login(
+                source["url"], login.username, login.password.get_secret_value(), viewport
+            )
+        except browser.BrowserError as e:
+            raise HTTPException(422, str(e)) from None
+        sessions.put(study.id, state)
+    elif not reuse_session:
+        sessions.drop(study.id)  # 다시 연결하면서 계정을 안 넣으면 이전 로그인은 쓰지 않는다
     try:
-        observed = await browser.inspect(source, viewport)
+        with browser.session_for(study.id):
+            observed = await browser.inspect(source, viewport)
     except browser.BrowserError as e:
         raise HTTPException(422, str(e)) from None
+    observed["inspection"]["authenticated"] = sessions.get(study.id) is not None
     observed["exploration"] = exploration.new_job()
     # 관찰 중 실행이 시작되었다면 입력을 덮어쓰지 않는다.
     await study_repo.lock_study(session, study.id)
@@ -203,6 +226,7 @@ async def recapture_source(
         background,
         launcher,
         scope.get("product_kind") or "web",
+        reuse_session=True,
     )
 
 
@@ -222,6 +246,7 @@ async def web_source(
         background,
         launcher,
         body.product_kind,
+        login=body.login,
     )
 
 
@@ -255,7 +280,8 @@ async def refresh_preview(
     if body.job_id and source.get("exploration", {}).get("id") != body.job_id:
         raise HTTPException(409, "연결 정보가 바뀌었어요. 최신 화면을 다시 연결하세요.")
     try:
-        observed = await browser.inspect(source, source.get("viewport", "desktop"))
+        with browser.session_for(study.id):
+            observed = await browser.inspect(source, source.get("viewport", "desktop"))
     except browser.BrowserError as exc:
         raise HTTPException(422, str(exc)) from None
     current = await exploration_repo.snapshot(session, study.id)

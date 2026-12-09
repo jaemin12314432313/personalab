@@ -7,7 +7,7 @@ from uuid import uuid4
 from app.core import config as c
 from app.core.db import SessionLocal
 from app.repositories import exploration as repo
-from app.services import snapshots
+from app.services import browser, snapshots
 
 _tasks = {}
 _stops = {}
@@ -153,7 +153,8 @@ async def _run_job(study_id, job_id, session_factory):
 
 async def run_job(study_id, job_id, session_factory=SessionLocal):
     try:
-        return await _run_job(study_id, job_id, session_factory)
+        with browser.session_for(study_id):
+            return await _run_job(study_id, job_id, session_factory)
     finally:
         _stops.pop(job_id, None)
         _stop_reasons.pop(job_id, None)

@@ -268,6 +268,9 @@ BROWSER_MAX_TEXT = 6000
 BROWSER_MAX_FILES = 100
 BROWSER_UPLOAD_BYTES = 8 * 1024 * 1024
 BROWSER_LOCAL_PORTS = (3000, 4173, 5173, 8080)
+# 로그인한 브라우저 세션을 서버 메모리에 두는 시간(초). DB·디스크에는 저장하지 않는다
+BROWSER_SESSION_TTL_S = 3600
+BROWSER_LOGIN_SETTLE_MS = 2500
 BROWSER_RUNTIME = Path(__file__).resolve().parents[3] / ".localtools" / "personalab" / "browsers"
 
 SITE_SCAN_MAX_PAGES = 20
