@@ -347,11 +347,20 @@ PREFLIGHT_HOVER_SETTLE_MS = 120
 
 # 연결 단계의 직접 URL 구조·이미지 수집. 실제 클릭 탐색은 Act에서 수행한다.
 SNAPSHOT_PAGE_STEP = 24
-SNAPSHOT_TIME_STEP = 20
+SNAPSHOT_TIME_STEP = 30
 SNAPSHOT_CONCURRENCY = 4
 SNAPSHOT_NAVIGATION_MS = 4000
 SNAPSHOT_READY_MS = 600
 SNAPSHOT_CAPTURE_MS = 1500
+# 찍은 이미지가 이보다 작으면 아직 안 그려진 빈 화면으로 보고, 잠시 기다렸다가 다시 찍는다
+# (실제 측정: 빈 화면 약 7KB, 정상 화면 26~28KB)
+SNAPSHOT_BLANK_IMAGE_BYTES = 12 * 1024
+SNAPSHOT_BLANK_RETRIES = 2
+SNAPSHOT_BLANK_RETRY_WAIT_MS = 900
+# 다시 찍은 이미지가 이 배수보다 커지지 않으면 화면이 더 변하지 않는 것으로 본다
+SNAPSHOT_BLANK_CHANGE_RATIO = 1.2
+# 주소 모양(첫 경로 + 깊이)이 같은 화면(예: 언어만 다른 학습 페이지)은 이만큼만 수집한다
+SNAPSHOT_SAME_PATTERN_LIMIT = 2
 
 # 실행 중 진입 페이드가 끝나기 전 흰 화면을 저장하지 않도록 유한하게 기다린다.
 BROWSER_ACTION_READY_MS = 1200

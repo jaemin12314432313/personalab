@@ -154,3 +154,46 @@ async def test_short_entry_fade_finishes_before_capture():
     result = await snapshots.collect(src)
     assert result["pages"][0]["capture_ready"] is True
     assert result["pages"][0]["image"]
+
+
+async def test_same_url_pattern_pages_are_capped_so_other_flows_get_room(monkeypatch):
+    """/course/<언어>/ko 처럼 틀이 같은 화면은 정해진 수만 수집하고 /register는 남긴다."""
+    import http.server
+    import threading
+
+    pages = {
+        "/": "".join(f'<a href="/course/l{i}/ko">c{i}</a>' for i in range(8))
+        + '<a href="/register">r</a>'
+    }
+    pages.update({f"/course/l{i}/ko": f"<title>C{i}</title><h1>C{i}</h1>" for i in range(8)})
+    pages["/register"] = "<title>Register</title><h1>Register</h1>"
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = pages.get(self.path.split("?")[0], "").encode()
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+
+    async def allow_local(url, trusted_origin=None):
+        return url
+
+    monkeypatch.setattr(browser, "validate_url", allow_local)
+    try:
+        result = await snapshots.collect({"kind": "url", "url": base + "/"})
+    finally:
+        server.shutdown()
+    urls = [p["url"] for p in result["pages"]]
+    course = [u for u in urls if "/course/" in u]
+    assert len(course) <= snapshots.c.SNAPSHOT_SAME_PATTERN_LIMIT
+    assert any(u.endswith("/register") for u in urls)
+    # 걸러진 화면으로 가는 선은 남기지 않는다(없는 화면을 가리키지 않게)
+    assert all(e["to"] in urls for e in result["edges"])

@@ -84,6 +84,21 @@ async def collect(
                 blocked = restricted
                 initial = initial_page.url
 
+                def pattern_of(key):
+                    """같은 틀 화면을 묶는 키(첫 경로, 깊이). 업로드 HTML은 묶지 않는다."""
+                    parts = [x for x in urlsplit(key).path.split("/") if x]
+                    return (parts[0], len(parts)) if len(parts) >= 2 else None
+
+                def same_pattern_full(key):
+                    if source["kind"] == "html":
+                        return False
+                    pattern = pattern_of(key)
+                    return (
+                        pattern is not None
+                        and sum(pattern_of(k) == pattern for k in pages)
+                        >= c.SNAPSHOT_SAME_PATTERN_LIMIT
+                    )
+
                 def add(url, label="", parent=None):
                     nonlocal overflow
                     try:
@@ -100,6 +115,8 @@ async def collect(
                             return
                         key = site_map.public_url(site_map.page_key(url), source)
                     except ValueError:
+                        return
+                    if key not in pages and same_pattern_full(key):
                         return
                     if parent is not None and len(edges) < c.EXPLORATION_MAX_DISCOVERED * 4:
                         edge = {
@@ -127,6 +144,30 @@ async def collect(
                         if file["path"].lower().endswith((".html", ".htm")):
                             add(urljoin(initial, "/" + file["path"]), file["path"])
                 initial_key = site_map.public_url(initial, source)
+
+                async def shoot(page):
+                    """이미지가 너무 작으면(빈 화면) 잠시 뒤 다시 찍어 큰 쪽을 쓴다."""
+
+                    async def once():
+                        return await page.screenshot(
+                            type="jpeg",
+                            quality=45,
+                            animations="disabled",
+                            timeout=c.SNAPSHOT_CAPTURE_MS,
+                        )
+
+                    data = await once()
+                    for _ in range(c.SNAPSHOT_BLANK_RETRIES):
+                        if len(data) >= c.SNAPSHOT_BLANK_IMAGE_BYTES:
+                            break
+                        await page.wait_for_timeout(c.SNAPSHOT_BLANK_RETRY_WAIT_MS)
+                        again = await once()
+                        # 다시 찍어도 거의 그대로면 원래 단순한 화면이라 더 기다리지 않는다
+                        changed = len(again) > len(data) * c.SNAPSHOT_BLANK_CHANGE_RATIO
+                        data = max(data, again, key=len)
+                        if not changed:
+                            break
+                    return data
 
                 async def capture(page, key, row, already_open=False):
                     target = urljoin(initial, key) if source["kind"] == "html" else key
@@ -175,14 +216,7 @@ async def collect(
                             row["image"] = (
                                 image
                                 or "data:image/jpeg;base64,"
-                                + base64.b64encode(
-                                    await page.screenshot(
-                                        type="jpeg",
-                                        quality=45,
-                                        animations="disabled",
-                                        timeout=c.SNAPSHOT_CAPTURE_MS,
-                                    )
-                                ).decode()
+                                + base64.b64encode(await shoot(page)).decode()
                             )
                             row["captured_at"] = datetime.now(UTC).isoformat()
                             row.pop("capture_error", None)

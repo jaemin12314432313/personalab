@@ -133,7 +133,9 @@ def prepare_panel(path: Path, source_commit: str, viewer: dict | None = None) ->
             # 점수 v0.4부터 카드 끝에 행동 규칙(설계 가설) 블록이 붙는다. 이전 패널에는 없다
             rule_head = list(parts.get("rules_head") or [])
             rule_lines = list(parts.get("rules") or [])
-            viewer_card = "\n".join(parts["head"] + parts["story"] + parts["behavior"] + rule_head + rule_lines)
+            viewer_card = "\n".join(
+                parts["head"] + parts["story"] + parts["behavior"] + rule_head + rule_lines
+            )
             if viewer_card != card:
                 raise ValueError(f"{pid}: 뷰어와 카드 문구가 다릅니다.")
             behavior_lines = list(parts["behavior"])
