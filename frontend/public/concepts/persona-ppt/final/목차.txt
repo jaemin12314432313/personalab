@@ -1,0 +1,41 @@
+쪽	구분	내용	원본 파일
+039	페르소나 엔진	사용 데이터 ① NVIDIA	01a_nvidia_slide.png
+040	페르소나 엔진	사용 데이터 ② 한국미디어패널조사	01b_media_slide.png
+041	페르소나 엔진	데이터 처리 · 생성 순서	02a_process_flow.png
+042	페르소나 엔진	특성 점수화 · 산출 방식	03a_scoring_method.png
+043	페르소나 엔진	특성 점수화 · 9개 특성	03b_scoring_traits.png
+044	페르소나 엔진	데이터 처리 · 인구통계 매칭	03c_process_match.png
+045	페르소나 엔진	카드 생성 · 데이터 근거 문장	04a_card_evidence.png
+046	페르소나 엔진	카드 생성 · 설계 가설 · 행동 규칙	04b_card_rules.png
+047	페르소나 엔진	카드 생성 · 최종 카드	04c_card_final.png
+048	페르소나 엔진	품질 검증 · 설문 분포와 카드 분포	05a_distribution.png
+049	페르소나 엔진	품질 검증 · 그 밖의 점검	05a2_other_checks.png
+050	페르소나 엔진	품질 검증 · AI 행동 변화 실험	05b_experiment.png
+051	페르소나 엔진	품질 검증 · 검증 범위	05c_scope.png
+052	에이전트	구성 · 탐색 에이전트와 평가 에이전트	ag01_structure.png
+053	에이전트	구성 · 프롬프트 3종	ag02_prompts.png
+054	에이전트	프롬프트 구성 · 입력 5가지와 출력	ag03_prompt_io.png
+055	에이전트	화면 관찰 · 관찰 데이터	ag06_observe.png
+056	에이전트	화면 관찰 · 범위와 안전	ag07_scope.png
+057	에이전트	행동 판단 · 행동 4가지	ag08_actions.png
+058	에이전트	행동 판단 · 관찰 기록과 응답 검증	ag10_observations.png
+059	에이전트	탐색 기록 · 기록 항목과 이탈 이유 코드	ag11_log.png
+060	에이전트	탐색 기록 · 종료 조건	ag12_end.png
+061	에이전트	탐색 기록 · 실행 예시 (P003)	ex1_agent_example.png
+062	에이전트	탐색 기록 · 실행 예시 (P004)	ex1b_agent_example_p004.png
+063	에이전트	평가 에이전트 · 프롬프트	ag13b_judge_input.png
+064	에이전트	평가 에이전트 · 기준 7개	ag14_eval_criteria.png
+065	에이전트	평가 에이전트 · 실행 예시 (7개 기준)	ex3_judge_result.png
+066	에이전트	평가 에이전트 · 완주 판단과 실제 행동 (2명)	ex4_judge_gap.png
+067	리포트 지표	핵심 5개	ag15b_report_core.png
+068	리포트 지표	타겟별 이탈	ag15c_report_target.png
+069	리포트 지표	보조 3개와 구현 현황	ag15d_report_extra.png
+070	리포트 지표	근거와 한계	ag15e_report_basis.png
+071	에이전트	에이전트 검증 · 4개 축	ag16_verify_axes.png
+072	에이전트	에이전트 검증 · 현재까지의 결과	ag17_verify_results.png
+073	에이전트	에이전트 검증 · 외부 타당성 계획	ag18_verify_plan.png
+A1	부록	자동 점검 6가지 상세	ax1_auto_checks.png
+A2	부록	실험 설계 상세	ax3_experiment_design.png
+A3	부록	실험 결과 · 표현 세기별	ax4_experiment_result.png
+A4	부록	실행 메타와 리포트에 쓰는 것	ag13_meta_report.png
+A5	부록	평가 에이전트 결과 형식	ag15_eval_output.png

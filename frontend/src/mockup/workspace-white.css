@@ -1,0 +1,23 @@
+/* 시안: 워크스페이스·테스트 개요 화면을 흰색 바탕으로 본다.
+   주소에 ?theme=white 를 붙였을 때만 적용된다(main.tsx가 html에 data-ws-theme=white를 단다).
+   기본 화면(Greige)은 그대로다. 마지막에 로드해 앞선 규칙을 덮는다. */
+html[data-ws-theme=white] #v-workspace{--bg:#fff;--sb:#fafafb;--ln:#e8e8eb;--ink:#17161a;--mu:#5c5c64;--ac:#17161a;--acs:#f1f1f3}
+html[data-ws-theme=white] .studio-view,
+html[data-ws-theme=white] #apphead,
+html[data-ws-theme=white] .studio-readonly,
+html[data-ws-theme=white] .wf-progress,
+html[data-ws-theme=white] .panel-actionbar,
+html[data-ws-theme=white] #v-compare{
+  --pl-bg:#fff;--pl-sb:#fafafb;--pl-ln:#e8e8eb;--pl-ln2:#d6d6db;--pl-ink:#17161a;--pl-mu:#5c5c64;--pl-ac:#17161a;--pl-acs:#f1f1f3}
+html[data-ws-theme=white]{
+  --sv-bg:#fff;--sv-surface:#fff;--sv-surface-2:#f6f6f7;--sv-fg:#17161a;--sv-fg2:#46464d;--sv-fg3:#74747c;
+  --sv-line:#e8e8eb;--sv-line2:#d6d6db;--sv-stage:linear-gradient(120deg,#fff 0%,#fafafb 100%)}
+html[data-ws-theme=white] body,
+html[data-ws-theme=white] .studio-active,
+html[data-ws-theme=white] .studio-active .wf-progress{background:#fff}
+html[data-ws-theme=white] #apphead.studio-topbar{background:#ffffffe6}
+html[data-ws-theme=white] #v-workspace .ws-tag{background:#f1f1f3;color:#46464d}
+html[data-ws-theme=white] #v-workspace .ws-lane-body:has(.ws-lane-empty){background:#f6f6f7}
+/* 카드는 흰 바탕 위에서 구분되도록 얇은 선과 아주 옅은 그림자 */
+html[data-ws-theme=white] #v-workspace .ws-it,
+html[data-ws-theme=white] .studio-view [class*="card"]{border-color:#e8e8eb;box-shadow:0 1px 2px #17161a0d}

@@ -2,12 +2,13 @@ import type { Study } from '../studio/model';
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export const siteMode=(s:Study)=>s.workflow?.scope.exploration?s.workflow.scope.exploration==='site':!Boolean(s.workflow?.scope.goal_url||s.workflow?.scope.goal_text);
 export function pageKey(value:string){try{const u=new URL(value,'https://personalab.invalid');if(!u.hash.startsWith('#/')&&!u.hash.startsWith('#!'))u.hash='';return value.startsWith('/')?u.pathname+u.search+u.hash:u.href;}catch{return value;}}
-export function siteCoverage(s:Study){
+export function siteCoverage(s:Study,includeSnapshots=false){
  const map=s.workflow?.source.site_map;if(!map)return null;
- const pages=map.pages.map(p=>({...p,visitors:[...new Set((s.evidence||[]).filter(e=>[pageKey(p.url),pageKey(p.final_url||p.url)].includes(pageKey(e.screen.url||''))).map(e=>e.persona_id))]}));
+ const addresses=includeSnapshots?map.pages:map.pages.filter(p=>!p.via);
+ const pages=addresses.map(p=>({...p,visitors:[...new Set((s.evidence||[]).filter(e=>[pageKey(p.url),pageKey(p.final_url||p.url)].includes(pageKey(e.screen.url||''))).map(e=>e.persona_id))]}));
  const checked=pages.filter(p=>p.state==='loaded'),visited=pages.filter(p=>p.visitors.length);
  const extras=[...new Set((s.evidence||[]).map(e=>e.screen.url).filter((url):url is string=>Boolean(url)&&!pages.some(p=>[pageKey(p.url),pageKey(p.final_url||p.url)].includes(pageKey(url!)))))];
- return {map,pages,checked:checked.length,visited:visited.length,unvisited:pages.filter(p=>!p.visitors.length).length,errors:pages.filter(p=>p.state==='error').length,pending:pages.filter(p=>p.state==='pending').length,extras};
+ return {map,pages,hasAddresses:!!s.evidence?.some(item=>item.screen.url),checked:checked.length,visited:visited.length,unvisited:pages.filter(p=>!p.visitors.length).length,errors:pages.filter(p=>p.state==='error').length,pending:pages.filter(p=>p.state==='pending').length,extras};
 }
 export function siteCoverageMarkup(s:Study,report=false){
  const c=siteCoverage(s);

@@ -25,28 +25,59 @@
 
 #v-panel #workflowScope .wf-section-heading { margin-bottom: 14px; padding-bottom: 12px; border-color: var(--scope-line); }
 #v-panel #workflowScope .wf-section-heading h2 { color: var(--scope-ink); font-size: 18px; }
-#v-panel #workflowScope .site-mode-options { gap: 10px; margin-bottom: 12px; }
-#v-panel #workflowScope .site-mode-options label { padding: 12px; border-color: var(--scope-line); border-radius: 9px; }
-#v-panel #workflowScope .site-mode-options label:has(input:checked) {
-  border-color: #a8c3e8;
-  background: #f0f6ff;
-  box-shadow: inset 0 0 0 1px #c6d9f3;
+#v-panel #workflowScope .hint { color: var(--scope-muted); }
+#workflowScope .scope-mode { min-width: 0; margin: 0; padding: 0; border: 0; }
+#workflowScope .scope-mode legend { margin-bottom: 10px; padding: 0; color: var(--scope-ink); font-size: 18px; font-weight: 700; }
+#workflowScope .scope-mode-options {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--scope-line);
+  border-radius: 9px;
+  background: #f4f7fb;
+}
+#workflowScope .scope-mode-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--scope-ink);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#workflowScope .scope-mode-options label:has(:checked) { border-color: #b8cdee; background: #fff; color: var(--scope-accent); }
+#workflowScope .scope-mode-options label:has(:focus-visible) { outline: 2px solid var(--scope-accent); outline-offset: 2px; }
+#workflowScope .scope-mode-options label:has(:disabled) { cursor: default; }
+#workflowScope .scope-mode-options input { margin: 0; accent-color: var(--scope-accent); }
+#workflowScope .scope-mode-hint { margin: 10px 0 0; color: var(--scope-muted); font-size: 14px; line-height: 1.55; }
+#workflowScope #journeyScopeFields:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+#v-panel #workflowScope #journeyScopeFields .label { margin: 0 0 6px; font-size: 15px; }
+#workflowScope #journeyScopeFields .input { width: 100%; min-height: 42px; }
+#workflowScope #scopeAdvancedSettings { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--scope-line); }
+#workflowScope #scopeAdvancedSettings > summary { cursor: pointer; padding: 8px 0; color: var(--scope-ink); font-size: 15px; }
+#workflowScope #scopeAdvancedSettings > summary:focus-visible { outline: 2px solid var(--scope-accent); outline-offset: 3px; }
+#workflowScope #scopePhotoReady { margin-left: 10px; color: var(--scope-accent); font-size: 13px; }
+@media(max-width:600px){#workflowScope #journeyScopeFields:not([hidden]) { grid-template-columns: 1fr; }}
+@media(max-width:420px){
+  #workflowScope .scope-mode-options { display: grid; }
+  #workflowScope .scope-mode-options label { padding: 8px; font-size: 14px; }
 }
 
-#v-panel #workflowScope .site-mode-options input { accent-color: var(--scope-accent); }
-#v-panel #workflowScope .site-mode-options label:has(input:focus-visible) { outline: 2px solid var(--scope-accent); outline-offset: 2px; }
-#v-panel #workflowScope .site-mode-options small,
-#v-panel #workflowScope .hint { color: var(--scope-muted); }
-#v-panel #workflowScope #siteScopeInfo .hint { padding: 9px 12px; border-radius: 7px; background: #f3f8fe; }
-
 #v-panel #workflowScope .scope-text { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--scope-line); }
+#v-panel #workflowScope .scope-priorities { margin-top: 8px; padding-top: 0; border-top: 0; }
 #v-panel #workflowScope .scope-text-head { gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+#v-panel #workflowScope .scope-priorities .scope-text-head { justify-content: flex-start; }
 #v-panel #workflowScope .scope-text-head .label { margin: 0; }
 #v-panel #workflowScope .label { color: var(--scope-ink); font-size: 14px; font-weight: 700; }
 #v-panel #workflowScope .label span { color: var(--scope-muted); font-size: 12px; }
 #v-panel #workflowScope .scope-text-head .label span { padding: 2px 6px; border-radius: 5px; background: #edf3f9; }
 
-#v-panel #workflowScope :is(.textarea, .input, .select) {
+#v-panel #workflowScope :is(.textarea, .input) {
   box-sizing: border-box;
   min-width: 0;
   background: #fff;
@@ -58,43 +89,36 @@
 }
 
 #v-panel #workflowScope .textarea { display: block; width: 100%; resize: vertical; }
+#v-panel #workflowScope #scopePriorities { min-height: 68px; }
 #v-panel #workflowScope #scopeFocus { min-height: 100px; }
 #v-panel #workflowScope :is(.textarea, .input)::placeholder { color: #677e96; }
-#v-panel #workflowScope :is(.textarea, .input, .select):focus { border-color: #8caede; box-shadow: 0 0 0 3px #e9f2ff; }
-#v-panel #workflowScope .scope-text-head .btn { min-height: 32px; border-color: var(--scope-line); border-radius: 7px; color: var(--scope-accent); font-size: 12px; }
-#v-panel #workflowScope .label:has(#scopeMaxTurns) { padding-top: 14px; border-top: 1px solid var(--scope-line); }
-#v-panel #workflowScope .scope-turns-select {
-  position: relative;
-  display: block;
-  width: min(100%, 270px);
+#v-panel #workflowScope :is(.textarea, .input):focus { border-color: #8caede; box-shadow: 0 0 0 3px #e9f2ff; }
+#v-panel #workflowScope :is(.scope-text-head, .scope-resource-head) .btn { min-height: 32px; border-color: var(--scope-line); border-radius: 7px; color: var(--scope-accent); font-size: 12px; }
+#v-panel #workflowScope :is(button, a):focus-visible { outline: 2px solid var(--scope-accent); outline-offset: 2px; }
+
+#workflowScope .scope-resources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--scope-line);
+}
+#workflowScope .scope-resource { min-width: 0; }
+#workflowScope .scope-resource-head, #workflowScope .scope-resource-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+#workflowScope .scope-resource-head { min-height: 32px; }
+#workflowScope .scope-resource-head h3 { margin: 0; font-size: 15px; }
+#v-panel #workflowScope .scope-resource .hint { margin: 4px 0 0; overflow-wrap: anywhere; }
+#v-panel #workflowScope #scopeTestPhotoStatus:empty { margin: 0; }
+#workflowScope .scope-location-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--scope-muted); font-size: 13px; cursor: pointer; }
+#workflowScope .scope-location-toggle input { margin: 0; accent-color: var(--scope-accent); }
+
+/* Keep the photo removal action out of the layout until a file is ready. */
+#workflowScope [data-remove-test-photo][hidden] { display: none; }
+#workflowScope .scope-location-coordinates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 8px 12px;
   margin-top: 8px;
 }
-
-#v-panel #workflowScope .scope-turns-select::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 18px;
-  width: 8px;
-  height: 8px;
-  border-right: 2px solid var(--scope-muted);
-  border-bottom: 2px solid var(--scope-muted);
-  transform: translateY(-70%) rotate(45deg);
-  pointer-events: none;
-}
-
-#v-panel #workflowScope .scope-turns-select:has(select:disabled)::after { opacity: .5; }
-
-#v-panel #workflowScope #scopeMaxTurns {
-  appearance: none;
-  display: block;
-  width: 100%;
-  min-height: 40px;
-  padding-right: 42px;
-  border-color: #b5c9e0;
-}
-
-#v-panel #workflowScope #scopeMaxTurns:hover:not(:disabled),
-#v-panel #workflowScope #scopeMaxTurns:focus-visible { border-color: var(--scope-accent); }
-
-#v-panel #workflowScope :is(button, a):focus-visible { outline: 2px solid var(--scope-accent); outline-offset: 2px; }
+#workflowScope .scope-location-coordinates[hidden] { display: none; }

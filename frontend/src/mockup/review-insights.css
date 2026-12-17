@@ -1,0 +1,45 @@
+.rv-root .ri-status{color:#9e420c;background:#fff1e5;font-size:12px;font-weight:650;padding:4px 8px;border-radius:6px}
+.ri-health{display:flex;gap:12px;flex-wrap:wrap;color:#546885}
+.ri-health b{color:#17294a}
+.rv-review-guide .ri-criteria>div{background:white;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+.rv-review-guide .ri-criteria button{background:none;border:0;padding:3px;color:#2757c8;text-align:left;cursor:pointer}
+.ur-panel .ri-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:15px;margin:16px 0}
+.ur-panel .ri-card,.ri-scope{padding:17px 20px;background:#fff;border-radius:15px;border:1px solid #e4ebf4;overflow-wrap:anywhere;min-width:0;text-align:left}
+.ri-card>div,.ri-path>div:first-child,.ri-scope>div span{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.ri-card>div>b{color:#187557;background:#e6f7ef;padding:4px 9px;font:700 13px/1.35 var(--sans,sans-serif);border-radius:6px}
+.ri-card[data-kind=segment]>div>b{color:#6649af;background:#f1ecfa}
+.ri-card[data-kind=comparison]>div>b{color:#2658b9;background:#e8f1ff}
+.ri-card>div :is(button,a){cursor:pointer;color:#2855bd;background:none;border:0;padding:4px;font:600 13px/1.4 var(--sans,sans-serif)}
+.ur-panel .ri-card h3{font-size:16px;line-height:1.4;margin:12px 0 5px;color:#172844}
+.ur-panel .ri-card p,.ri-scope p,.ri-path{font:500 14px/1.55 var(--sans,sans-serif);color:#49607e;margin:5px 0;letter-spacing:-.02em}
+.ri-card small,.ri-path>div>span{font-size:12px;color:#67798f}
+.ri-tip b{color:#305dbb;margin-right:5px}
+.ri-path{padding:12px 18px 8px;border-bottom:1px solid #e9eff7;min-width:0;margin:0}
+.ri-path strong{color:#122545;font-size:14px}
+.ri-steps{display:flex;gap:8px;padding:9px 1px;overflow:auto;scrollbar-width:thin;scrollbar-color:#c1d2ec transparent}
+.ri-steps button{flex:0 0 auto;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;text-align:left;gap:3px 7px;max-width:166px;padding:9px 11px;border:1px solid #e2e9f3;border-radius:10px;background:#fff;color:#273e59;cursor:pointer;font:500 13px/1.35 var(--sans,sans-serif)}
+.ri-steps button:hover,.ri-steps button[aria-pressed=true]{background:#edf4ff;color:#225bd1;border-color:#a6c2fa}
+.ri-steps button span{grid-row:1/3;color:#5d7493;font-size:12px;font-weight:650}
+.ri-steps button :is(b,small){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+.ri-steps button small{font-size:12px;color:#637893}
+#v-report #liveReport .rv-compact .rv-evidence-actions .ri-interview{padding:9px 15px;background:#275cdf;color:white;border-radius:8px;font-weight:650;text-decoration:none}
+.ri-scope{margin:10px 0 18px}
+.ri-scope summary{cursor:pointer;color:#223e5c;font-weight:650;font-size:15px}
+.ri-scope>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 20px}
+.ri-scope>div span{padding:10px 0;border-bottom:1px solid #eef2f9;font-size:14px;color:#1b3358}
+.ri-scope b{font-size:12px;color:#536a8c;white-space:nowrap}
+.ri-scope b[data-state=screen]{color:#13765a}
+.ri-scope b[data-state=unknown]{color:#ab5223}
+.ur-panel details.ur-method{margin-top:16px}
+.ur-panel .ri-method-summary{margin:15px 0}
+.ur-panel .ri-method-summary>summary{font-weight:650;cursor:pointer}
+.ur-panel .ri-group-note{padding:11px 13px;border-radius:9px;background:#eef4ff;color:#284b8d;font-size:14px;line-height:1.5}
+@media(min-width:1120px){
+  #liveReport [data-report-tab=records] .rv-selected-evidence:has(.ri-path){display:grid;grid-template-columns:minmax(0,1fr) minmax(295px,35%);grid-template-rows:auto auto 1fr;align-self:start}
+  #liveReport .rv-selected-evidence>:is(header,.ri-path){grid-column:1/-1;min-width:0}
+  #liveReport .ri-path+.rv-compact-capture{height:clamp(260px,calc(100dvh - 515px),495px);border:0;border-right:1px solid #e4ebf4}
+  #liveReport .ri-path~.rv-compact-quote{align-self:center;padding:24px;min-width:0}
+  #liveReport .ri-path~.rv-compact-quote blockquote{margin:18px 0 24px}
+  #liveReport .ri-path~.rv-compact-quote .rv-evidence-actions{align-items:center;flex-wrap:wrap;gap:10px;padding-top:18px}
+}
+@media(max-width:680px){.ri-path{padding-inline:11px}.rv-root .ri-scope{padding:12px}.ri-steps button{max-width:129px}}

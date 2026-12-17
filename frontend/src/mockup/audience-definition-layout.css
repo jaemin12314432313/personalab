@@ -23,15 +23,6 @@
   box-shadow: 0 1px 3px #1429420a;
 }
 
-#v-panel #audienceBuilder[data-page=people] .ab-definition h2 {
-  margin: 0 0 16px;
-  padding: 0 0 12px;
-  border-color: var(--audience-line);
-  color: var(--audience-ink);
-  font-size: 18px;
-  line-height: 1.4;
-}
-
 #v-panel #audienceBuilder[data-page=people] .ab-description-fields { gap: 16px; }
 #v-panel #audienceBuilder[data-page=people] .ab-description-fields .label {
   align-content: start;
@@ -69,13 +60,4 @@
 
 #v-panel #audienceBuilder[data-page=people] .ab-description-fields .textarea::placeholder { color: #677e96; }
 #v-panel #audienceBuilder[data-page=people] .ab-description-fields .textarea:focus { border-color: #8caede; box-shadow: 0 0 0 3px #e9f2ff; }
-#v-panel #audienceBuilder[data-page=people] .ab-definition .ab-note {
-  margin: 14px 0 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #f3f8fe;
-  color: var(--audience-muted) !important;
-  font-size: 13px !important;
-  line-height: 1.6;
-}
 

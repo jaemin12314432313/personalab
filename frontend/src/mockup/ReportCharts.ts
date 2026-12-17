@@ -1,6 +1,7 @@
 import { heuristicMarkup } from './HeuristicView';
 // 리포트 지표와 분포 차트. 이미 저장된 기록(경로·종료·관찰)을 세기만 한다. 새 AI 호출이나 저장 구조는 쓰지 않는다.
 import type { Study } from '../studio/model';
+import { audienceTraits, traitValueLabel } from './AudienceTraits';
 import { displayAttributes } from './DisplayPersona';
 import { ageBand, outcome, screenTitle, type analyzeReport } from './ReportModel';
 import { journeyRows } from './ReportJourney';
@@ -12,13 +13,21 @@ type Model = ReturnType<typeof analyzeReport>;
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 type Group = { key: string; n: number } & Record<ReturnType<typeof outcome>, number>;
 
-function attributeTableGroups(study: Study) {
+export function attributeTableGroups(study: Study) {
   const dims: [string, (person: Study['personas'][number]) => string][] = [
     ['연령대', person => ageBand(person.attributes.profile?.age)],
     ['직업군', person => person.attributes.profile?.job_group || ''],
     ['성별', person => displayAttributes(person.attributes).profile.sex || ''],
     ['지역', person => displayAttributes(person.attributes).profile.region || ''],
   ];
+  if (study.runMeta?.review) {
+    for (const scale of audienceTraits) {
+      dims.push([scale.label,person=>{
+        const value=person.attributes.audience_traits?.[scale.key]??person.attributes.traits?.[scale.key];
+        return value!==undefined&&scale.values.includes(value)?traitValueLabel(scale,value):'';
+      }]);
+    }
+  }
   const outcomes = new Map(study.results.map(record => [record.id, outcome(record)]));
   const dimensions: { dim: string; groups: Group[] }[] = [];
   for (const [dim, keyOf] of dims) {
@@ -83,15 +92,15 @@ function heuristicExampleMarkup(uid: string) {
   </section>`;
 }
 
-function tables(study: Study, model: Model) {
+export function tables(study: Study, model: Model) {
   const screens = model.coverage.map(({ screen, arrived, stopped, system }) => [screenTitle(study, screen.id), arrived, stopped, system]);
   const attrs = attributeTableGroups(study);
   const paths = journeyRows(study, model);
   const table = (head: string[], rows: (string | number)[][]) => `<table><thead><tr>${head.map(h => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${esc(c)}</td>` : `<th scope="row">${esc(c)}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
   const a = screens.length ? `<h4>화면별</h4>${table(['화면', '도착', '멈춤', '횟수까지'], screens)}` : '';
-  const b = attrs.map(({ dim, groups }) => `<h4>${esc(dim)}</h4>${table(['그룹', '인원', '목표 도달', '탐색 중단', '횟수까지', '결과 없음'], groups.map(g => [g.key, g.n, g.complete, g.drop, g.system, g.pending]))}`).join('');
+  const b = attrs.map(({ dim, groups }) => `<h4>${esc(dim)}</h4>${table(['그룹', '인원', '목표 도달', '탐색 중단', '횟수까지', '결과 없음'], groups.map(g => [g.key+(study.runMeta?.review&&g.n<5?' · 소수 사례':''), g.n, g.complete, g.drop, g.system, g.pending]))}`).join('');
   const c = paths.length ? `<h4>사람별 경로</h4>${table(['사람', '지나간 화면', '끝난 모습'], paths)}` : '';
-  return a || b || c ? `<details class="rc-table"><summary>표로 보기</summary>${a}${c}${b}</details>` : '';
+  return a || b || c ? `<details class="rc-table"><summary>${study.runMeta?.review?'화면별 경로와 페르소나 특성별 결과':'표로 보기'}</summary>${a}${c}${b}</details>` : '';
 }
 
 /** 리포트 개요에 붙는 지표·분포 영역. 오류 기록만 있으면 종료 결과를 먼저 보여 준다. */
@@ -102,5 +111,6 @@ export function chartsMarkup(study: Study, model: Model, uid = 'report'): string
   const outcomes = liveOutcomesMarkup(study, model);
   if (!model.records.length) return `<section class="rc-wrap" aria-label="상세 리포트">${header}${outcomes}${heuristicMarkup(study, true)}</section>`;
   const buttons = buttonActionsReport(study, model);
-  return `<section class="rc-wrap" aria-label="상세 리포트">${header}${outcomes}${buttons.markup}${heuristicMarkup(study, true) || heuristicExampleMarkup(uid)}${reportScreenFindings(study, model, buttons)}${tables(study, model)}</section>`;
+  const fallbackHeuristic = study.reportSource === 'ui-mock' ? heuristicExampleMarkup(uid) : '';
+  return `<section class="rc-wrap" aria-label="상세 리포트">${header}${outcomes}${buttons.markup}${heuristicMarkup(study, true) || fallbackHeuristic}${reportScreenFindings(study, model, buttons)}${tables(study, model)}</section>`;
 }

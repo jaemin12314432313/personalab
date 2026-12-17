@@ -18,5 +18,13 @@
     "mature-male.png",
     "senior-female.png",
     "senior-male.png"
-  ]
+  ],
+  "salesService": {
+    "directory": "sales-service",
+    "count": 80,
+    "ageBands": [40, 50, 60, 70, 80],
+    "subjects": "Fictional Korean women and men in everyday shopkeeping and service roles, eight portraits per age band and sex.",
+    "promptVariants": ["women", "men"],
+    "prompt": "Create ONE photographic contact sheet asset for the avatar picker of an app. Landscape 8 columns by exactly 5 rows, 40 different fictional Korean {variant}. Uniform equal-sized grid, straight edges, NO margins or gutters, no text of any kind. Each cell is an independent small square or nearly square shoulders-up face portrait, with the face centered horizontally and vertically and generous breathing room left and right so it crops cleanly to a circle. Off-white, beige or subtly cool gray studio background, unobtrusive everyday clothes, soft natural ambient lighting, believable everyday shopkeepers and service workers, no props, no uniforms, gently varied neutral expressions. Ages by row, strictly from top to bottom: late 40s; 50s; 60s; 70s; early 80s. All 8 individuals in each row should be unmistakably distinct, with a range of face shapes, haircuts and textures, eye and eyebrow shapes, optional varied glasses, skin tones, eyebrow/hair color and facial structures. Take special care that neighbors don't resemble one another. Preserve consistent eye line, framing, and scale in each cell. No captions, no lines between cells, no logos, no repeating faces. Every face is fictional. Deliver the single complete 8×5 grid photo sheet."
+  }
 }

@@ -1,14 +1,3 @@
-.ab-distribution-total {
-  flex: none;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--audience-border);
-  background: var(--audience-background);
-  color: var(--audience-ink);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
 #audienceDistribution:empty { display: none; }
 
 #audienceDistribution {
