@@ -7,23 +7,44 @@ from collections.abc import Awaitable, Callable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import (
-    HEURISTIC_PROMPT_REV,
+    LLM_DEFAULT_MODEL,
     OPENAI_DEFAULT_MODEL,
     PROMPT_REVISION,
     REPORT_RULES_VERSION,
+    REVIEW_MAX_ISSUES,
     RUN_STATUS_DONE,
     RUN_STATUS_FAILED,
+    SITE_DEFAULT_MAX_TURNS,
+    TURN_NUMBER_OFFSET,
     settings,
 )
 from app.core.db import SessionLocal
 from app.repositories import run as run_repo
 from app.repositories import study as study_repo
 from app.repositories import workflow as workflow_repo
-from app.services import browser, heuristic, rule_agent, site_map
+from app.services import (
+    browser,
+    heuristic,
+    journey_review,
+    review_audit,
+    review_insights,
+    review_signals,
+    rule_agent,
+    site_map,
+    uiux_rag,
+    ux_improve,
+    ux_review,
+)
 from app.services.act.decide import decide_step
 from app.services.act.loop import agent_loop
 from app.services.ask.answer import ask_persona, check_ask
-from app.services.llm import FatalLLMError, LLMError, require_persona_transmission, start_usage
+from app.services.llm import (
+    FatalLLMError,
+    InvalidBatch,
+    LLMError,
+    require_persona_transmission,
+    start_usage,
+)
 from app.services.report import build_results
 
 log = logging.getLogger(__name__)
@@ -118,6 +139,154 @@ async def persist_run_meta(
         log.exception("실행 조건 저장 실패 run_id=%s", run.id)
 
 
+async def evaluate_paths(review, signals, task, cancelled, run_id):
+    batches = list(journey_review.batches(signals))
+    total = sum(map(len, batches))
+    if not total:
+        return False
+    counts = {"total": total, "checked": 0, "retried": 0, "recovered": 0}
+    review.journey_counts = counts
+    queue = [(batch, False) for batch in batches]
+    fatal = False
+    for batch, recovery in queue:
+        if await cancelled():
+            raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+        if recovery:
+            counts["retried"] += len(batch)
+        try:
+            links = await asyncio.to_thread(
+                journey_review.evaluate, task, batch, signals, recovery=recovery
+            )
+        except InvalidBatch:
+            # 검증 실패한 묶음만 나눈다. 한 사람의 경로는 자르지 않는다.
+            if not recovery and len(batch) > 1:
+                mid = len(batch) // 2
+                queue.extend([(batch[:mid], True), (batch[mid:], True)])
+        except Exception as error:
+            log.warning("흐름 평가 실패 run_id=%s type=%s", run_id, type(error).__name__)
+            if isinstance(error, FatalLLMError):
+                fatal = True
+                break
+        else:
+            review.journeys.extend(links)
+            counts["checked"] += len(batch)
+            if recovery:
+                counts["recovered"] += len(batch)
+    review.journey_evaluation = (
+        "ready" if counts["checked"] == total else "partial" if counts["checked"] else "failed"
+    )
+    return fatal
+
+
+async def review_run(
+    session, run, personas, screens, task, enabled, cancelled, *, workflow=None, meta=None
+):
+    """탐색이 끝난 뒤 호출한다. 부분 실패 시에도 이미 확보한 근거와 진단을 보존한다."""
+    results = build_results(
+        personas,
+        [],
+        await run_repo.list_act_logs(session, run.id),
+        await workflow_repo.annotations(session, run.id),
+    )
+    observed = await workflow_repo.observed_screens_meta(session, run.id)
+    screen_map = {**screens, **{s["id"]: s for s in observed}}
+    review, signals = review_signals.collect(results, screen_map)
+    if not signals:
+        return review
+    drafts = []
+    fatal = False
+    if not enabled:
+        review.evaluation = "disabled"
+    else:
+        errors = successes = 0
+        for batch in ux_review.batches(signals):
+            if await cancelled():
+                raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+            keys = ux_review.image_keys(batch)
+            turns = {
+                k: (batch[k].ref.persona_id, batch[k].ref.turn - TURN_NUMBER_OFFSET) for k in keys
+            }
+            photos = (
+                await workflow_repo.review_images(session, run.id, list(turns.values()))
+                if observed
+                else {}
+            )
+            images = {
+                k: photos.get(t) or screen_map.get(batch[k].ref.screen, {}).get("image")
+                for k, t in turns.items()
+            }
+            try:
+                drafts.extend(
+                    await asyncio.to_thread(ux_review.evaluate, task, review.metrics, batch, images)
+                )
+                successes += 1
+            except ux_review.PartialDiagnosis as partial:
+                drafts.extend(partial.drafts)
+                successes += 1
+                errors += 1
+                log.warning("UX 평가 일부만 검증됨 run_id=%s", run.id)
+            except Exception as error:
+                errors += 1
+                log.warning("UX 평가 실패 run_id=%s type=%s", run.id, type(error).__name__)
+                if isinstance(error, FatalLLMError):
+                    fatal = True
+                    break
+        review.evaluation = ("partial" if successes else "failed") if errors else "ready"
+    ux_review.assemble(review, signals, drafts)
+    if enabled and not fatal:
+        fatal = await evaluate_paths(review, signals, task, cancelled, run.id)
+    if any(issue.guideline for issue in review.issues) or any(j.guideline for j in review.journeys):
+        review.corpus = uiux_rag.get_index().version
+    if review.evaluation in ("ready", "partial") and review.issues and not fatal:
+        review.improvement = "ready"
+        for i in range(0, len(review.issues), REVIEW_MAX_ISSUES):
+            if await cancelled():
+                raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+            issues = review.issues[i : i + REVIEW_MAX_ISSUES]
+            try:
+                kwargs = {"journeys": review.journeys} if review.journeys else {}
+                fixes = await asyncio.to_thread(ux_improve.improve, issues, signals, **kwargs)
+                for issue in issues:
+                    issue.fix = fixes[issue.key]
+                if any(f.reference for f in fixes.values()):
+                    review.corpus = uiux_rag.get_index().version
+            except Exception as error:
+                review.improvement = "failed"
+                log.warning("UX 개선안 생성 실패 run_id=%s type=%s", run.id, type(error).__name__)
+                if isinstance(error, FatalLLMError):
+                    fatal = True
+                    break
+        if not fatal and observed and any(issue.support == "reaction" for issue in review.issues):
+            if await cancelled():
+                raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+            try:
+                await asyncio.to_thread(review_audit.apply, review, signals)
+            except Exception as error:
+                fatal = isinstance(error, FatalLLMError)
+                review.audit = "failed"
+                log.warning("UX 대조 실패 run_id=%s type=%s", run.id, type(error).__name__)
+        review_audit.filter_guides(review)
+    if enabled and not fatal and meta is not None:
+        if await cancelled():
+            raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+        try:
+            review.insights = list(review_insights.strengths(signals, review))[:3]
+            review.insights.extend(list(review_insights.segments(review, personas, results))[:3])
+            prev = await review_insights.previous(session, workflow, meta, review, personas)
+            candidates = review.insights.copy()
+            if prev:
+                review.insights.append(prev)
+                if prev.comparable:
+                    candidates.append(prev)
+            if candidates:
+                await asyncio.to_thread(review_insights.synthesize, candidates)
+                review.synthesis = "ready"
+        except Exception as error:
+            review.synthesis = "failed"
+            log.warning("추가 해석 실패 run_id=%s type=%s", run.id, type(error).__name__)
+    return review
+
+
 async def execute_run(session: AsyncSession, run_id: int) -> None:
     run = await run_repo.claim_run(session, run_id)
     if run is None:
@@ -125,31 +294,18 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
     sink = start_usage()
     run_meta: dict = {"engine": "rule", "model": None, "prompt_rev": PROMPT_REVISION}
     failures: list[tuple[int, str]] = []
-    # 휴리스틱 평가: 탐색을 마친 사람마다 한 번. 결과는 모아 두었다가 run_meta 에 한 번에 저장한다
-    heuristic_on = False
-    heuristic_records: list[dict] = []
-    heuristic_failures: list[tuple[int, str]] = []
-
-    def heuristic_data() -> dict | None:
-        if not heuristic_on:
-            return None
-        return {
-            "rev": HEURISTIC_PROMPT_REV,
-            "results": heuristic_records,
-            "failed_personas": len(heuristic_failures),
-        }
-
     try:
         if await study_repo.study_source(session, run.study_id) == "local-demo":
             raise RuntimeError("로컬 점검 예시는 유료 실행에 사용하지 않습니다.")
         rule = rule_agent.use_rule_engine() and run.mode == "act"
-        # LLM 엔진으로 실제 브라우저를 탐색할 때만 평가한다(규칙 기반 체험 기록은 평가하지 않는다)
-        heuristic_on = settings.heuristic_eval and run.mode == "act" and not rule
         if not rule:
             require_persona_transmission()
             run_meta = {
                 "engine": "llm",
-                "model": settings.llm_model or OPENAI_DEFAULT_MODEL,
+                "model": settings.llm_model
+                or (
+                    OPENAI_DEFAULT_MODEL if settings.llm_provider == "openai" else LLM_DEFAULT_MODEL
+                ),
                 "prompt_rev": PROMPT_REVISION,
             }
         personas = await study_repo.list_personas(session, run.study_id)
@@ -159,9 +315,8 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
             if workflow and workflow.source_json.get("kind") in ("web", "html")
             else None
         )
-        max_turns = (
-            workflow.scope_json.get("max_turns") if workflow else None
-        ) or settings.max_turns
+        default_turns = SITE_DEFAULT_MAX_TURNS if browser_source else settings.max_turns
+        max_turns = (workflow.scope_json.get("max_turns") if workflow else None) or default_turns
 
         async def cancelled():
             control = await workflow_repo.control(session, run_id)
@@ -201,7 +356,10 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
                     await run_repo.add_ask_response(sess, run.id, persona.id, out)
             elif browser_source:
                 scope = dict(workflow.scope_json)
-                if site_map.site_mode(scope):
+                # 확인용 세션에서 발견한 내부 주소를 비로그인 참여자에게 배정하지 않는다.
+                if site_map.site_mode(scope) and not browser_source.get("inspection", {}).get(
+                    "authenticated"
+                ):
                     start_url = site_map.next_start(browser_source, seen_pages | assigned)
                     scope["_start_url"] = start_url
                     if start_url:
@@ -239,25 +397,10 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
                     **(
                         {"decide": rule_agent.decide_browser, "tolerate_blocked": True}
                         if rule
-                        else {"allow_revisit": True}
+                        else {"allow_revisit": True, "persona_confirms": True}
                     ),
                 )
-                if heuristic_on and not await cancelled_on(sess):
-                    # 평가가 실패해도 이미 저장된 탐색 기록과 그 사람의 결과는 그대로다
-                    try:
-                        record = await evaluate_heuristic(
-                            sess, run.id, persona, attrs.get("card_text") or "", task_text
-                        )
-                        if record is not None:
-                            heuristic_records.append(record)
-                    except LLMError as error:
-                        heuristic_failures.append((persona.id, str(error)))
-                        log.warning(
-                            "휴리스틱 평가 실패(탐색 결과는 유지) run_id=%s persona_id=%s: %s",
-                            run_id,
-                            persona.id,
-                            error,
-                        )
+
             else:
                 product_row = None if rule else await study_repo.get_product(sess, run.study_id)
                 task_text = (
@@ -339,14 +482,38 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
             raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
         if failures and len(failures) >= total:
             raise LLMError(f"모든 페르소나의 실행이 실패했습니다. 첫 오류: {failures[0][1]}")
+        if run.mode == "act":
+            try:
+                review = await review_run(
+                    session,
+                    run,
+                    personas,
+                    screens,
+                    task.description,
+                    settings.heuristic_eval and not rule,
+                    cancelled,
+                    workflow=workflow,
+                    meta=run_meta,
+                )
+                run_meta["review"] = review.model_dump(mode="json")
+            except browser.BrowserCancelled:
+                raise
+            except Exception:
+                log.exception("후속 분석 실패 run_id=%s", run_id)
+                await session.rollback()
+                run = await run_repo.get_run(session, run_id)
+                run_meta["review_error"] = True
+            if await cancelled():
+                raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+        await persist_run_meta(session, run, run_meta, sink, len(failures))
         await run_repo.set_run_state(session, run, status=RUN_STATUS_DONE)
-        await persist_run_meta(session, run, run_meta, sink, len(failures), heuristic_data())
         if failures:
             await workflow_repo.set_control(
                 session,
                 run_id,
                 error=(
-                    f"{len(failures)}명은 실행 중 오류로 기록이 없습니다. 첫 오류: {failures[0][1]}"
+                    f"{len(failures)}명은 실행 중 오류로 종료 기록이 없습니다. "
+                    f"첫 오류: {failures[0][1]}"
                 ),
             )
         await save_report_snapshot(session, run, "done")
@@ -356,9 +523,7 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
         failed_run = await run_repo.get_run(session, run_id)
         if failed_run is not None:
             await run_repo.set_run_state(session, failed_run, status=RUN_STATUS_FAILED)
-            await persist_run_meta(
-                session, failed_run, run_meta, sink, len(failures), heuristic_data()
-            )
+            await persist_run_meta(session, failed_run, run_meta, sink, len(failures))
             await save_report_snapshot(
                 session,
                 failed_run,
@@ -376,6 +541,6 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
 async def execute_in_background(run_id: int) -> None:
     """요청이 끝난 뒤 돌기 때문에 요청 세션과 별도로 연다."""
     async with SessionLocal() as session:
-        run = await run_repo.get_run(session, run_id)
-        with browser.session_for(run.study_id if run else None):
+        # 화면 확인용 계정은 탐색 브라우저에 전달하지 않는다.
+        with browser.with_session_state(None):
             await execute_run(session, run_id)

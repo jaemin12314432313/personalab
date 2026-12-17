@@ -36,7 +36,7 @@ from app.schemas.study import (
     TaskOut,
 )
 from app.schemas.workspace import WorkspaceState
-from app.services import heuristic, rule_agent, runner
+from app.services import browser, heuristic, rule_agent, runner
 from app.services.figma.importer import FigmaImportError, import_file
 from app.services.persona.sample import sample_personas
 from app.services.report import build_results
@@ -300,6 +300,10 @@ async def start_run(
             workflow.scope_json.get("goal_url") or workflow.scope_json.get("goal_text")
         ):
             raise HTTPException(409, "탐색할 완료 지점을 먼저 선택하세요.")
+        try:
+            await browser.check_local_test_server(workflow.source_json)
+        except browser.BrowserError as exc:
+            raise HTTPException(409, str(exc)) from None
     run = await run_repo.create_run(session, study.id, body.mode)
     background.add_task(launch, run.id)
     return run
@@ -310,32 +314,36 @@ async def get_report(
     study: Study = Depends(owned_study), session: AsyncSession = Depends(get_session)
 ):
     """가장 최근에 끝난 Ask·Act 실행을 페르소나별로 묶어 돌려준다. 실행이 없으면 빈 칸(None)."""
+    from app.services import uiux_rag
+
     ask_run = await run_repo.latest_done_run(session, study.id, "ask")
     act_run = await run_repo.latest_done_run(session, study.id, "act")
     personas = await study_repo.list_personas(session, study.id)
     ask_rows = await run_repo.list_ask_responses(session, ask_run.id) if ask_run else []
     act_rows = await run_repo.list_act_logs(session, act_run.id) if act_run else []
+    results = build_results(
+        personas,
+        ask_rows,
+        act_rows,
+        await workflow_repo.annotations(session, act_run.id) if act_run else None,
+    )
+    meta_raw = await workflow_repo.run_meta(session, study.id, act_run.id) if act_run else None
+    legacy = act_run and not (
+        (meta_raw or {}).get("review") or (meta_raw or {}).get("review_error")
+    )
+    if legacy:
+        proto = await study_repo.get_prototype(session, study.id)
+        screens_meta = list(proto.screens_json or []) if proto else []
+        screens_meta.extend(await workflow_repo.observed_screens_meta(session, act_run.id))
     return ReportOut(
         study_id=study.id,
         source=await study_repo.study_source(session, study.id),
         ask_run_id=ask_run.id if ask_run else None,
         act_run_id=act_run.id if act_run else None,
-        results=build_results(
-            personas,
-            ask_rows,
-            act_rows,
-            await workflow_repo.annotations(session, act_run.id) if act_run else None,
-        ),
-        meta=(
-            RunMetaOut.model_validate(m)
-            if act_run and (m := await workflow_repo.run_meta(session, study.id, act_run.id))
-            else None
-        ),
-        heuristic=(
-            heuristic.from_run_meta(await workflow_repo.run_meta(session, study.id, act_run.id))
-            if act_run
-            else None
-        ),
+        results=results,
+        meta=RunMetaOut.model_validate(meta_raw) if meta_raw else None,
+        heuristic=heuristic.from_run_meta(meta_raw) if act_run else None,
+        prescriptions=uiux_rag.prescriptions_for_results(results, screens_meta) if legacy else [],
     )
 
 

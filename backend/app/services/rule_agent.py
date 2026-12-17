@@ -149,6 +149,49 @@ def decide_browser(persona: dict, task: str, screen: dict, image, history: list)
 
     done = {str(h.get("target")) for h in history if isinstance(h, dict)}
     elements = [e for e in screen.get("elements", []) if e.get("text")]
+    if screen.get("test_gestures_allowed"):
+        visible = [
+            e
+            for e in elements
+            if e.get("in_view") and e["text"] not in done and not SENSITIVE.search(e["text"])
+        ]
+        words = _words(task)
+        if re.search(r"드래그|끌어|drag", task, re.I):
+            draggable = next((e for e in visible if e.get("draggable")), None)
+            destination = next(
+                (e for e in visible if e.get("drop_target") and e != draggable), None
+            )
+            if draggable and destination:
+                return {
+                    **_row(
+                        "drag",
+                        draggable["id"],
+                        f"{RULE_REASON_PREFIX}: 지정된 칸으로 끌어 보았어요.",
+                    ),
+                    "value": destination["id"],
+                }
+        buttons = [e for e in visible if e["kind"] == "button" or e.get("role") == "button"]
+        ranked = sorted(buttons, key=lambda e: -_score(e["text"], words))
+        if ranked and _score(ranked[0]["text"], words) > 0:
+            target = ranked[0]
+            if re.search(r"길게\s*(눌|누르)|long[ -]press", task, re.I):
+                return _row(
+                    "long_press", target["id"], f"{RULE_REASON_PREFIX}: 버튼을 길게 눌러 보았어요."
+                )
+            if re.search(r"가리키|마우스를\s*올리|hover", task, re.I):
+                return _row(
+                    "hover", target["id"], f"{RULE_REASON_PREFIX}: 버튼에 커서를 올려 보았어요."
+                )
+    if screen.get("test_photo_ready"):
+        for element in elements:
+            if (
+                element.get("type") == "file"
+                and not element.get("filled")
+                and element["text"] not in done
+            ):
+                return _row(
+                    "fill", element["id"], f"{RULE_REASON_PREFIX}: 준비된 테스트 사진을 첨부했어요."
+                )
     # 입력칸이 비어 있으면 한 번 채워 본다(보호된 형식은 실행기가 알아서 안전한 값으로 바꾼다)
     for e in elements:
         if (

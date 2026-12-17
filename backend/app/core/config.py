@@ -29,8 +29,7 @@ class Settings(BaseSettings):
     rule_step_delay_ms: int = 1800
     # 브라우저 탐색을 동시에 돌리는 사람 수(각자 브라우저를 따로 연다). 1이면 한 명씩
     run_concurrency: int = 4
-    # 탐색을 마친 사람마다 휴리스틱 평가(services/heuristic.py)를 한 번 더 호출한다. LLM 엔진일
-    # 때만 동작하고, 끄면 호출이 사람당 한 번씩 줄어든다
+    # 기존 HEURISTIC_EVAL 설정은 두 후속 분석 단계의 공통 스위치로 유지한다.
     heuristic_eval: bool = True
 
     figma_access_token: str = ""
@@ -137,6 +136,7 @@ LLM_DEFAULT_MODEL = "gemini-3.5-flash-lite"
 OPENAI_DEFAULT_MODEL = "gpt-5.4-mini"
 OPENAI_API_BASE = "https://api.openai.com/v1"
 OPENAI_RETRY_WAIT_SEC = 2
+OPENAI_TRUNCATION_RETRY_TOKENS = 1800  # 기본 한도에서 잘렸을 때만 재시도 여유를 준다.
 LLM_RATE_LIMIT_WAIT_SEC = 30  # 429 면 쉬었다 재시도. 재시도 2번이면 분당 한도 창을 넘긴다
 LLM_SERVER_BUSY_WAIT_SEC = 10  # 503 과부하 등 서버 쪽 오류
 LLM_IMAGE_TYPES: tuple[str, ...] = ("image/png", "image/jpeg", "image/webp", "image/gif")
@@ -260,7 +260,14 @@ LOCAL_CHECK_MAX_TURNS = 3
 
 # 브라우저 기반 UX 탐색의 비용·입력 상한
 BROWSER_TIMEOUT_MS = 15000
-BROWSER_RUN_MAX_TURNS = 30
+BROWSER_CONFIRMATION_TIMEOUT_SEC = 12
+BROWSER_CONFIRMATION_MAX_CHARS = 240
+BROWSER_SCROLL_PX = 600
+BROWSER_SCROLL_SETTLE_MS = 200
+BROWSER_NOTICE_LIMIT = 4
+BROWSER_REMEMBERED_CONTROLS = 6
+BROWSER_RECENT_OBSERVATIONS = 3
+BROWSER_RUN_MAX_TURNS = 80
 # 한 화면에서 AI에게 넘기는 요소 수. 요소 하나가 약 470자라 늘릴수록 호출당 입력이 커진다.
 # 60은 근거 없이 정한 값이라 실제 서비스(네이버 168개, Duolingo 86개)를 재 보고 150으로 올렸다
 BROWSER_MAX_ELEMENTS = 150
@@ -282,7 +289,7 @@ SITE_SCAN_PAGE_TIMEOUT_MS = 5000
 SITE_SCAN_MAX_PRIORITIES = 50
 SITE_SCAN_PRIORITY_MAX_CHARS = 300
 SCOPE_FOCUS_MAX_CHARS = 4000
-SITE_DEFAULT_MAX_TURNS = 12
+SITE_DEFAULT_MAX_TURNS = BROWSER_RUN_MAX_TURNS
 # LLM 모드에서 한 화면을 판단할 수 있는 최대 횟수. 되돌아가기·스크롤은 허용하되 같은 화면을 맴도는
 # 무한 반복과 비용을 막는다.
 BROWSER_MAX_VISITS_PER_SCREEN = 3
@@ -308,7 +315,32 @@ OBS_SEVERITIES: tuple[str, ...] = (
     "moderate",
     "blocking",
 )  # blocking: 이 사람이라면 여기서 그만둘 만한 수준
-PROMPT_REVISION = "2026-11-10.5"
+PROMPT_REVISION = "act-2026-12-16.6"
+REVIEW_REVISION = "ux-review-10"
+REVIEW_JOURNEY_BATCH = 4
+REVIEW_GUIDE_LIMIT = 12
+REVIEW_GUIDE_QUERIES = 24
+REVIEW_GUIDE_ALTERNATIVES = 2
+REVIEW_GUIDE_EXCERPT = 600
+REVIEW_GUIDE_CONTEXTS = 4
+REVIEW_MAX_ISSUES = 8
+REVIEW_AUDIT_LIMIT = 50
+REVIEW_MAX_TOKENS = 6400
+REVIEW_MAX_IMAGES = 3
+REVIEW_BATCH_CHARS = 44000
+REVIEW_TEXT_LIMIT = 160
+REVIEW_MAX_ELEMENTS = 24
+REVIEW_MIN_QUOTE = 10
+REVIEW_CANDIDATES = 4
+REVIEW_PRINCIPLES = {
+    "5.1": "과제 적합성",
+    "5.2": "정보 명확성",
+    "5.3": "예측 가능성",
+    "5.4": "학습 용이성",
+    "5.5": "사용자 통제성",
+    "5.6": "오류 대응성",
+    "5.7": "사용자 참여와 신뢰",
+}
 # 같은 질문을 이 시간 안에 다시 보내면 유료 호출을 반복하지 않고 직전 답을 돌려준다(더블 클릭·응답
 # 유실 뒤 재시도 방어).
 INTERVIEW_DEDUPE_SECONDS = 120
@@ -354,9 +386,9 @@ AUDIENCE_AGE_BAND_YEARS = 10
 PREFLIGHT_FAILURE_RETRIES = 2
 PREFLIGHT_HOVER_SETTLE_MS = 120
 
-# 연결 단계의 직접 URL 구조·이미지 수집. 실제 클릭 탐색은 Act에서 수행한다.
-SNAPSHOT_PAGE_STEP = 24
-SNAPSHOT_TIME_STEP = 30
+# 연결 단계의 주소, 버튼 경로 및 스크롤 이미지 수집
+SNAPSHOT_PAGE_STEP = 48
+SNAPSHOT_TIME_STEP = 45
 SNAPSHOT_CONCURRENCY = 4
 SNAPSHOT_NAVIGATION_MS = 4000
 SNAPSHOT_READY_MS = 600
@@ -364,8 +396,13 @@ SNAPSHOT_CAPTURE_MS = 1500
 # 찍은 이미지가 이보다 작으면 아직 안 그려진 빈 화면으로 보고, 잠시 기다렸다가 다시 찍는다
 # (실제 측정: 빈 화면 약 7KB, 정상 화면 26~28KB)
 # 로그인했거나 샌드박스로 지정한 앱에서만 주소가 안 바뀌는 화면(탭·메뉴)을 눌러 모은다(개수·대기)
-SNAPSHOT_STATE_LIMIT = 8
-SNAPSHOT_STATE_SETTLE_MS = 900
+SNAPSHOT_STATE_LIMIT = 64
+SNAPSHOT_STATE_DEPTH = 6
+SNAPSHOT_STATE_SETTLE_MS = 350
+SNAPSHOT_MISSING_WAITS_MS = (150, 300, 450)
+SNAPSHOT_SCROLL_PARTS = 3
+SNAPSHOT_SCROLL_WAIT_MS = 180
+SNAPSHOT_SCROLL_MIN_PX = 64
 SNAPSHOT_BLANK_IMAGE_BYTES = 12 * 1024
 SNAPSHOT_BLANK_RETRIES = 2
 SNAPSHOT_BLANK_RETRY_WAIT_MS = 900
@@ -373,6 +410,14 @@ SNAPSHOT_BLANK_RETRY_WAIT_MS = 900
 SNAPSHOT_BLANK_CHANGE_RATIO = 1.2
 # 주소 모양(첫 경로 + 깊이)이 같은 화면(예: 언어만 다른 학습 페이지)은 이만큼만 수집한다
 SNAPSHOT_SAME_PATTERN_LIMIT = 2
+FEATURE_REVIEW_MAX_ITEMS = 24
+FEATURE_REVIEW_MAX_LABELS = 100
+FEATURE_REVIEW_LABEL_LENGTH = 64
+FEATURE_REVIEW_MESSAGE_LENGTH = 500
+FEATURE_REVIEW_MAX_TOKENS = 1800
+FEATURE_RECHECK_PAGES = 12
+FEATURE_RECHECK_SECONDS = 18
+FEATURE_RECHECK_ACTIONS = 16
 
 # 실행 중 진입 페이드가 끝나기 전 흰 화면을 저장하지 않도록 유한하게 기다린다.
 BROWSER_ACTION_READY_MS = 1200

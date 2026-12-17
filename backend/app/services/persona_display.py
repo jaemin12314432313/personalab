@@ -5,6 +5,40 @@ from copy import deepcopy
 from app.core.config import AUDIENCE_TRAIT_OPTIONS
 from app.core.regions import region_name
 
+_TRAIT_ALIASES: dict[str, tuple[str, ...]] = {
+    "learning_ease": ("learning_ease", "learn"),
+    "information_verification": ("information_verification", "info_check"),
+    "online_transaction_familiarity": ("online_transaction_familiarity", "online_tx"),
+    "privacy_concern": ("privacy_concern", "privacy"),
+    "generative_ai_familiarity": ("generative_ai_familiarity", "ai"),
+    "digital_skills": ("digital_skills", "digital_skill"),
+    "help_availability": ("help_availability", "help"),
+    "novelty": ("novelty",),
+}
+
+_ORIGINAL_ROW_ALIASES: dict[str, str] = {
+    "learning_ease": "le_grade",
+    "information_verification": "ic_grade",
+    "online_transaction_familiarity": "ot_grade",
+    "privacy_concern": "privacy_concern",
+    "generative_ai_familiarity": "ai_familiarity",
+    "digital_skills": "ds_level",
+    "help_availability": "help_grade",
+    "novelty": "ns_grade",
+}
+
+
+def _resolve_trait_value(key: str, traits: dict, existing: dict, original_row: dict):
+    if key in existing and existing[key] is not None:
+        return existing[key]
+    for alias in _TRAIT_ALIASES.get(key, (key,)):
+        if alias in traits and traits[alias] is not None:
+            return traits[alias]
+    raw_col = _ORIGINAL_ROW_ALIASES.get(key)
+    if raw_col and raw_col in original_row and original_row[raw_col] is not None:
+        return original_row[raw_col]
+    return None
+
 
 def grade(value):
     if isinstance(value, int | float):
@@ -33,27 +67,25 @@ def public_attributes(attributes, display_id=""):
         f"{visible.get('region', '지역 미등록')}. 새 서비스 적응 {digital}, 새로운 기능 친숙도 "
         f"{novelty}, 개인정보 우려 {privacy}."
     )
-    # 실제 카드에서 화면 행동 문장만 따로 내려 준다(이름·성격 서술은 제외).
-    # 이 밖에 나이·직업·성격 설명도 AI에게 전달된다
-    lines = [x for x in attributes.get("behavior_lines") or [] if isinstance(x, str) and x.strip()]
     origin = {k: source[k] for k in ("library_entry_id", "library_panel_id", "stub") if k in source}
     if source.get("local_demo") is True:
         origin["local_demo"] = True
     if display_id:
         origin["persona_id"] = display_id
     origin["synthetic"] = True
+    existing_audience = attributes.get("audience_traits") or {}
+    original_row = attributes.get("original_row") or {}
     audience_traits = {
         key: value
         for key, values in AUDIENCE_TRAIT_OPTIONS.items()
-        if type(value := traits.get(key)) in (str, int) and value in values
+        if type(value := _resolve_trait_value(key, traits, existing_audience, original_row))
+        in (str, int)
+        and value in values
     }
-    out = {
+    return {
         "profile": visible,
         "traits": behaviors,
         "audience_traits": audience_traits,
         "card_text": summary,
         "source": origin,
     }
-    if lines:
-        out["behavior_lines"] = lines
-    return out

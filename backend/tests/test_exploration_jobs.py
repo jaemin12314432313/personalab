@@ -12,6 +12,7 @@ from app.core.db import get_session
 from app.main import app
 from app.repositories import exploration as repo
 from app.repositories import run as run_repo
+from app.repositories import study as study_repo
 from app.repositories import workflow
 from app.services import browser, exploration, preflight, site_map, snapshots
 
@@ -123,14 +124,22 @@ async def client(session, monkeypatch):
         app.dependency_overrides.clear()
 
 
-async def connected(client):
+async def connected(client, *, begin=True):
     sid = (await client.post("/studies", json={"name": "Background fixture"})).json()["id"]
     src = source()
     response = await client.post(
         f"/studies/{sid}/sources/html", json={"files": src["files"], "entry": src["entry"]}
     )
     assert response.status_code == 200, response.text
-    return sid, response.json()
+    value = response.json()
+    if begin:
+        job = value["source"]["exploration"]
+        started = await client.post(
+            f"/studies/{sid}/exploration", json={"action": "begin", "job_id": job["id"]}
+        )
+        assert started.status_code == 200, started.text
+        value["source"]["exploration"] = started.json()["job"]
+    return sid, value
 
 
 async def test_fast_connect_only_inspects_start_and_registers_job(client, monkeypatch):
@@ -139,10 +148,23 @@ async def test_fast_connect_only_inspects_start_and_registers_job(client, monkey
 
     monkeypatch.setattr(site_map, "discover", forbidden)
     monkeypatch.setattr(preflight, "inspect_interactions", forbidden)
-    sid, value = await connected(client)
-    assert value["source"]["exploration"]["status"] == "queued"
+    launched = []
+
+    async def launch(study_id, job_id):
+        launched.append((study_id, job_id))
+
+    monkeypatch.setitem(app.dependency_overrides, exploration_launcher, lambda: launch)
+    sid, value = await connected(client, begin=False)
+    job = value["source"]["exploration"]
+    assert job["status"] == "ready"
     assert "preflight" not in value["source"]
-    assert (await client.get(f"/studies/{sid}/exploration")).json()["job"]["status"] == "queued"
+    assert not launched
+    assert (await client.get(f"/studies/{sid}/exploration")).json()["job"]["status"] == "ready"
+    started = await client.post(
+        f"/studies/{sid}/exploration", json={"action": "begin", "job_id": job["id"]}
+    )
+    assert started.json()["job"]["status"] == "queued"
+    assert launched == [(sid, job["id"])]
 
 
 async def test_api_pause_resume_version_and_private_checkpoint_boundary(client, session):
@@ -244,6 +266,65 @@ async def test_worker_persists_actual_scenes_without_personas_or_model(
     assert "_exploration_checkpoint" not in saved
     public = (await client.get(f"/studies/{sid}/workflow")).json()
     assert "_exploration_checkpoint" not in public["source"]
+
+
+async def test_review_requests_and_confirms_features_without_changing_the_snapshot(
+    client, session, monkeypatch
+):
+    sid, value = await connected(client)
+    jid = value["source"]["exploration"]["id"]
+    await repo.claim(session, sid, jid, "worker")
+    site = {
+        "mode": "snapshot",
+        "pages": [{"url": "/", "label": "상인 홈", "state": "loaded", "image": "original"}],
+        "actions": [{"label": "재고 관리", "parent": "/", "status": "skipped"}],
+    }
+    await repo.update(session, sid, jid, "worker", site_map=site, fields={"status": "done"})
+    version = (await repo.snapshot(session, sid))["exploration"]["version"]
+    endpoint = f"/studies/{sid}/exploration/features"
+    body = {"job_id": jid, "version": version}
+    first = await client.post(endpoint, json=body)
+    assert first.status_code == 200, first.text
+    review = first.json()["source"]["site_map"]["feature_review"]
+    assert review["engine"] == "rules"
+    assert [i["status"] for i in review["items"]] == ["screen", "control"]
+    assert (await client.post(endpoint, json=body)).status_code == 409
+
+    async def revisit(source, viewport, **kwargs):
+        assert "재고관리" in kwargs["focus"] and "할인설정" in kwargs["focus"]
+        return {
+            "pages": [{"url": "/stock", "label": "재고 관리", "state": "loaded", "image": "new"}]
+        }
+
+    monkeypatch.setattr(snapshots, "collect", revisit)
+    body["version"] += 1
+    more = await client.post(
+        endpoint, json={**body, "message": "상품을 등록하면 재고 관리랑 할인 설정도 있어요."}
+    )
+    assert more.status_code == 200, more.text
+    data = more.json()["source"]["site_map"]
+    assert data["pages"][0]["image"] == "original"
+    assert {i["name"]: i["status"] for i in data["feature_review"]["items"]} == {
+        "상인 홈": "screen",
+        "재고 관리": "screen",
+        "할인 설정": "unknown",
+    }
+    body["version"] += 1
+    assert (
+        await client.post(endpoint, json={**body, "selected": ["없는 기능"]})
+    ).status_code == 422
+    saved = await client.post(endpoint, json={**body, "selected": ["재고 관리"]})
+    assert saved.status_code == 200, saved.text
+    restored = (await client.get(f"/studies/{sid}/workflow")).json()
+    assert restored["scope"]["priorities"] == ["재고 관리"]
+    assert (
+        "재고 관리 (진입 조건: 상품을 등록하면)"
+        in (await study_repo.get_task(session, sid)).description
+    )
+    assert restored["source"]["site_map"]["feature_review"]["selected"] == ["재고 관리"]
+    await run_repo.create_run(session, sid, "act")
+    body["version"] += 1
+    assert (await client.post(endpoint, json=body)).status_code == 409
 
 
 async def test_paid_run_freezes_structure_and_refuses_resume(client, session):
@@ -365,18 +446,37 @@ async def test_unconfirmed_path_resume_preserves_queue_without_inflating_unused_
     assert saved["_exploration_checkpoint"]["queue"] == ["remaining-unconfirmed"]
 
 
-async def test_worker_finishes_snapshot_batch_without_waiting_for_all_discovered_urls(
-    client, session, monkeypatch
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_worker_continues_saved_snapshot_work_automatically(
+    client, session, monkeypatch, stalled
 ):
     sid, value = await connected(client)
+    calls = []
 
     async def collect(*args, **kwargs):
+        current = await repo.snapshot(session, sid)
+        assert current["exploration"]["status"] == "running"
+        calls.append(kwargs)
+        if len(calls) > 1 and not stalled:
+            checkpoint = kwargs["checkpoint"]
+            return {
+                **checkpoint,
+                "pages": [
+                    checkpoint["pages"][0],
+                    {"url": "/later", "state": "loaded", "image": "later"},
+                ],
+                "pending_actions": 0,
+                "actions": [{"status": "captured"}],
+                "limit_reached": False,
+            }
         return {
             "mode": "snapshot",
             "pages": [
                 {"url": "/index.html", "state": "loaded", "image": "fixture"},
                 {"url": "/later", "state": "pending"},
             ],
+            "pending_actions": 1,
+            "actions": [{"status": "pending"}],
             "limit_reached": True,
         }
 
@@ -393,18 +493,15 @@ async def test_worker_finishes_snapshot_batch_without_waiting_for_all_discovered
 
     await exploration.run_job(sid, value["source"]["exploration"]["id"], sessions)
     saved = await repo.snapshot(session, sid)
-    assert (
-        saved["exploration"]["status"] == "done"
-        and saved["exploration"]["reason"] == "snapshot_ready"
-    )
-    assert saved["exploration"]["states"] == 1 and saved["exploration"]["pending_actions"] == 0
-    old_budget = saved["exploration"]["budget"]
-    response = await client.post(f"/studies/{sid}/exploration", json={"action": "resume"})
-    assert (
-        response.status_code == 200
-        and response.json()["job"]["budget"]["pages"] > old_budget["pages"]
-    )
-    assert (await repo.snapshot(session, sid))["site_map"]["pages"][0]["image"] == "fixture"
+    assert len(calls) == 2 and calls[0]["checkpoint"] is None
+    assert calls[1]["checkpoint"]["pending_actions"] == 1
+    assert calls[1]["max_pages"] > calls[0]["max_pages"]
+    assert saved["site_map"]["pages"][0]["image"] == "fixture"
+    job = saved["exploration"]
+    assert job["status"] == ("limited" if stalled else "done")
+    assert job["reason"] == ("snapshot_stalled" if stalled else "snapshot_ready")
+    assert job["states"] == (1 if stalled else 2)
+    assert job["pending_actions"] == (1 if stalled else 0)
 
 
 async def test_explicit_legacy_resume_starts_fast_collection_with_a_new_job_id(client, session):
@@ -427,6 +524,32 @@ async def test_explicit_legacy_resume_starts_fast_collection_with_a_new_job_id(c
     assert response.json()["job"]["mode"] == "snapshot"
     saved = await repo.snapshot(session, sid)
     assert "preflight" not in saved and "_exploration_checkpoint" not in saved
+
+
+async def test_resume_rechecks_only_previously_unretried_missing_buttons(client, session):
+    sid, value = await connected(client)
+    jid = value["source"]["exploration"]["id"]
+    await repo.claim(session, sid, jid, "worker")
+    saved = {
+        "mode": "snapshot",
+        "pages": [{"state": "loaded", "image": "original"}],
+        "actions": [
+            {"status": "confirmation"},
+            {"status": "missing"},
+            {"status": "missing", "recheck": True},
+            {"status": "failed"},
+        ],
+    }
+    await repo.update(session, sid, jid, "worker", site_map=saved, fields={"status": "done"})
+    response = await client.post(
+        f"/studies/{sid}/exploration", json={"action": "resume", "job_id": jid}
+    )
+    assert response.status_code == 200
+    assert response.json()["job"]["pending_actions"] == 1
+    current = (await repo.snapshot(session, sid))["site_map"]
+    assert current["pages"] == saved["pages"]
+    saved["actions"][1].update(status="pending", recheck=True)
+    assert current["actions"] == saved["actions"]
 
 
 async def test_paused_snapshot_at_time_budget_gets_a_fresh_bounded_slice_on_resume(client, session):

@@ -355,3 +355,33 @@ def test_truncated_region_aliases_stay_distinct_and_public_display_keeps_raw_inp
     assert not matches(row, AudienceFilters(regions=["광주광역시"]))
     assert not matches(row, AudienceFilters(regions=["전북특별자치도"]))
     assert public_attributes(raw)["profile"]["region"] == "전라남도" and raw == before
+
+
+def test_public_attributes_maps_all_imported_v03_panel_trait_keys():
+    from app.services.persona_display import public_attributes
+
+    raw = {
+        "profile": {"age": 62, "sex": "여", "region": "경기", "job_group": "자영업"},
+        "traits": {
+            "learn": "낮음",
+            "info_check": "중간",
+            "online_tx": "높음",
+            "privacy": 5,
+            "ai": "들어봄",
+            "digital_skill": "충분",
+            "help": "높음",
+            "novelty": "중간",
+        },
+        "card_text": "62세 여자 자영업자다.",
+    }
+    out = public_attributes(raw, "P0001")
+    assert out["audience_traits"] == {
+        "learning_ease": "낮음",
+        "information_verification": "중간",
+        "online_transaction_familiarity": "높음",
+        "privacy_concern": 5,
+        "generative_ai_familiarity": "들어봄",
+        "digital_skills": "충분",
+        "help_availability": "높음",
+        "novelty": "중간",
+    }

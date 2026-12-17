@@ -90,10 +90,15 @@ class CapabilitiesResponse(BaseModel):
     interview_llm_ready: bool = False
     # 탐색 판단 엔진: rule=AI 호출 없는 규칙 기반(비용 없음), llm=모델 호출
     agent_engine: str = "llm"
+    uiux_rag_ready: bool = False
+    uiux_rag_chunks: int = 0
 
 
 @app.get("/capabilities", response_model=CapabilitiesResponse)
 async def capabilities(session: AsyncSession = Depends(get_session)) -> CapabilitiesResponse:
+    from app.services import uiux_rag
+
+    rag = uiux_rag.corpus_stats()
     panels = await library_repo.list_panels(session)
     library_count = sum(count for _, count in panels)
     root = Path(__file__).resolve().parents[2]
@@ -134,4 +139,6 @@ async def capabilities(session: AsyncSession = Depends(get_session)) -> Capabili
         library_count=library_count,
         missing=missing,
         max_turns=settings.max_turns,
+        uiux_rag_ready=rag["ready"],
+        uiux_rag_chunks=rag["total_chunks"],
     )

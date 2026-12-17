@@ -4,11 +4,19 @@ from pydantic import BaseModel, Field, SecretStr
 
 from app.core.config import (
     BROWSER_RUN_MAX_TURNS,
+    FEATURE_REVIEW_LABEL_LENGTH,
+    FEATURE_REVIEW_MESSAGE_LENGTH,
     SCOPE_FOCUS_MAX_CHARS,
     SITE_SCAN_MAX_PRIORITIES,
     SITE_SCAN_PRIORITY_MAX_CHARS,
 )
 from app.schemas.audience import AudienceDefinition
+from app.services.test_photo import MAX_DATA_URL_LENGTH
+
+
+class TestLocation(BaseModel):
+    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
 
 
 class ScopeIn(BaseModel):
@@ -26,6 +34,8 @@ class ScopeIn(BaseModel):
     goal_text: str = Field(default="", max_length=200)
     viewport: Literal["desktop", "mobile"] = "desktop"
     scenario: str = Field(default="", max_length=500)
+    test_location: TestLocation | None = None
+    test_confirmation_text: str = Field(default="", max_length=240)
     # 이번 회차를 구분하는 짧은 상세 설명 (예: 온보딩 v3 · 회원가입 흐름)
     round_note: str = Field(default="", max_length=200)
     # 같은 앱·웹(제품)에 속한 테스트를 묶는 식별자와 테스트 이름. DB 스키마는 바꾸지 않고 워크플로
@@ -43,6 +53,7 @@ class LoginIn(BaseModel):
 
     username: str = Field(min_length=1)
     password: SecretStr = Field(min_length=1)
+    test_code: SecretStr | None = Field(default=None, min_length=4, max_length=8)
 
 
 class WebSourceIn(BaseModel):
@@ -50,6 +61,12 @@ class WebSourceIn(BaseModel):
     url: str = Field(min_length=1, max_length=2000)
     viewport: Literal["desktop", "mobile"] = "desktop"
     login: LoginIn | None = None
+
+
+class SourceSessionIn(BaseModel):
+    source_url: str = Field(min_length=1, max_length=2000)
+    job_id: str | None = Field(default=None, min_length=1, max_length=64)
+    login: LoginIn
 
 
 class HtmlFile(BaseModel):
@@ -109,7 +126,7 @@ class ControlOut(BaseModel):
 
 class ExplorationIn(BaseModel):
     job_id: str | None = Field(default=None, min_length=1, max_length=64)
-    action: Literal["start", "pause", "resume"] = "start"
+    action: Literal["begin", "start", "pause", "resume"] = "start"
 
 
 class ExplorationOut(BaseModel):
@@ -119,7 +136,21 @@ class ExplorationOut(BaseModel):
 
 class CaptureRefreshIn(BaseModel):
     job_id: str | None = Field(default=None, max_length=64)
+    entry_only: bool = False
+
+
+class TestPhotoIn(BaseModel):
+    source_url: str = Field(min_length=1, max_length=2000)
+    image: SecretStr | None = Field(max_length=MAX_DATA_URL_LENGTH)
 
 
 class ExplorationReviewIn(BaseModel):
     job_id: str = Field(min_length=1, max_length=64)
+
+
+class FeatureReviewIn(ExplorationReviewIn):
+    version: int = Field(ge=1)
+    message: str = Field(default="", max_length=FEATURE_REVIEW_MESSAGE_LENGTH)
+    selected: (
+        list[Annotated[str, Field(min_length=1, max_length=FEATURE_REVIEW_LABEL_LENGTH)]] | None
+    ) = Field(default=None, max_length=SITE_SCAN_MAX_PRIORITIES)

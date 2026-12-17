@@ -1,0 +1,21 @@
+# Migration Reference
+URL: /docs/migration/migration-reference
+Source: https://github.com/daangn/seed-design/blob/dev/docs/content/docs/migration/migration-reference.mdx
+
+SEED 마이그레이션 레퍼런스
+
+## Color
+
+### Semantic Tokens
+
+### Scale Tokens
+
+### Static Tokens
+
+## Typography
+
+## Iconography
+
+### Monochrome
+
+### Multicolor

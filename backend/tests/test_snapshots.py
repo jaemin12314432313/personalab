@@ -199,11 +199,8 @@ async def test_same_url_pattern_pages_are_capped_so_other_flows_get_room(monkeyp
     assert all(e["to"] in urls for e in result["edges"])
 
 
-def _spa_server():
+def _spa_server(*, nested_panels=False, product_detail=False):
     """주소가 하나이고 하단 메뉴(홈·지도·내 정보·로그아웃)로 화면만 바뀌는 작은 앱."""
-    import http.server
-    import threading
-
     page = """<title>SPA</title><nav><button onclick="show('홈 화면')">홈</button>
 <button onclick="show('지도 화면')">지도</button>
 <button onclick="show('내 정보 화면')">내 정보</button>
@@ -211,6 +208,50 @@ def _spa_server():
 <main id="m"><h1>홈 화면</h1><p>홈 화면홈 화면</p></main><script>
 function show(t){document.getElementById('m').innerHTML='<h1>'+t+'</h1><p>'+t+t+'</p>'}
 </script>"""
+    if product_detail:
+        page += """
+<button type="button" aria-haspopup="dialog" onclick="showProduct()">사과 상품 상세</button>
+<script>
+function showProduct() {
+  document.body.insertAdjacentHTML('beforeend',
+    '<section role="dialog" aria-modal="true"><div data-navigation>' +
+    '<button type="button" aria-pressed="true" onclick="selectDetail(this)">상품설명</button>' +
+    '<button type="button" aria-pressed="false" onclick="selectDetail(this)">가게정보</button>' +
+    '<button type="button" aria-pressed="false" onclick="selectDetail(this)">레시피 추천</button>' +
+    '</div><p id="detail">상품설명 본문</p></section>');
+}
+function selectDetail(button) {
+  button.parentElement.querySelectorAll('button')
+    .forEach(b => b.setAttribute('aria-pressed', b === button));
+  document.getElementById('detail').innerText = button.innerText + ' 본문';
+}
+</script>"""
+    if nested_panels:
+        page += """
+<script>
+const showScreen = show;
+show = (title) => {
+  showScreen(title);
+  if (title !== '내 정보 화면') return;
+  document.getElementById('m').insertAdjacentHTML('beforeend',
+    '<button type="button" data-part="계정" ' +
+    'onclick="editInfo(this.dataset.part)">계정 정보 수정</button>' +
+    '<button type="button" data-part="점포" ' +
+    'onclick="editInfo(this.dataset.part)">점포 정보 수정</button>');
+};
+function editInfo(part) {
+  document.getElementById('m').innerHTML = '<h1>' + part + ' 수정 폼</h1>' +
+    '<form method="POST" action="/save"><input aria-label="이름"><button>저장</button></form>';
+  fetch('/mutation', { method: 'POST' }).catch(() => {});
+}
+</script>"""
+
+    return _web_fixture(page)
+
+
+def _web_fixture(page):
+    import http.server
+    import threading
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -219,10 +260,16 @@ function show(t){document.getElementById('m').innerHTML='<h1>'+t+'</h1><p>'+t+t+
             self.end_headers()
             self.wfile.write(page.encode())
 
+        def do_POST(self):
+            self.server.write_requests.append(self.path)
+            self.send_response(204)
+            self.end_headers()
+
         def log_message(self, *args):
             pass
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.write_requests = []
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_port}/"
 
@@ -244,6 +291,19 @@ async def test_sandbox_single_page_app_collects_one_screen_per_menu_button(monke
     assert any(e["label"] == "지도" for e in result["edges"])
 
 
+async def test_feature_recheck_opens_the_requested_menu_first(monkeypatch):
+    server, url = _spa_server()
+    monkeypatch.setattr(browser.settings, "sandbox_origins", url)
+    try:
+        result = await snapshots.collect(
+            {"kind": "web", "url": url}, max_pages=2, focus=("내정보",)
+        )
+    finally:
+        server.shutdown()
+    assert [p["label"] for p in result["pages"] if p.get("via") == "click"] == ["내 정보"]
+    assert server.write_requests == []
+
+
 async def test_menu_buttons_are_not_clicked_on_ordinary_public_pages(monkeypatch):
     """샌드박스도 로그인도 아니면 클릭하지 않는다(공개 사이트는 읽기만 한다)."""
     server, url = _spa_server()
@@ -257,3 +317,184 @@ async def test_menu_buttons_are_not_clicked_on_ordinary_public_pages(monkeypatch
     finally:
         server.shutdown()
     assert result["clicks"] == 0 and len(result["pages"]) == 1
+
+
+async def test_nested_edit_panels_are_captured_without_writes(monkeypatch):
+    server, url = _spa_server(nested_panels=True)
+    monkeypatch.setattr(browser.settings, "sandbox_origins", url)
+    monkeypatch.setattr(snapshots.c, "SNAPSHOT_STATE_SETTLE_MS", 100)
+    try:
+        result = await snapshots.collect({"kind": "web", "url": url})
+    finally:
+        server.shutdown()
+    edits = {p["label"]: p for p in result["pages"] if "정보 수정" in p["label"]}
+    assert set(edits) == {"계정 정보 수정", "점포 정보 수정"}
+    for label, page in edits.items():
+        assert page["image"]
+        assert {"from": url + "#내 정보", "to": page["url"], "label": label} in result["edges"]
+    assert result["blocked_request_count"] >= 2
+    assert server.write_requests == []
+
+
+async def test_collects_the_tabs_inside_a_product_dialog(monkeypatch):
+    server, url = _spa_server(product_detail=True)
+    monkeypatch.setattr(browser.settings, "sandbox_origins", url)
+    monkeypatch.setattr(snapshots.c, "SNAPSHOT_STATE_SETTLE_MS", 100)
+    try:
+        result = await snapshots.collect({"kind": "web", "url": url})
+    finally:
+        server.shutdown()
+    detail_pages = [
+        p for p in result["pages"] if p["label"] in ("사과 상품 상세", "가게정보", "레시피 추천")
+    ]
+    assert len(detail_pages) == 3 and all(p["image"] for p in detail_pages)
+    assert {e["label"] for e in result["edges"] if e["from"] == url + "#사과 상품 상세"} == {
+        "가게정보",
+        "레시피 추천",
+    }
+
+
+async def test_collects_semantic_and_unannotated_controls_in_an_unrelated_app(monkeypatch):
+    server, url = _web_fixture("""
+      <title>Scheduling</title>
+      <main>
+        <button type="button" aria-controls="calendar" aria-expanded="false"
+          onclick="calendar.hidden=false;this.setAttribute('aria-expanded','true')">Workspace</button>
+        <section id="calendar" hidden>
+          <h1>Room availability</h1>
+          <button type="button" onclick="hours.hidden=false">Skyline</button>
+          <button type="button" onclick="fetch('/save',{method:'POST'})">Save changes</button>
+          <div id="hours" hidden>Tuesday 14:00–17:00</div>
+        </section>
+      </main>
+    """)
+    monkeypatch.setattr(browser.settings, "sandbox_origins", url)
+    monkeypatch.setattr(snapshots.c, "SNAPSHOT_STATE_SETTLE_MS", 100)
+    try:
+        result = await snapshots.collect({"kind": "web", "url": url})
+    finally:
+        server.shutdown()
+    screens = {p["label"]: p for p in result["pages"]}
+    assert screens["Workspace"]["image"] and screens["Skyline"]["image"]
+    assert {
+        "from": url + "#Workspace",
+        "to": url + "#Workspace/Skyline",
+        "label": "Skyline",
+    } in result["edges"]
+    assert "Save changes" not in screens
+    assert server.write_requests == []
+
+
+async def test_distinct_rows_nested_controls_scroll_and_safe_confirmation(monkeypatch):
+    server, url = _web_fixture("""
+      <title>Meeting rooms</title>
+      <button onclick="edit('North')">Edit</button>
+      <button onclick="edit('South')">Edit</button>
+      <button onclick="removeRoom()">Delete</button>
+      <form action="/publish" method="post"><button type="submit">Submit</button></form>
+      <button onclick="document.querySelector('dialog').showModal()">Schedule</button>
+      <dialog style="width:320px;height:220px;overflow:auto">
+        <button onclick="slots.hidden=false">Options</button>
+        <section hidden id="slots">
+          <button onclick="day.textContent='Monday'">Monday</button>
+          <button onclick="day.textContent='Tuesday'">Tuesday</button>
+          <p id="day">Monday</p>
+          <div style="height:240px"></div>
+          <button onclick="details.hidden=false">Details</button>
+          <p id="details" hidden>Additional hours</p>
+        </section>
+      </dialog>
+      <script>
+        function edit(value) {document.body.innerHTML='<input value="'+value+'">';}
+        function removeRoom() {
+          document.body.innerHTML='<section role="dialog">Really remove?' +
+            '<button onclick="confirmRemoval()">Confirm</button>' +
+            '<button>Cancel</button></section>';
+        }
+        function confirmRemoval() {fetch('/remove',{method:'POST'});}
+      </script>
+    """)
+    monkeypatch.setattr(browser.settings, "sandbox_origins", url)
+    monkeypatch.setattr(snapshots.c, "SNAPSHOT_STATE_SETTLE_MS", 100)
+    monkeypatch.setattr(snapshots.c, "SNAPSHOT_BLANK_RETRIES", 0)
+    try:
+        first = await snapshots.collect({"kind": "web", "url": url}, max_pages=2)
+        assert first["pending_actions"] > 0 and first["limit_reached"]
+        result = await snapshots.collect({"kind": "web", "url": url}, checkpoint=first)
+    finally:
+        server.shutdown()
+    actions = {a["label"]: a["status"] for a in result["actions"]}
+    assert actions["Edit"] == actions["Edit (2)"] == "captured"
+    assert actions["Delete"] == "confirmation" and "Confirm" not in actions
+    assert actions["Submit"] == "protected" and server.write_requests == []
+    assert actions["Monday"] == "unchanged" and actions["Tuesday"] == "captured"
+    assert actions["Details"] == "captured"
+    assert any(p.get("via") == "scroll" and "Tuesday" in p["label"] for p in result["pages"])
+    assert result["pending_actions"] == 0
+
+
+async def test_missing_row_rechecked_once_without_falling_back_or_confirming(monkeypatch):
+    server, url = _web_fixture("""
+      <title>Items</title>
+      <button onclick="removeItem(1)">Delete</button>
+      <button onclick="removeItem(2)">Delete</button>
+      <button onclick="removeItem(3)">Delete</button>
+      <script>
+        function removeItem(id) {
+          document.body.innerHTML='<section role="dialog">Remove item '+id+'?' +
+            '<button onclick="confirmRemoval()">Confirm</button><button>Cancel</button></section>';
+        }
+        function confirmRemoval() {fetch('/remove',{method:'POST'});}
+      </script>
+    """)
+    monkeypatch.setattr(browser.settings, "sandbox_origins", url)
+    monkeypatch.setattr(snapshots.c, "SNAPSHOT_BLANK_RETRIES", 0)
+    monkeypatch.setattr(snapshots.c, "SNAPSHOT_MISSING_WAITS_MS", (10,))
+    monkeypatch.setattr(snapshots.c, "SNAPSHOT_STATE_LIMIT", 3)
+    original = browser.open_page
+    resumed = False
+
+    @asynccontextmanager
+    async def partial_list(source, *args, **kwargs):
+        assert kwargs["read_only"]
+        async with original(source, *args, **kwargs) as opened:
+            if source is not initial:
+                # 첫 재현에는 한 행, 이어서 확인할 때는 두 행만 나타난다.
+                await opened[0].evaluate(
+                    "n=>[...document.querySelectorAll('button')].slice(n).forEach(b=>b.remove())",
+                    2 if resumed else 1,
+                )
+            yield opened
+
+    initial = {"kind": "web", "url": url}
+    monkeypatch.setattr(browser, "open_page", partial_list)
+    try:
+        first = await snapshots.collect(initial)
+        assert first["pending_actions"] == 2
+        resumed = True
+        result = await snapshots.collect(initial, checkpoint=first)
+    finally:
+        server.shutdown()
+    assert [(a["label"], a["status"]) for a in result["actions"]] == [
+        ("Delete", "confirmation"),
+        ("Delete (2)", "confirmation"),
+        ("Delete (3)", "missing"),
+    ]
+    assert result["pending_actions"] == 0 and result["attempts"] == 5
+    assert result["clicks"] == 2 and server.write_requests == []
+
+
+async def test_discovers_links_that_appear_only_after_opening_a_menu(monkeypatch):
+    server, url = _web_fixture("""
+      <title>Help</title>
+      <button onclick="this.outerHTML='<a href=/guide>Guide</a>'">Resources</button>
+      <script>if(location.pathname==='/guide')document.body.innerHTML='Guide';</script>
+    """)
+    monkeypatch.setattr(browser.settings, "sandbox_origins", url)
+    monkeypatch.setattr(snapshots.c, "SNAPSHOT_BLANK_RETRIES", 0)
+    try:
+        result = await snapshots.collect({"kind": "web", "url": url})
+    finally:
+        server.shutdown()
+    assert any(p["url"] == url + "guide" and p["image"] for p in result["pages"])
+    assert {"from": url + "#Resources", "to": url + "guide", "label": "Guide"} in result["edges"]

@@ -1,0 +1,22 @@
+{
+  "version": "2026-12-14.v1",
+  "sources": {
+    "krds": {
+      "name": "행정안전부 디지털 정부서비스 UI/UX 가이드라인 (2025.08)",
+      "chunks": 900
+    },
+    "toss": {
+      "name": "토스 Apps in Toss UI/UX 가이드 · TDS · UX 라이팅",
+      "chunks": 290
+    },
+    "daangn_seed": {
+      "name": "당근 SEED Design System (Foundations · Components · Patterns)",
+      "chunks": 645
+    },
+    "line_lds": {
+      "name": "라인 디자인 시스템 (LINE Design System LDSM · LDSG)",
+      "chunks": 717
+    }
+  },
+  "total_chunks": 2552
+}

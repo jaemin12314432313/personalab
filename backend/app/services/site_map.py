@@ -198,7 +198,9 @@ async def discover(
 def next_start(source, seen):
     """앞선 사람의 미방문 페이지를 다음 시작점으로 배정. 클릭 경로를 만들어내지 않는다."""
     pages = source.get("site_map", {}).get("pages", [])
-    loaded = [p for p in pages if p["state"] == "loaded"]
+    loaded = [
+        p for p in pages if p["state"] == "loaded" and p.get("via") not in ("click", "scroll")
+    ]
     if not seen:
         return None
     return next(
