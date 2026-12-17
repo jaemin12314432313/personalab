@@ -4,6 +4,7 @@ import re
 from itertools import groupby
 
 from app.core.config import REPEATED_ALERT_LIMIT
+from app.core.regions import REGION_NAMES
 from app.services.browser_journey import public_notice
 
 BENEFIT = re.compile(
@@ -20,12 +21,73 @@ WARNING = re.compile(r"먼저|필요|실패|없습니다|없어요|필수|해주
 
 
 def positive_only(note):
-    return bool(BENEFIT.search(note) and not DIFFICULTY.search(note))
+    clear = BENEFIT.search(note) or re.search(
+        r"알\s*수\s*있(?:었|어|다)|(?:바로|쉽게)\s*구분했", note
+    )
+    return bool(clear and not DIFFICULTY.search(note))
+
+
+def neutral_state(note):
+    """명시적 어려움 없이 누락된 입력이나 다음 할 일을 읽은 설명을 분리한다."""
+    if not re.search(r"미입력|미등록|미선택|비어|채워야|입력이 필요|빈칸", note):
+        return False
+    if DIFFICULTY.search(note) or re.search(
+        r"왜|어떻게|어떤|어디|막히|막혔|사라|늦|지워|부족|가리|오해|불명|틀리|착각|누락|놓쳤|난감|애매",
+        note,
+    ):
+        return False
+    return bool(
+        re.search(r"확인했|확인할 수|보였|보입|알았다|알 수 있|채워야|입력해야|입력이 필요", note)
+    )
 
 
 def evidence_gap(issue, signal, note):
     """관찰은 남기되 확인되지 않은 범위와 인과관계는 개선 후보에서 보류한다."""
     title = issue.title
+    # 제출이 거절된 뒤의 빈 목록은 저장 후 반영 지연의 근거가 아니다.
+    if (
+        getattr(signal, "saved_before", None) is False
+        and re.search(r"0개|등록\s*상품\s*수|저장.{0,8}반영", title)
+        and re.search(r"등록|저장|반영", title)
+        and re.search(r"방금|등록\s*(?:직?후|결과)|저장한|0\s*개|목록|등록\s*상품", note)
+    ):
+        return "상품 저장 전 목록 관찰"
+    if (
+        getattr(signal, "submitted_before", None) is False
+        and re.search(
+            r"방금.{0,12}(?:등록|올린|저장)|(?:등록|저장)(?:한|했|된).{0,14}(?:제품|물건|상품)",
+            note,
+        )
+        and re.search(r"목록|등록\s*상품|0개|저장|반영|완료", title)
+    ):
+        return "최초 등록 요청 전 관찰"
+    if getattr(signal, "validation_after", False) and re.search(
+        r"눌리지|안 눌|클릭이 안|비활성|작동하지", note + " " + title
+    ):
+        return "클릭 직후 브라우저 입력 오류 표시"
+    if neutral_state(note):
+        return "상태 확인만 기록됨"
+    # 빈 상태를 정확히 읽은 것과 빈 상태 때문에 실제로 막힌 것은 다르다.
+    if (
+        re.search(r"비어|빈칸|빈 칸|미입력|미등록|미선택", note)
+        and re.search(
+            r"아직.{0,16}(?:아니|남았|끝나지|완료되지)"
+            r"|상태로 보|비어 있[었는]|채워야 다음|넣어야 할 내용이 보",
+            note,
+        )
+        and not re.search(
+            r"헷갈|혼란|어렵|어려|막혀|모르|사라|실패"
+            r"|부담|불편|못|오류|다시|지워|불분명|어떤|어디|왜|무엇|안 보|안 돼|안 되",
+            note,
+        )
+    ):
+        return "미입력 상태만 확인됨"
+    if (
+        re.search(r"지역.{0,15}(?:어긋|불일치|맞지)", title)
+        and re.search(r"에(?:서)?\s*다른\s*시장", getattr(issue, "element", "") or "")
+        and not re.search(r"선택.{0,10}(?:달|바뀌|다른 지역|안 맞)|잘못 표시", note)
+    ):
+        return "선택 지역과 표시 내용의 불일치 미확인"
     if re.search(r"영어|영문", note + " " + title) and getattr(signal, "icon_only", False):
         return "아이콘의 실제 문구 확인 필요"
     if re.search(r"검색.{0,20}(?:없|실패|안 됨|오류)", title) and re.search(
@@ -86,3 +148,20 @@ def copy_only(fix, visible):
                 if not re.search(r"대신|기존|변경|수정|축소|분리|에서.{0,12}로", step):
                     return True
     return False
+
+
+def risky_suggestion(fix, notes):
+    """관찰과 모순되는 변경은 검토 대상으로 남긴다."""
+    proposal = " ".join([fix.change, *fix.steps])
+    if re.search(
+        r"(?:중복|같은 이름|동일한? 이름).{0,18}(?:숨기|숨겨|감추|제거|접고|없애)", proposal
+    ):
+        return True
+    return bool(
+        re.search(r"(?:시장명|시장 이름).{0,15}지역명.{0,15}(?:함께|같이|추가)", fix.change)
+        and any(
+            re.search(r"(?:" + "|".join(REGION_NAMES) + r")\s+[가-힣0-9]+시장", note)
+            for note in notes
+        )
+        and not re.search(r"구분선|색상|대비|굵기|줄바꿈", fix.change)
+    )

@@ -132,6 +132,11 @@ class SellerVisit:
             ]
         )
         priorities = " ".join(scope.get("priorities") or [])
+        self.media_in_scope = bool(
+            re.search(
+                r"영상|동영상|유튜브|비디오|레시피|video|youtube", context + " " + priorities, re.I
+            )
+        )
         self.product = bool(
             REGISTER.search(context)
             or (
@@ -145,16 +150,33 @@ class SellerVisit:
                 context + " " + priorities,
             )
         )
+        # 단순 메뉴 점검과 실제로 판매할 물건을 등록하려는 상황을 분리한다.
+        intent = " ".join(
+            [(scope.get("audience") or {}).get("context") or "", scope.get("scenario") or ""]
+        )
+        self.listing_intent = (
+            self.product
+            and bool(
+                re.search(
+                    r"(?:상품|제품|물건|판매|팔\s|팔려).{0,55}(?:올리|올려|등록하|등록할|등록해)",
+                    intent,
+                )
+            )
+            and not re.search(r"등록(?:하|할|해)?지\s*않|등록\s*(?:전까지만|금지)", intent)
+        )
         self.market = requested_market(context) if self.product or "점포" in context else ""
         self.expected = expected_region(context, self.market)
         self.location = scope.get("test_location")
         self.name_confirmed = False
         self.pin_pending = False
         self.confirming = False
+        self.confirmed_selection = None
+        self.selection = None
         self.market_ok = False
         self.region = ""
         self.missing = set()
         self.submitted = False
+        self.validation_pending = False
         self.saved = False
         self.name = ""
         self.opened = False
@@ -167,6 +189,7 @@ class SellerVisit:
         self.before_count = None
         self.existing = set()
         self.scanned_name = ""
+        self.registration_context = {}
 
     @property
     def pending(self):
@@ -217,10 +240,16 @@ class SellerVisit:
                 else:
                     self.confirming = True
                     self.region = prefix or region
+                    self.selection = (current, self.region)
+                    if not manual:
+                        info["시장 선택 상태"] = "지정 시장과 현재 선택 일치 · 아직 선택 확정 전"
             else:
                 if self.confirming and CONFIRM.search(clicked) and not last.get("browser_alerts"):
                     self.name_confirmed = True
-                    self.market_ok = not self.location
+                    self.market_ok = not self.location or (
+                        self.market_ok and self.selection == self.confirmed_selection
+                    )
+                    self.confirmed_selection = self.selection
                 elif not self.location and not self.name_confirmed:
                     self.market_ok |= any(
                         re.search(r"(?:^|\s)" + re.escape(self.market) + r"$", m.strip())
@@ -259,18 +288,99 @@ class SellerVisit:
                     self.pin_pending = True
             if self.name_confirmed and self.location and not self.market_ok:
                 info["위치 확인"] = "시장명만 확인됨 · 점포 위치 미확인"
-            info.update({"지정 시장": self.market, "시장 일치 확인": self.market_ok})
+            info["지정 시장"] = self.market
+            if self.market_ok:
+                info["시장 일치 확인"] = True
+            if self.location:
+                info["점포 위치 저장 확인"] = self.market_ok
         if self.product:
             self._observe_product(screen, messages, labels, last, clicked, text)
+            if self.listing_intent and not self.saved:
+                self._recall_registration(controls, messages, info)
+            if self.validation_pending:
+                info["직전 등록 요청"] = "입력 오류로 저장되지 않음 · 수정 후 재제출 여부 미확인"
             info["진행 상황"] = self.summary()
             info["등록 후 상세 확인 필요"] = self.require_detail
+            if self.listing_intent and not self.saved:
+                info["원래 방문 목적"] = (
+                    "판매할 상품 등록 · 점포 설정은 준비 단계, 상품 저장은 아직 확인되지 않음"
+                )
+            elif self.listing_intent and self.require_detail and not self.detail:
+                info["원래 방문 목적"] = "등록한 상품의 상세 정보 확인 · 저장은 이미 확인됨"
             if self.saved and self.name:
                 info["등록 확인 상품명"] = self.name
+            if self.listing_intent and self.detail and not self.pending:
+                info["완료한 방문 목적"] = "등록한 상품의 상세 확인"
+                # 외부 앱을 열 수 있는 부가 영상은 과제에 포함된 경우만 탐색한다.
+                if not self.media_in_scope:
+                    optional = [
+                        e["id"]
+                        for e in controls
+                        if e.get("id")
+                        and re.search(
+                            r"(?:영상|비디오|유튜브)\s*(?:보기|재생|열기)", e.get("text") or ""
+                        )
+                    ]
+                    if optional:
+                        info["과제 밖 영상 재생 요소"] = optional
             if self.missing:
                 info["화면에서 본 미등록 항목"] = sorted(self.missing)
         if blocked:
             info["상황과 불일치해 확정할 수 없는 요소"] = blocked
         return info
+
+    def _recall_registration(self, controls, messages, info):
+        """장시간 설정을 바꿔도 앞서 직접 본 등록 메뉴와 그때의 안내는 유지한다."""
+        names = [
+            e.get("text", "").strip().split("\n")[0]
+            for e in controls
+            if e.get("kind") in ("button", "a", "summary")
+        ]
+        offered = next(
+            (n for n in names if re.fullmatch(r"(?:점포|새|신규|판매)?\s*상품\s*등록(?:하기)?", n)),
+            "",
+        )
+        if offered:
+            self.registration_context = {"이전에 본 메뉴": offered}
+            # 함께 보인 메뉴를 이전 화면의 경로로 단정하지 않는다.
+            nearby = [n for n in names if n in ("홈", "내 정보", "마이페이지", "메인", "뒤로")]
+            if nearby:
+                self.registration_context["같은 화면에서 본 항목"] = nearby
+            prerequisites = [
+                part
+                for part in ("전화번호", "연락처", "영업시간", "점포 위치", "소속 전통시장")
+                if any(
+                    part in m and re.search(r"확인|먼저|필수|필요|등록해|입력해", m)
+                    for m in messages
+                )
+            ]
+            if prerequisites:
+                self.registration_context["그때 안내에 나온 항목"] = prerequisites
+                if any(re.search(r"(?:전화번호|연락처)\s*또는\s*영업시간", m) for m in messages):
+                    self.registration_context["안내에 표시된 대안"] = "전화번호 또는 영업시간"
+        if not self.registration_context:
+            return
+        info["상품 등록 화면 기억"] = self.registration_context
+        fields = [
+            e["id"]
+            for e in controls
+            if e.get("type") == "tel" and not e.get("filled") and e.get("id")
+        ]
+        if fields and "전화번호" in self.missing:
+            info["현재 빈 전화번호 입력란"] = fields
+        time_fields = [
+            e["text"]
+            for e in controls
+            if e.get("kind") == "select"
+            and not e.get("filled")
+            and re.fullmatch(r"(?:영업 )?(?:시작|종료) 시간", e.get("text", ""))
+        ]
+        if time_fields:
+            info["현재 선택 전인 시간 항목"] = time_fields
+        if self.attached:
+            info["사진 상태"] = "첨부함 · 분석 결과와 저장 여부는 별도로 확인"
+        elif any(re.search(r"스캔|촬영|사진 불러오기", n) for n in names):
+            info["사진 상태"] = "준비한 사진은 아직 첨부하지 않음"
 
     def _observe_product(self, screen, messages, labels, last, clicked, text):
         self.attached |= bool(last.get("test_photo_attached"))
@@ -293,6 +403,15 @@ class SellerVisit:
             "상품" in clicked or self.form_seen and clicked.strip() == "등록 완료"
         ):
             self.submitted = True
+            self.validation_pending = not self.saved and (
+                any(e.get("invalid_focus") for e in screen["elements"])
+                or any(
+                    re.search("입력해|필수|선택해|먼저|실패", msg) and not SUCCESS.search(msg)
+                    for msg in last.get("browser_alerts", [])
+                )
+            )
+        if self.validation_pending:
+            return
         if not self.submitted:
             if count:
                 self.before_count = int(count[1])
@@ -362,7 +481,14 @@ class SellerVisit:
             return ""
         facts = []
         if self.market:
-            facts.append("시장 일치" if self.market_ok else "지정 시장 미확인")
+            if self.market_ok:
+                facts.append("시장 일치")
+            elif self.name_confirmed:
+                facts.append("시장명 확인 · 위치 저장 미확인")
+            elif self.confirming:
+                facts.append("시장명 일치 · 확정 전")
+            else:
+                facts.append("지정 시장 미확인")
         if self.product:
             if self.detail:
                 facts.append("상품 등록 후 동일 상품 상세 확인")
@@ -372,6 +498,8 @@ class SellerVisit:
                 facts.append("상품 등록 확인")
                 if self.require_detail:
                     facts.append("동일 상품 상세 미확인")
+            elif self.validation_pending:
+                facts.append("등록 시도 · 입력 오류로 미저장")
             elif self.submitted:
                 facts.append("등록 시도 · 저장 결과 미확인")
             else:

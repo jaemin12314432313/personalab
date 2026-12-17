@@ -128,7 +128,12 @@ def strict_schema(schema: dict) -> dict:
 
 
 def openai_text(
-    system: str, contents: list, schema: dict, max_output_tokens: int | None = None
+    system: str,
+    contents: list,
+    schema: dict,
+    max_output_tokens: int | None = None,
+    *,
+    deliberate: bool = False,
 ) -> str:
     if not settings.llm_api_key:
         raise FatalLLMError("서버에 LLM_API_KEY를 설정해 주세요.")
@@ -157,7 +162,7 @@ def openai_text(
         "store": False,
     }
     if model.startswith("gpt-5.4") or model == "gpt-6-luna":
-        payload["reasoning"] = {"effort": "none"}
+        payload["reasoning"] = {"effort": "low" if deliberate else "none"}
     response = get_openai_client().post(
         "responses", json=payload, headers={"Authorization": "Bearer " + settings.llm_api_key}
     )
@@ -223,6 +228,7 @@ def call_llm(
     feedback_on_retry: bool = False,
     split_on_invalid: bool = False,
     last_attempt: bool = False,
+    deliberate: bool = False,
 ) -> dict:
     """max_output_tokens: 응답이 긴 호출(휴리스틱 평가 등)만 기본 한도보다 크게 줄 때 쓴다."""
     last_error = "사용할 수 있는 JSON 응답이 없습니다."
@@ -244,6 +250,8 @@ def call_llm(
             if settings.llm_provider == "openai":
                 # 지정하지 않으면 기존과 똑같이 호출한다(인자를 넘기지 않는다)
                 extra = {"max_output_tokens": output_limit} if output_limit else {}
+                if deliberate:
+                    extra["deliberate"] = True
                 text = openai_text(system, request_contents, schema, **extra)
             else:
                 config = types.GenerateContentConfig(

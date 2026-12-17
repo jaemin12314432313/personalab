@@ -634,6 +634,9 @@ OBSERVE = r"""({max,textLimit,snapshot,readMessages,optionLimit=20}) => {
     label=words || ({close:'닫기 아이콘',search:'검색 아이콘',arrow_back:'뒤로 아이콘'}[glyphs[0]] || '아이콘 버튼');
   }
   const r=e.getBoundingClientRect();
+  if(readMessages && e===document.activeElement && e.willValidate && e.matches(':user-invalid')){
+    m.invalid_focus=e.validity.valueMissing?'missing':'format';
+  }
   return {id,order:index,text:label,title:e.getAttribute('title'),rect:{x:r.x,y:r.y,width:r.width,height:r.height},checked:!!e.checked,required:!!e.required||e.getAttribute('aria-required')==='true',controls:e.getAttribute('aria-controls'),expanded:e.getAttribute('aria-expanded'),popup:e.getAttribute('aria-haspopup'),pressed:e.getAttribute('aria-pressed'),form_submit:!!e.form&&e.type==='submit',selected_options:e.tagName==='SELECT'?[...e.selectedOptions].map(o=>o.value):[],kind:e.tagName.toLowerCase(),type:e.type||'',href:e.tagName==='A'?e.href:null,filled:['checkbox','radio'].includes(e.type)?!!e.checked:!!e.value,options:e.tagName==='SELECT'?[...e.options].map(o=>({value:o.value,text:o.text})).slice(0,optionLimit):[],...m};
  });
  const dialog=[...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].filter(visible).at(-1);
@@ -984,7 +987,9 @@ def decide_browser(persona, task, screen, image, history):
     if not visible and not screen.get("viewport"):
         visible = screen["elements"]  # 크기를 측정하지 못한 이전 화면만 호환
     constraints = screen.get("scenario_progress") or {}
-    blocked = constraints.get("상황과 불일치해 확정할 수 없는 요소", [])
+    blocked = constraints.get("상황과 불일치해 확정할 수 없는 요소", []) + constraints.get(
+        "과제 밖 영상 재생 요소", []
+    )
     repeated = repeated_alert(screen, history)
     if repeated:
         screen = {**screen, "repeated_warning": history[-1]["browser_alerts"]}
@@ -1018,7 +1023,7 @@ def decide_browser(persona, task, screen, image, history):
         actions = ["scroll", "abandon"] if can_scroll else ["abandon"]
         if screen.get("observed_limit"):
             actions.append(ACT_LIMITED)
-        if screen.get("can_finish_visit"):
+        if screen.get("can_finish_visit") and not constraints.get("원래 방문 목적"):
             actions.append(ACT_EXPLORED)
         if screen.get("can_scroll_up"):
             actions.append("scroll_up")
@@ -1055,24 +1060,63 @@ def decide_browser(persona, task, screen, image, history):
             },
         },
     }
+    # 메뉴와 항목을 하나의 선택지로 묶는다. 자유 입력값이 다른 메뉴로 들어가지 않는다.
+    menu_actions = {}
+    if not confirmation and any(e["kind"] == "select" for e in visible):
+        shown_elements = []
+        targets = []
+        for e in visible:
+            if e["kind"] != "select" or not e.get("options"):
+                targets.append(e["id"])
+                shown_elements.append(e)
+                continue
+            options = []
+            for index, option in enumerate(e["options"]):
+                if option["value"] in e.get("selected_options", []):
+                    options.append({"text": option["text"], "selected": True})
+                    continue
+                key = f"{e['id']}:o{index}"
+                menu_actions[key] = (e["id"], option["value"])
+                options.append(
+                    {
+                        "target": key,
+                        "text": option["text"],
+                        "selected": False,
+                    }
+                )
+                targets.append(key)
+            shown_elements.append({**e, "options": options, "selected_options": []})
+        # 큰 양식은 제공자 enum 크기 한도를 넘기지 않도록 기존 검증 방식을 유지한다.
+        if len(targets) <= 480:
+            shown["elements"] = shown_elements
+            fields["target"]["enum"] = [*targets, None]
+        else:
+            menu_actions.clear()
+    # 복합 양식은 보이는 조작과 대상을 한 번에 선택한다. 버튼에 값을 쓰는 조합은 없다.
+    pairs = {}
     if (
-        fill_targets
-        and all(by_id[k]["kind"] == "select" for k in fill_targets)
-        and not any(e.get("map_surface") for e in visible)
+        not confirmation
+        and fill_targets
+        and constraints.get("원래 방문 목적")
+        and screen.get("account_state") == "registered"
     ):
-        fields["value"]["enum"] = [
-            None,
-            *dict.fromkeys(
-                [
-                    *(by_id if "drag" in actions else ()),
-                    *(
-                        o["value"]
-                        for k in sorted(fill_targets)
-                        for o in by_id[k].get("options", [])
-                    ),
-                ]
-            ),
-        ]
+        for key in fields["target"]["enum"]:
+            if key is None:
+                continue
+            if key in menu_actions:
+                pairs[f"click@{key}"] = ("click", key)
+                continue
+            for verb in ("click", "fill", *GESTURE_ACTIONS):
+                if verb in actions and (verb != "fill" or key in fill_targets):
+                    pairs[f"{verb}@{key}"] = (verb, key)
+        if len(pairs) <= 380:
+            for verb in actions:
+                if verb not in ("click", "fill", *GESTURE_ACTIONS):
+                    pairs[verb] = (verb, None)
+            fields["action"]["enum"] = list(pairs)
+            del fields["target"]
+        else:
+            pairs.clear()
     schema = {
         "type": "object",
         "properties": fields,
@@ -1081,12 +1125,23 @@ def decide_browser(persona, task, screen, image, history):
     }
 
     def check(out):
+        if pairs:
+            choice = out.get("action")
+            if not isinstance(choice, str) or choice not in pairs:
+                return "현재 조작 목록에서 행동과 대상의 조합을 고르세요."
+            out["action"], out["target"] = pairs[choice]
         if out.get("action") not in actions:
             return "지원하지 않는 행동"
         observations = out.get("observations")
         if not isinstance(observations, list) or len(observations) > 3:
             return "관찰은 최대 3개의 목록"
         for o in observations:
+            if (
+                isinstance(o, dict)
+                and isinstance(o.get("element_id"), str)
+                and o["element_id"] in menu_actions
+            ):
+                o["element_id"] = menu_actions[o["element_id"]][0]
             if not (
                 isinstance(o, dict)
                 and o.get("dimension") in OBS_DIMENSIONS
@@ -1116,6 +1171,11 @@ def decide_browser(persona, task, screen, image, history):
         if out.get("action") in ("scroll", "scroll_up", "back"):
             return None if out.get("target") is None else "스크롤·뒤로 가기는 target 없이 선택"
         target_id = out.get("target")
+        if isinstance(target_id, str) and target_id in menu_actions:
+            if out["action"] not in ("fill", "click"):
+                return "메뉴 항목은 클릭 또는 선택만 가능합니다."
+            target_id, chosen = menu_actions[target_id]
+            out.update(action="fill", target=target_id, value=chosen)
         target = by_id.get(target_id) if isinstance(target_id, str) else None
         if target is None:
             return "화면에 보이는 요소 id만 선택"
@@ -1161,8 +1221,10 @@ def decide_browser(persona, task, screen, image, history):
         "선택한다. 완료나 중단을 강요하지 않는다. "
         "버튼, 입력칸, 링크를 조작할 때 target은 현재 요소 목록의 id다. "
         "fill은 입력칸이나 선택 메뉴에만 쓰고, 버튼을 누를 때는 click을 쓴다. "
-        "kind가 select인 메뉴는 목록이 options에 있다. click으로 열지 말고 "
-        "fill의 value에 원하는 항목의 value를 넣는다. selected_options가 현재 선택값이다. "
+        "kind가 select인 메뉴는 options가 실제 항목이다. 각 항목에 target이 있으면 "
+        "원하는 항목의 target을 click하고 value는 null로 둔다. selected가 참이면 이미 선택돼 있다. "
+        "이미 선택된 항목을 다시 고를 필요가 없다. 직접 입력이 선택된 경우에는 "
+        "목록과 별도로 생긴 입력칸을 사용한다. options에 value가 있을 때만 메뉴 자체에 fill한다. "
         "연결된 다른 메뉴의 목록은 선택에 따라 달라질 수 있다. "
         "스크롤·뒤로 가기·중단에는 target을 null로 둔다. 입력은 실제 인물정보가 아닌 "
         "각 항목에 맞는 가상 값만 쓴다. 이메일은 이메일 입력칸에서만 사용한다. "
@@ -1238,9 +1300,38 @@ def decide_browser(persona, task, screen, image, history):
             "핀과 주소를 대조하고, 위치가 불분명하면 지도 중앙을 임의로 저장하지 않는다. "
             "기본 선택값이 점포와 맞는지 살핀다. 지정한 곳과 다른 시장을 확정하지 않는다. "
             "실행기가 확정을 제한한 것은 앱의 불편으로 기록하지 않는다. "
-            "진행 상황은 완료해야 할 목록이 아니다. 이 사람이 할 행동만 고른다. "
+            "원래 방문 목적이 남아 있으면 준비 단계를 마친 뒤 원래 하려던 일을 떠올린다. "
+            "점포 정보 저장과 상품 저장은 서로 다르다. "
+            "시장 선택 상태가 일치하면 이미 바뀐 선택을 거주지나 초기값으로 되돌릴 근거가 없다. "
+            "시장 선택과 점포 위치 저장은 별개다. 위치 미저장은 시장이 틀렸다는 뜻이 아니다. "
             "사진 첨부, 등록 요청, 저장, 같은 상품의 상세 확인은 각각 다르다. "
             "이미 등록한 상품은 중복 등록하지 않는다. 그만두면 어디까지 했는지 이유와 함께 적는다. "
+        )
+    if constraints.get("상품 등록 화면 기억"):
+        system += (
+            "상품 등록 화면 기억은 본인이 앞서 본 항목이다. 당시 안내와 지금 빈 칸을 대조한다. "
+            "조건은 실제 화면에 다시 나온 안내와 대조한다. 대안처럼 적힌 문구가 있어도 "
+            "실제로 통과했는지는 별도로 확인한다. 빈 칸은 저장만으로 채워지지 않는다. "
+            "지금 다른 설정 화면에 있다면 해당 화면에 원래 메뉴가 없다는 이유만으로 "
+            "등록 경로가 없다고 단정하지 않는다. 실제로 봤던 화면을 기억해서 판단한다. "
+            "점포용 전화번호는 회원가입과 별개일 수 있다. tel은 가상 번호를 사용할 수 있다. "
+            "알아보려던 물건을 직접 등록하는 게 목적이다. 부가 정보 수정에만 머물지 않는다. "
+            "사진 첨부 전에는 상품 목록을 확인하는 것과 새 상품을 등록하는 것을 구분한다. "
+            "촬영 기능은 준비한 사진을 불러올 수 있는지도 확인한다. "
+            "점포 소재지, 상품의 원산지, 거주지는 서로 다르다. 상품의 표시를 참고하고 "
+            "가상 상품에 필요한 정보는 앞뒤가 일치하게 입력한다. "
+        )
+    if screen.get("form_feedback"):
+        system += (
+            "form_feedback은 브라우저의 실제 입력 오류 표시다. 가려진 경우 위치를 보고 "
+            "스크롤로 오류가 난 입력칸을 다시 찾아본다. 주변의 다른 입력칸은 오류 근거가 아니다. "
+            "필수 항목을 확인해야 하며 등록 버튼을 누른 것만으로 저장되지는 않는다. "
+        )
+    if screen.get("verification_only"):
+        system += (
+            "지금은 이탈 기록을 마친 후의 별도 기능 확인이다. 개인의 동기를 상상하지 않는다. "
+            "관찰은 비워 둔다. 점포 설정만 끝내고 등록한 상품을 확인했다고 판단하지 않는다. "
+            "확인되지 않은 단계는 가능한 범위에서 시도하고 더 진행할 수 없으면 이유를 남긴다. "
         )
     if ACT_LIMITED in actions:
         system += (
@@ -1248,8 +1339,15 @@ def decide_browser(persona, task, screen, image, history):
             "불가능하고 다른 진행 방법도 없을 때만 limited를 고른다. reason에 막힌 행동을 "
             "적고 observations는 비운다. 불편이나 개인정보 우려로 포기하면 abandon이다. "
         )
+    if ACT_EXPLORED in actions and constraints.get("완료한 방문 목적"):
+        system += (
+            "등록한 상품의 상세가 실제로 확인됐다. 판매자로서 확인할 사항이 남았는지 판단한다. "
+            "필요한 정보를 충분히 확인했으면 explored로 마친다. 범위 밖 외부 영상은 열지 않는다. "
+        )
     if ACT_EXPLORED in actions:
         system += (
+            "원래 방문 목적이 남았다면 단순히 둘러봤다는 이유만으로 explored를 고르지 않는다. "
+            "더 살펴볼 수 있으면 원래 목적을 이어가고, 그만둘 때는 미완료된 부분과 이유를 남긴다. "
             "전반 탐색에서 이 사람이 알아보려던 내용을 실제로 확인하고 더 할 일이 없으면 "
             "explored를 선택할 수 있다. 모든 기능을 다 썼다는 뜻은 아니다. "
             "reason에 실제로 본 결과와 마치는 이유를 적고 observations는 비운다. "
@@ -1288,20 +1386,100 @@ def decide_browser(persona, task, screen, image, history):
             "이 사람이 누를 버튼과 이유를 고른다. 취소는 이 확인창에서의 선택이며 "
             "전체 탐색을 그만두는 행동과 구별한다."
         )
+    card = persona["card_text"]
+    if constraints.get("지정 시장"):
+        # 특정 상권을 지정한 과제에서는 카드의 집 주소를 영업 소재지로 오인하지 않도록 한다.
+        home = (persona.get("profile") or {}).get("region")
+        if home:
+            card = card.replace(home, "거주지 비공개")
+    request = {"persona": card, "task": task, "current_screen": shown, "visited": history}
+    if constraints.get("원래 방문 목적") or screen.get("verification_only"):
+        # 오래된 의도와 실패한 추측이 현재 관찰을 덮지 않도록 한다. 저장한 기록은 보존한다.
+        request["visited"] = history[-6:]
+        request["previous_action_count"] = len(history)
+        request["current_screen"] = {k: v for k, v in shown.items() if k != "scenario_progress"}
+        # 시각 자료와 조작에 필요한 상태만 보낸다. 클래스 목록과 위치 중복은 제외한다.
+        fields_to_show = {
+            "id",
+            "text",
+            "kind",
+            "type",
+            "filled",
+            "required",
+            "checked",
+            "expanded",
+            "selected",
+            "options",
+            "nav_kind",
+            "form_submit",
+            "map_surface",
+            "invalid_focus",
+            "draggable",
+            "drop_target",
+            "role",
+            "selected_options",
+            "icon_only",
+            "pressed",
+        }
+        controls = []
+        for original in shown["elements"]:
+            item = {
+                key: value
+                for key, value in original.items()
+                if key in fields_to_show and value is not None and value != []
+            }
+            if original.get("rect"):
+                rect = original["rect"]
+                item["center"] = [
+                    round(rect.get(axis, 0) + rect.get(side, 0) / 2)
+                    for axis, side in (("x", "width"), ("y", "height"))
+                ]
+            controls.append(item)
+        request["current_screen"]["elements"] = controls
+        request["scenario_progress"] = constraints
+        nav = (screen.get("journey_memory") or {}).get("navigation_notice")
+        if nav and nav["visible_target"] in by_id:
+            request["visible_navigation_match"] = nav
+            system += (
+                "visible_navigation_match는 안내에서 언급한 전역 메뉴와 현재 보이는 버튼 이름이 "
+                "일치한다는 관찰이다. 이동하려는 메뉴가 이미 보이면 그 id를 사용한다. "
+                "같은 설정을 계속 다시 열거나 스크롤해야만 이동할 수 있다고 추측하지 않는다. "
+            )
+        if constraints.get("원래 방문 목적"):
+            request["현재 판단 기준"] = (
+                "점포 설정은 상품 등록과 다르다. 저장 결과와 원래 목적, 현재 화면의 "
+                "조작을 대조한다. 이미 확인한 설정을 다시 살펴보려면 이유가 있어야 한다."
+            )
     contents = [
         json.dumps(
-            {
-                "persona": persona["card_text"],
-                "task": task,
-                "current_screen": shown,
-                "visited": history,
-            },
+            request,
             ensure_ascii=False,
         )
     ]
     if part is not None:
         contents.append(part)
-    out = call_llm(system, contents, schema, check, feedback_on_retry=True)
+    # 등록 과정에서 메뉴를 대조하거나 막힌 경로를 재검토할 때만 추론 예산을 늘린다.
+    memory = screen.get("journey_memory") or {}
+    revisit = memory.get("tried_here") or memory.get("navigation_notice")
+    selling = constraints.get("원래 방문 목적") or constraints.get("등록 확인 상품명")
+    deliberate = selling and (
+        revisit
+        or screen.get("form_feedback")
+        or screen.get("repeated_warning")
+        or constraints.get("시장 선택 상태")
+        or constraints.get("등록 확인 상품명")
+        or constraints.get("사진 상태")
+        or constraints.get("직전 등록 요청")
+        or any(e.get("kind") == "select" for e in visible)
+    )
+    if pairs:
+        system += (
+            "이 화면은 행동과 대상이 action 한 항목에 묶여 있다. 입력은 fill@요소id, "
+            "버튼과 체크박스는 click@요소id, 메뉴 선택은 click@항목target이다. "
+            "선택지가 없으면 현재 보이는 다른 조작이나 스크롤을 판단한다. "
+        )
+    options = {"deliberate": True, "max_output_tokens": 1500} if deliberate else {}
+    out = call_llm(system, contents, schema, check, feedback_on_retry=True, **options)
     # 유효한 종료 판단에 딸려 온 관찰은 행동 근거로 인용하지 않는다.
     if out.get("action") in (ACT_EXPLORED, ACT_LIMITED):
         out["observations"] = []
@@ -1832,7 +2010,8 @@ async def explore(
                 history,
                 detail_checked=seller.detail,
             ):
-                choices["can_finish_visit"] = True
+                if not (verifying and seller.product and seller.pending):
+                    choices["can_finish_visit"] = True
             try:
                 decision = await asyncio.to_thread(decide, persona, task, choices, image, history)
             except FatalLLMError:

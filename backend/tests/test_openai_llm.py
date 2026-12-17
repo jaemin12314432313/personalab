@@ -176,3 +176,15 @@ def test_refusal_is_not_parsed_as_a_persona_response(transport):
     with pytest.raises(llm.LLMError, match="응답하지 못"):
         llm.call_llm("rules", ["persona"], {"type": "object"})
     assert len(calls) == 1
+
+
+def test_reasoning_only_when_requested(transport):
+    calls, responses = transport
+    responses.append(success({"ok": True}))
+    llm.call_llm(
+        "rules",
+        ["persona"],
+        {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+        deliberate=True,
+    )
+    assert json.loads(calls[0].content)["reasoning"] == {"effort": "low"}
