@@ -58,7 +58,7 @@ def paths(signals):
     people = defaultdict(dict)
     for code, s in signals.items():
         ref = s.ref
-        if s.flag == "limited":
+        if s.flag in {"limited", "scenario"}:
             continue
         row = people[ref.persona_id].setdefault(
             ref.turn,

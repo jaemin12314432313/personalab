@@ -29,6 +29,9 @@ SYSTEM = """현재 화면 단위로 여러 AI 페르소나의 관찰을 \
 ISO 9241-11의 효과성·효율성 개념을 참고하되 목표 도달과 올바른 완료를 구분한다.
 완료 여부와 무관하게 클릭·입력·스크롤 중의 불편도 검토한다. 끝까지 진행한 경우의 가독성,
 문구, 조작성, 번거로움 등 구체적인 반응도 포함한다. 중단 자체로 불편을 추정하지 않는다.
+visible_notices는 행동 전에 보인 안내, next_action은 같은 사람이 실제로 한 다음 행동이다.
+단순 재입력과 선행 절차는 정상이다. 화면의 모순, 구체적 혼동, 오입력·회복 등 근거를 찾는다.
+선택한 지역의 목록만 보고 서비스 전체에 없다고 말하지 않는다. 보이지 않는 범위는 미확인이다.
 한 행동에 긍정과 불편이 섞여 있으면 해당 문제와 연결되는 불편만 근거로 삼는다.
 ISO 9241-110의 7개 원칙 중 가장 직접적인 원칙 하나를 문제마다 고른다.
 5.1 과제에 필요 없는 절차, 5.2 정보·상태의 명확성, 5.3 기대와 일관성, 5.4 발견과 학습,
@@ -125,7 +128,7 @@ def validate(data, signals):
             return f"{index}번째 문제의 evidence에는 제공된 events의 id만 사용하세요"
         events = [signals[k] for k in item.evidence]
         if len({e.page for e in events}) != 1 or any(
-            e.flag in {"unchecked", "limited"} for e in events
+            e.flag in {"unchecked", "limited", "scenario"} for e in events
         ):
             return "다른 페이지 또는 별도 집계 신호"
         mismatched = [
@@ -232,7 +235,7 @@ def evaluate(task, metrics, signals, images):
     # 검증기의 관찰 단위와 동일한 키로 역색인을 제공한다. 최종 validate는 독립적으로 유지한다.
     eligible = {key: [] for key in names}
     for code, event in signals.items():
-        if event.flag in {"unchecked", "limited"} or (
+        if event.flag in {"unchecked", "limited", "scenario"} or (
             event.observation and not any(n["polarity"] == "issue" for n in event.observation)
         ):
             continue

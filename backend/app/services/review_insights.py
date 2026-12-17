@@ -23,7 +23,7 @@ TRAITS = {"age": "연령대", "job": "직군", "digital_skills": "디지털 활�
 def strengths(signals, review):
     positive, negative = defaultdict(dict), set()
     for s in signals.values():
-        if not s.observation or s.flag in {"limited", "unchecked"}:
+        if not s.observation or s.flag in {"limited", "unchecked", "scenario"}:
             continue
         entry = s.observation[0]
         key = (s.page, s.ref.element or "", s.ref.dimension)

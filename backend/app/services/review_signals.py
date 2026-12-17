@@ -10,8 +10,10 @@ from app.core.config import (
     REVIEW_REVISION,
     REVIEW_TEXT_LIMIT,
     RULE_REASON_PREFIX,
+    TURN_NUMBER_OFFSET,
 )
 from app.schemas.report import PersonaResultOut, ReviewEvidence, ReviewMetrics, UXReview
+from app.services.browser_journey import public_notice
 from app.services.exploration_outcome import TOOL_LIMIT, interruption
 from app.services.review_views import fingerprint as fingerprint
 from app.services.review_views import page_key as page_key
@@ -30,6 +32,18 @@ class Signal:
     text: str
     drop: str
     destination: str
+    selected: tuple[str, ...] = ()
+    guarded: bool = False
+
+    def context(self):
+        return {
+            "visible_notices": self.ref.visible_notices,
+            "selected_labels": self.selected,
+            "scenario_guard": self.guarded,
+            "visible_controls": [public_notice(x)[:80] for x in self.controls[:6]],
+            "next_screen": self.destination,
+            "next_action": self.ref.next_action,
+        }
 
     def prompt(self, code):
         # 연결된 관찰은 한 건만 전달한다. 행동 의도와 그 뒤 실제로 표시된 알림을 구분한다.
@@ -46,11 +60,15 @@ class Signal:
             "signal": self.detail,
             "drop": self.drop,
             "to": self.destination,
+            "selected_labels": self.selected,
+            "scenario_guard": self.guarded,
+            "visible_notices": self.ref.visible_notices,
+            "next_action": self.ref.next_action,
         }
 
     @property
     def eligible(self):
-        if self.flag in {"unchecked", "limited"}:
+        if self.flag in {"unchecked", "limited", "scenario"}:
             return False
         if self.observation:
             return any(o["polarity"] == "issue" for o in self.observation)
@@ -77,7 +95,19 @@ def execution_limit(note):
     return bool(TOOL_LIMIT.search(note))
 
 
-def collect(results: list[PersonaResultOut], screens: dict):
+def restricted(facts, observation):
+    if not facts.get("scenario_guard"):
+        return False
+    # 제한한 확정 동작과 별개의 시각적 단서는 보존한다.
+    return not observation or bool(
+        re.search(
+            r"확정|선택 완료|저장|진행|넘어|막혀|막혔|누를|버튼|못 하|안 돼", observation.note
+        )
+    )
+
+
+def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
+    annotations = annotations or {}
     metrics = ReviewMetrics(reached_with_friction=0)
     people = defaultdict(set)
     signals = {}
@@ -86,12 +116,21 @@ def collect(results: list[PersonaResultOut], screens: dict):
     abandoned = Counter()
     limits = Counter()
     excluded = []
+    latest = {}
+    for (pid, turn), values in annotations.items():
+        if values.get("task_checks") and (pid not in latest or latest[pid][0] < turn):
+            latest[pid] = (turn, values["task_checks"])
+    checks = Counter()
     for person in results:
         act = person.act
         if not act:
             metrics.missing += 1
             continue
         metrics.participants += 1
+        if person.id in latest:
+            checks.update(
+                {k: int(v) for k, v in latest[person.id][1].items() if isinstance(v, bool)}
+            )
         if act.end.result == "complete":
             metrics.reached += 1
         elif act.end.result == "explored":
@@ -125,6 +164,7 @@ def collect(results: list[PersonaResultOut], screens: dict):
             for e in act.events
             for o in e.observations
             if not interruption(screens.get(e.screen, {}) or {}, o.note)
+            and not restricted(annotations.get((person.id, e.turn - TURN_NUMBER_OFFSET), {}), o)
         }
         metrics.positive_people += int("good" in reactions)
         if "issue" in reactions:
@@ -132,7 +172,9 @@ def collect(results: list[PersonaResultOut], screens: dict):
             if act.end.result == "complete":
                 metrics.reached_with_friction += 1
         previous = None
-        for e in act.events:
+        for pos, e in enumerate(act.events):
+            facts = annotations.get((person.id, e.turn - TURN_NUMBER_OFFSET), {})
+            following = act.events[pos + 1] if pos + 1 < len(act.events) else None
             screen = screens.get(e.screen, {})
             page = pages.get(e.screen, e.screen)
             people[page].add(person.id)
@@ -182,6 +224,16 @@ def collect(results: list[PersonaResultOut], screens: dict):
                 action=e.action,
                 target=e.target or "",
                 note=e.reason or "",
+                visible_notices=[
+                    public_notice(m)[:REVIEW_TEXT_LIMIT]
+                    for m in facts.get("visible_notices", [])
+                    if isinstance(m, str)
+                ][:3],
+                next_action=(
+                    following.action + " " + public_notice(following.target or "")[:80]
+                ).strip()
+                if following
+                else "",
             )
             # 하나의 턴에서 UI와 UX에 관한 다른 의견이 나와도 서로의 근거가 되지 않는다.
             notes = list(enumerate(e.observations))
@@ -205,7 +257,11 @@ def collect(results: list[PersonaResultOut], screens: dict):
                     special = "limited"
                 if interruption(screen, e.reason or "") and not o:
                     special = "limited"
-                if o and interruption(screen, o.note):
+                if restricted(facts, o):
+                    special = "scenario"
+                    if o:
+                        excluded.append(f"{person.id}:{e.turn}:{index}")
+                elif o and interruption(screen, o.note):
                     special = "limited"
                     excluded.append(f"{person.id}:{e.turn}:{index}")
                 signals[signal_id(ref)] = Signal(
@@ -219,11 +275,22 @@ def collect(results: list[PersonaResultOut], screens: dict):
                     (screen.get("description") or "")[:REVIEW_TEXT_LIMIT],
                     e.drop_reason or "",
                     labels.get(pages.get(e.to), ""),
+                    tuple(facts.get("selected_labels", [])),
+                    bool(facts.get("scenario_guard")),
                 )
+    participants = {p.id for p in results if p.act}
+    guarded = {
+        pid
+        for (pid, _), facts in annotations.items()
+        if pid in participants and facts.get("scenario_guard")
+    }
+    if guarded:
+        limits["SCENARIO_GUARD"] = len(guarded)
     review = UXReview(
         rev=REVIEW_REVISION,
         principles=REVIEW_PRINCIPLES,
         metrics=metrics,
+        task_checks=dict(checks),
         exposure={k: len(v) for k, v in people.items()},
         page_labels={k: labels.get(k, k) for k in people},
         page_by_screen={screen: page for screen, page in pages.items() if page in people},

@@ -1172,6 +1172,28 @@ test('outcome summary counts forced stops separately from voluntary exits and mi
   assert.deepEqual([...root.querySelectorAll('[data-outcome] b')].map(x=>x.textContent),['1명','1명','1명','1명']);
 }));
 
+test('pending evidence stays out of the actionable list and survives empty web and PDF reports',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
+  const s=webSampleStudy(),r=s.runMeta.review;
+  const person=s.results.find(p=>p.act?.events.length),[a]=person.act.events;
+  r.issues=[];
+  r.audit_counts={confirmed:0,pending:1,excluded:2};
+  r.pending_checks=[{label:'시장 선택',title:'직접 입력 후 <확정>',reason:'후속 행동 확인 필요',
+    evidence:[{persona_id:person.id,turn:a.turn,note:'확정했는지 모르겠어요.'}]}];
+  r.feature_checks=[{name:'사진으로 등록',label:'',preflight:'unknown',acted:0,seen:0}];
+  r.task_checks={'사진 첨부':1,'상품 저장':0};
+  r.limitations={SCENARIO_GUARD:2};
+  const root=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  view.showTab('issues');
+  const paper=printer.printableReport(s);
+  for(const text of ['추가 확인 1건','제외 2건','후속 행동 확인 필요','실행기 제한','상품 저장','사진으로 등록']){
+    assert.ok(root.textContent.includes(text),text);
+    assert.ok(paper.includes(text),text);
+  }
+  assert.equal(root.querySelector('.pl-checks button').dataset.rvRecord,String(person.id));
+  assert.equal(root.querySelectorAll('.pl-issues .record').length,0);
+  assert.ok(paper.includes('&lt;확정&gt;'));
+}));
+
 test('web and PDF share evidence, audit units and only verified journey links',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
   const s=webSampleStudy(),r=s.runMeta.review,q=r.issues[0];
   const person=s.results.find(p=>p.act?.events.length>=2),[a,b]=person.act.events;

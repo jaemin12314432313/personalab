@@ -1,0 +1,33 @@
+:is(#liveReport,.rv-root) .pl-detail.pl-issues, .pl-paper {
+  .pl-verification,.pl-guard{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center;padding:12px 16px;margin:0 0 18px;background:#f4f7fb;border-radius:10px;font-size:14px;color:#4c617c;font-variant-numeric:tabular-nums}
+  .pl-verification strong{color:#244fc7}
+  .pl-verification small{margin-left:auto;font-size:13px}
+  .pl-checks{font-size:14px;line-height:1.55;overflow-wrap:anywhere;color:#1f3454}
+  .pl-checks h3{font-size:18px;margin:30px 0 12px;break-after:avoid;display:block}
+  .pl-checks h3 small{margin-left:6px;font-size:13px;color:#566986;font-weight:500}
+  .pl-checks p{font-size:13px;color:#546783;margin:10px 0}
+  .pl-checks table{width:100%;border-collapse:collapse;table-layout:auto;text-align:left}
+  .pl-checks th,.pl-checks td{text-align:left;padding:12px 16px;border-bottom:1px solid #e4eaf3;background:white;color:inherit;font-size:inherit}
+  .pl-checks th{background:#f3f6fa;font-weight:600;color:#53647d}
+  .pl-checks tr,.pl-milestones,.pl-verification{break-inside:avoid}
+  .pl-checks td small{display:block;font-size:.95em;color:#51627b;margin-top:3px;max-width:52ch}
+  .pl-checks td:last-child{min-width:10em}
+  .pl-checks td:has(button){width:26%}
+  .pl-checks td button{display:inline-block;white-space:nowrap;min-width:9em;text-align:left;color:#2754c8;font-size:13px;font-weight:600;line-height:2.05}
+  .pl-checks td button:hover{text-decoration:underline}
+  .pl-milestones{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:20px;padding:18px;background:#f6f8fb;border-radius:12px}
+  .pl-milestones b{display:block;margin:6px 0;font-size:20px;font-variant-numeric:tabular-nums}
+  .pl-milestones small{font-size:.68em;font-weight:500;color:#546783}
+  .pl-milestones i{height:5px;border-radius:4px;background:#e1e7f3;display:block}
+  .pl-milestones i i{background:#395edf}
+}
+@media print{
+  .pl-paper .pl-checks,.pl-paper .pl-verification,.pl-paper .pl-checks p,.pl-paper .pl-verification small{font-size:9pt}
+  .pl-paper .pl-checks :is(td,th){padding:6px}
+  .pl-paper .pl-milestones{grid-template-columns:repeat(5,1fr);gap:10px;padding:10px}
+  .pl-paper .pl-milestones b{font-size:13pt}
+}
+@media screen and (max-width:740px){
+  .pl-detail .pl-checks{overflow-x:auto}
+  .pl-detail .pl-checks table{min-width:660px}
+}

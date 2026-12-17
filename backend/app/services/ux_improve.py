@@ -8,12 +8,16 @@ from app.core.config import REVIEW_MAX_TOKENS
 from app.schemas.report import ReviewFix
 from app.services import review_guides
 from app.services.llm import LLMError, call_llm
+from app.services.review_signals import signal_id
 
 SYSTEM = """제품 디자이너로서 주어진 문제마다 한 가지 개선 \
 방향을 정하고 목록용 요약, 구체적인 변경 방법, 재테스트 조건을 한국어로 쓴다.
 관찰된 현상과 연결된 요소를 우선한다. action_target은 클릭한 곳으로 불편 대상과 다를 수 있다.
 UI 문제는 표현·배치·조작, UX 문제는 진행 순서·피드백·회복 등 실제 반응에 맞춰 수정한다.
 개인차는 관찰에서 확인된 범위만 다룬다. 연령별 능력이나 실사용자의 반응을 추측하지 않는다.
+observed에 있는 기존 안내와 실제 다음 행동부터 대조한다. 이미 있는 안내의 반복을 피한다.
+현재 상태에서 무엇이 달라지는지 한 가지 차이를 적는다. 필요한 제약은 유지하고
+해당 상황에서 이전에 막힌 행동을 다시 했을 때 관찰할 수 있는 성공 조건을 retest에 적는다.
 선행 조건을 건너뛰거나, 실패한 작업을 성공으로 간주하는 해결책을 제시하지 않는다.
 key를 유지한다. 원인 가설은 확정 사실이 아니다. 관찰된 화면과 실제 요소를 기준으로 쓴다.
 change는 목록에서 한눈에 읽을 수 있는 45자 이내 한 줄 \
@@ -69,7 +73,7 @@ def validate(data, candidates):
             return "change는 45자 이내 한 줄로 요약하세요."
         if not 1 <= len(fix.steps) <= 3 or not all(fix.steps):
             return "steps에 구체적인 변경 방법을 1~3개 작성하세요."
-        lines = ["".join(text.split()).rstrip(".") for text in (fix.change, *fix.steps)]
+        lines = ["".join(text.split()).rstrip(".") for text in (fix.change, *fix.steps, fix.retest)]
         if len(set(lines)) != len(lines) or not all(lines):
             return "steps는 요약을 그대로 반복하지 않고 서로 다른 변경 방법을 담아야 합니다."
     return None
@@ -118,6 +122,7 @@ def improve(issues, signals, journeys=()):
                 "observed_people": len({e.persona_id for e in issue.evidence}),
                 "hypothesis": issue.hypothesis,
                 "evidence": evidence,
+                "observed": [signals[signal_id(e)].context() for e in issue.evidence],
                 "journeys": _later_actions(context, signals),
                 "assessment": (
                     {

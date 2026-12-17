@@ -8,6 +8,7 @@ import {screenInsights} from './ElementAnalysis';
 import {getDecision} from './ReportDecision';
 import {evidenceRect} from './ReportDashboard';
 import {esc,shortLabel,reviewAudit,visibleIssue,proposalStatus} from './ReportDetailUI';
+import {qualityDetails,verificationLine} from './ReviewChecks';
 import './review-paper.css';
 
 type Summary=ReturnType<typeof analyzeReport>;
@@ -83,6 +84,7 @@ function issueCard(s:Study,r:UXReview,q:ReviewIssue,f:Feedback){
     <strong>관련 ${q.affected} / ${exposed}명</strong>${bar(q.affected,exposed)}</div>
     <h4>${esc(q.title)}</h4>
     <div class="case">${capture}<div class="case-text">
+      ${row('당시 화면 안내',ref?.visible_notices?.map(esc).join('<br>')||'')}
       ${observation?`<div class="quote">“${esc(observation)}”<small>${detail}</small></div>`:''}
       ${row('원인 가설',esc(q.hypothesis))}
       ${row('개선 제안',proposal||proposalStatus(q),'change')}
@@ -188,8 +190,10 @@ export function reviewPaper(s:Study,r:UXReview,m:Summary){
     <td>${j.later_turn}번째 · ${later}<br>${esc(reason)}</td><td>${esc(j.interpretation)}</td></tr>`).join('');
   return `<div class="pl-paper">${summary(s,r,m,f)}
     ${chapter('01','문제 및 개선안',`개선안과 재검증 조건　·　${r.issues.length}건`)}
+    ${verificationLine(r)}
     ${audit.length?`<p class="note">평가 근거 대조　${audit.map(esc).join('<br>')}</p>`:''}
     ${r.issues.map(q=>issueCard(s,r,visibleIssue(q,r),f)).join('')||'<p>저장된 개선 후보가 없습니다.</p>'}
+    ${qualityDetails(s,r,true)}
     ${chapter('02','화면별 분석',`방문 화면 ${f.screens.visits.length}곳`)}${total?`<p class="note">전체 행동 ${total}회　${parts.map(p=>p.label+' '+p.count+'회').join(' · ')}　${esc(flags.join(' · '))}</p>`:''}${screenChapter(s,f)}
     ${chapter('03','페르소나별 분석',`분석 인원 ${m.records.length}명`)}${personaChapter(s,r,f)}
     ${links?`<h3>반응과 이후 행동</h3>${table(['페르소나','관찰 원문','이후 행동과 이유','AI 해석'],links)}`:''}

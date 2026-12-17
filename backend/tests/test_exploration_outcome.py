@@ -141,7 +141,7 @@ async def test_final_check_uses_only_audited_evidence(monkeypatch, stage):
         calls.append("audit")
         if stage == "unverified":
             raise LLMError("model unavailable")
-        row = dict(keep=[1], earlier="", assessment_ok=False)
+        row = dict(keep=[1], earlier="", pending=[], pending_reason="", assessment_ok=False)
         return {"I1": row, "I2": dict(row, earlier="I1")}
 
     def improve(issues, _):
@@ -169,8 +169,9 @@ async def test_final_check_uses_only_audited_evidence(monkeypatch, stage):
         None, SimpleNamespace(id=1), [], {}, "탐색", True, AsyncMock(return_value=False)
     )
     if stage == "unverified":
-        assert calls == ["audit"] and len(r.issues) == 2 and r.improvement == "skipped"
-        assert all(i.fix_status == "evidence_pending" and not i.fix for i in r.issues)
+        assert calls == ["audit"] and not r.issues and r.improvement == "skipped"
+        assert len(r.pending_checks) == 2
+        assert all(i.reason == "근거 검증 미완료" for i in r.pending_checks)
     else:
         assert calls == ["audit", "improve", "check"]
         (issue,) = r.issues

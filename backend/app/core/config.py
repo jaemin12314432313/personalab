@@ -319,8 +319,8 @@ OBS_SEVERITIES: tuple[str, ...] = (
     "moderate",
     "blocking",
 )  # blocking: 이 사람이라면 여기서 그만둘 만한 수준
-PROMPT_REVISION = "act-2026-12-18.1"
-REVIEW_REVISION = "ux-review-12"
+PROMPT_REVISION = "act-2026-12-18.2"
+REVIEW_REVISION = "ux-review-13"
 REVIEW_JOURNEY_BATCH = 4
 REVIEW_GUIDE_LIMIT = 12
 REVIEW_GUIDE_QUERIES = 24
