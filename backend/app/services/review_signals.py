@@ -14,6 +14,7 @@ from app.core.config import (
 )
 from app.schemas.report import PersonaResultOut, ReviewEvidence, ReviewMetrics, UXReview
 from app.services.browser_journey import public_notice
+from app.services.evidence_rules import positive_only
 from app.services.exploration_outcome import TOOL_LIMIT, interruption
 from app.services.review_views import fingerprint as fingerprint
 from app.services.review_views import page_key as page_key
@@ -42,6 +43,11 @@ class Signal:
             "scenario_guard": self.guarded,
             "visible_controls": [public_notice(x)[:80] for x in self.controls[:6]],
             "next_screen": self.destination,
+            "alert_after_action": public_notice(
+                self.ref.note.partition("화면 알림 “")[2].rstrip("”")
+            ),
+            "action": self.ref.action,
+            "target": public_notice(self.ref.target)[:REVIEW_TEXT_LIMIT],
             "next_action": self.ref.next_action,
         }
 
@@ -163,7 +169,8 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
             o.polarity
             for e in act.events
             for o in e.observations
-            if not interruption(screens.get(e.screen, {}) or {}, o.note)
+            if not (o.polarity == "issue" and positive_only(o.note))
+            and not interruption(screens.get(e.screen, {}) or {}, o.note)
             and not restricted(annotations.get((person.id, e.turn - TURN_NUMBER_OFFSET), {}), o)
         }
         metrics.positive_people += int("good" in reactions)
@@ -261,7 +268,10 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                     special = "scenario"
                     if o:
                         excluded.append(f"{person.id}:{e.turn}:{index}")
-                elif o and interruption(screen, o.note):
+                elif o and (
+                    interruption(screen, o.note)
+                    or (o.polarity == "issue" and positive_only(o.note))
+                ):
                     special = "limited"
                     excluded.append(f"{person.id}:{e.turn}:{index}")
                 signals[signal_id(ref)] = Signal(

@@ -319,8 +319,12 @@ OBS_SEVERITIES: tuple[str, ...] = (
     "moderate",
     "blocking",
 )  # blocking: 이 사람이라면 여기서 그만둘 만한 수준
-PROMPT_REVISION = "act-2026-12-18.2"
-REVIEW_REVISION = "ux-review-13"
+PROMPT_REVISION = "act-2026-12-18.3"
+REVIEW_REVISION = "ux-review-14"
+# 가상 위치가 있는 한국 시장 방문에서 멀리 떨어진 지도 선택을 구분하는 범위.
+MARKET_LOCATION_RADIUS_KM = 5
+EARTH_RADIUS_KM = 6371
+REPEATED_ALERT_LIMIT = 2
 REVIEW_JOURNEY_BATCH = 4
 REVIEW_GUIDE_LIMIT = 12
 REVIEW_GUIDE_QUERIES = 24

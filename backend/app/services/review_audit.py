@@ -5,8 +5,8 @@ import re
 from collections import Counter
 
 from app.core.config import REVIEW_AUDIT_LIMIT, REVIEW_MAX_TOKENS, REVIEW_TEXT_LIMIT
-from app.schemas.report import ReviewCheck
-from app.services import review_guides
+from app.schemas.report import ReviewCheck, ReviewEvidence
+from app.services import evidence_rules, review_guides
 from app.services.llm import FatalLLMError, LLMError, call_llm
 from app.services.review_signals import signal_id
 from app.services.ux_review import issue_area, rank_issue
@@ -21,6 +21,8 @@ pending_reason은 pending이 없으면 빈 문자열, 있으면 부족한 근거
 선행 안내를 읽고 바로 해당 화면으로 간 경우 안내 부재나 순서 실패를 단정하지 않는다.
 현재 선택한 범위 밖의 목록, 카메라 권한, 거주지와 과제 위치 혼동은 앱 결함으로 판단하지 않는다.
 확인 칸을 정상적으로 채운 행동, 긍정, 도구 제약, 제목과 무관한 불편은 두 목록에서 모두 뺀다.
+관찰자가 issue로 썼어도 ‘순서가 분명했다’, ‘현재 상태를 알았다’는 긍정이므로 제외한다.
+선택 이전의 기대를 결과로 인용하지 않는다. 반복 진단은 반복을 겪은 발언만 센다.
 같은 화면이나 같은 버튼이 보였다는 사실은 불편을 뒷받침하지 않는다.
 반응의 불편 대상·내용이 제목과 다르면 제외한다. 누른 대상과 불편 대상은 다를 수 있다.
 빈 입력란은 보기 기능 부재나 입력 실패의 증거가 아니다. 단순 상태를 기능 결함으로 확대하지 않는다.
@@ -148,6 +150,8 @@ def verify(items, signals):
 
 def supported(issue, ref, signals):
     event = signals[signal_id(ref)]
+    if evidence_rules.positive_only(ref.note):
+        return False
     if not event.eligible or not any(
         o["polarity"] == "issue" and o["note"] == ref.note for o in event.observation
     ):
@@ -183,6 +187,37 @@ def state_issue(issue):
     return issue.page, lines[0].strip(), lines[1].strip()
 
 
+def record_warnings(review, results):
+    """재시도는 관찰 사실만 남긴다. 경고의 원인과 이탈 여부는 추정하지 않는다."""
+    for person in results:
+        if not person.act:
+            continue
+        for (screen, target, alert), rows in evidence_rules.repeated_warnings(person.act.events):
+            page = (review.page_by_screen or {}).get(screen, screen)
+            button = next((s for s in target.splitlines() if re.search("[가-힣]", s)), target)
+            review.pending_checks.append(
+                ReviewCheck(
+                    page=page,
+                    label=(review.page_labels or {}).get(page, page),
+                    title=f"{button} · 같은 경고 {len(rows)}회",
+                    reason="선행 조건과 재시도 경로 확인",
+                    evidence=[
+                        ReviewEvidence(
+                            persona_id=person.id,
+                            turn=row.turn,
+                            screen=row.screen,
+                            action=row.action,
+                            target=target,
+                            note=alert,
+                        )
+                        for row in rows
+                    ],
+                )
+            )
+    if review.pending_checks:
+        review.audit_counts["pending"] = len(review.pending_checks)
+
+
 def pending_check(issue, reason, refs):
     return ReviewCheck(
         page=issue.page, label=issue.label, title=issue.title, reason=reason, evidence=refs
@@ -200,21 +235,30 @@ def select(items, answer, signals, stats, used=None, pending=None):
     for key, original in items.items():
         row = answer[key]
         selected = []
+        hold = {}
         for n in dict.fromkeys(row["keep"]):
             ref = original.evidence[n - 1]
             if signal_id(ref) not in used and supported(original, ref, signals):
+                gap = evidence_rules.evidence_gap(original, signals[signal_id(ref)], ref.note)
+                if gap:
+                    hold[n] = gap
+                    continue
                 selected.append(n)
                 used.add(signal_id(ref))
         stats["removed_refs"] += len(original.evidence) - len(selected)
         if not selected:
-            uncertain = [original.evidence[n - 1] for n in dict.fromkeys(row["pending"])]
+            uncertain = [original.evidence[n - 1] for n in dict.fromkeys([*hold, *row["pending"]])]
             uncertain = [
                 ref
                 for ref in uncertain
                 if signal_id(ref) not in used and supported(original, ref, signals)
             ]
             if uncertain and pending is not None:
-                pending.append(pending_check(original, row["pending_reason"], uncertain))
+                pending.append(
+                    pending_check(
+                        original, next(iter(hold.values()), row["pending_reason"]), uncertain
+                    )
+                )
             else:
                 stats["excluded"] += 1
             continue
@@ -411,7 +455,16 @@ def attach_fixes(review, issues, fixes, observed, signals):
         if observed:
             counts["fix_checked"] += 1
             verdict = verdicts[issue.key]
-            if verdict == "reject" or repeats_existing_notice(issue, fix):
+            visible = [
+                text
+                for e in issue.evidence
+                for text in [*e.visible_notices, *signals[signal_id(e)].controls]
+            ]
+            if (
+                verdict == "reject"
+                or evidence_rules.copy_only(fix, visible)
+                or repeats_existing_notice(issue, fix)
+            ):
                 issue.fix_status = "withheld"
                 counts["fix_withheld"] += 1
                 continue

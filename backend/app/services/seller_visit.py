@@ -1,6 +1,10 @@
 """판매자 과제에서 실제 선택값과 등록 뒤의 화면 근거를 한 방문 안에서 대조한다."""
 
+import math
 import re
+
+from app.core.config import EARTH_RADIUS_KM, MARKET_LOCATION_RADIUS_KM
+from app.core.regions import REGION_NAMES, region_name
 
 MARKET = re.compile(r"([가-힣0-9]+시장)(?=에|에서|의|을|으로|인|[ ,.·\n]|$)")
 REGISTER = re.compile(r"상품(?:을\s*사진으로|을)?\s*(?:등록|올리|올려|올릴)")
@@ -14,6 +18,60 @@ MISSING = re.compile(
 )
 CONFIRM = re.compile(r"선택\s*(?:완료|확정)|변경\s*완료|시장\s*설정")
 REGION = re.compile(r"([가-힣]+?)(?:특별시|광역시|특별자치시|특별자치도)\s")
+
+
+COORDS = re.compile(
+    r"위도\s*[:：]?\s*(-?\d+(?:\.\d+)?)\s*[,·/]?\s*경도\s*[:：]?\s*(-?\d+(?:\.\d+)?)"
+)
+SAVE_PIN = re.compile(r"위치(?:로)?\s*(?:등록|저장|확정|선택)")
+
+
+def expected_region(context, market):
+    if not market:
+        return ""
+    aliases = sorted(REGION_NAMES, key=len, reverse=True)
+    match = re.search(
+        r"(?:^|\s)(" + "|".join(aliases) + r")\s+(?:[가-힣]+[시군구]\s+)?" + re.escape(market),
+        context,
+    )
+    return region_name(match[1]) if match else ""
+
+
+def region_matches(expected, actual):
+    if not expected or not actual:
+        return True
+    return region_name(actual) == expected or any(
+        key in actual for key, name in REGION_NAMES.items() if name == expected
+    )
+
+
+def selected_region(controls):
+    for e in controls:
+        if e.get("kind") != "select":
+            continue
+        for option in e.get("options", []):
+            label = option["text"].strip()
+            if option["value"] in e.get("selected_options", []) and (
+                label in REGION_NAMES or label.endswith(("특별시", "광역시", "특별자치도"))
+            ):
+                return label
+    return ""
+
+
+def pin_status(text, location):
+    match = COORDS.search(text)
+    if not match:
+        return ""
+    lat, lng = map(float, match.groups())
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180) or (abs(lat) < 0.001 and abs(lng) < 0.001):
+        return "유효한 지도 위치 미확인"
+    if not location:
+        return ""
+    a, b = math.radians(lat), math.radians(location["latitude"])
+    delta = math.radians(lng - location["longitude"])
+    h = math.sin((a - b) / 2) ** 2 + math.cos(a) * math.cos(b) * math.sin(delta / 2) ** 2
+    distance = 2 * EARTH_RADIUS_KM * math.asin(min(1, math.sqrt(h)))
+    return "가상 위치 주변" if distance <= MARKET_LOCATION_RADIUS_KM else "가상 위치와 다른 지역"
 
 
 def compact(text):
@@ -88,6 +146,10 @@ class SellerVisit:
             )
         )
         self.market = requested_market(context) if self.product or "점포" in context else ""
+        self.expected = expected_region(context, self.market)
+        self.location = scope.get("test_location")
+        self.name_confirmed = False
+        self.pin_pending = False
         self.confirming = False
         self.market_ok = False
         self.region = ""
@@ -124,11 +186,15 @@ class SellerVisit:
         info = {}
         if self.market:
             current = selected_market(controls)
+            if self.expected:
+                info["과제의 점포 지역"] = self.expected
             if current is not None:
-                self.market_ok = False
                 self.confirming = False
                 info["선택된 시장"] = current
                 manual = "직접" in current
+                region = selected_region(controls)
+                if region:
+                    info["선택된 지역"] = region
                 if manual:
                     info["직접 입력 일치"] = manual_match
                 matches = (
@@ -138,33 +204,61 @@ class SellerVisit:
                         re.search(r"(?:^|\s)" + re.escape(self.market) + r"$", current.strip())
                     )
                 )
-                self.region = ""
-                if matches is False:
+                prefix = current.split()[0] if not manual and " " in current else ""
+                mismatch = not region_matches(self.expected, region) or not region_matches(
+                    self.expected, prefix
+                )
+                if mismatch or not matches:
                     blocked.extend(
                         e["id"]
                         for e in controls
                         if e.get("kind") != "select" and CONFIRM.search(e.get("text", ""))
                     )
-                elif matches:
+                else:
                     self.confirming = True
-                    if not manual and " " in current:
-                        self.region = current.split()[0]
-            elif (
-                self.confirming and CONFIRM.search(clicked) and not last.get("browser_alerts")
-            ) or any(
-                re.search(r"(?:^|\s)" + re.escape(self.market) + r"$", m.strip()) for m in messages
-            ):
-                self.market_ok = True
-            if current is None:
-                self.confirming = False
-            if any(e.get("map_surface") for e in controls):
-                region = REGION.search(text)
-                if not self.market_ok or (self.region and region and self.region not in region[1]):
-                    blocked.extend(
-                        e["id"]
-                        for e in controls
-                        if re.search(r"위치(?:로)?\s*(?:등록|저장|확정)", e.get("text", ""))
+                    self.region = prefix or region
+            else:
+                if self.confirming and CONFIRM.search(clicked) and not last.get("browser_alerts"):
+                    self.name_confirmed = True
+                    self.market_ok = not self.location
+                elif not self.location and not self.name_confirmed:
+                    self.market_ok |= any(
+                        re.search(r"(?:^|\s)" + re.escape(self.market) + r"$", m.strip())
+                        and region_matches(
+                            self.expected, m.strip().split()[0] if " " in m.strip() else ""
+                        )
+                        for m in messages
                     )
+                self.confirming = False
+            if self.pin_pending and SAVE_PIN.search(clicked):
+                notices = " ".join(last.get("browser_alerts") or [])
+                if re.search(
+                    r"위치.{0,12}(?:등록|저장)(?:되었|됐|했습니다| 완료)", notices + " " + text
+                ):
+                    self.market_ok = self.name_confirmed
+            self.pin_pending = False
+            if any(e.get("map_surface") for e in controls) or COORDS.search(text):
+                status = pin_status(text, self.location)
+                if status:
+                    info["지도 위치 대조"] = status
+                region = REGION.search(text)
+                wrong = bool(
+                    self.region
+                    and region
+                    and not region_matches(region_name(self.region), region[1])
+                    and not region_matches(region_name(region[1]), self.region)
+                )
+                if (
+                    not (self.name_confirmed or self.market_ok)
+                    or wrong
+                    or status not in ("", "가상 위치 주변")
+                    or (self.location and not status)
+                ):
+                    blocked.extend(e["id"] for e in controls if SAVE_PIN.search(e.get("text", "")))
+                elif status == "가상 위치 주변":
+                    self.pin_pending = True
+            if self.name_confirmed and self.location and not self.market_ok:
+                info["위치 확인"] = "시장명만 확인됨 · 점포 위치 미확인"
             info.update({"지정 시장": self.market, "시장 일치 확인": self.market_ok})
         if self.product:
             self._observe_product(screen, messages, labels, last, clicked, text)
