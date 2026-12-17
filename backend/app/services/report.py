@@ -3,8 +3,8 @@
 DB 를 읽지 않는 순수 함수라 테스트가 쉽다. 읽기는 api/studies.py 가 한다.
 
 act_logs 는 한 줄이 한 턴이다 (services/act/loop.py):
-  click / abandon  턴마다 하나. screen_id 는 그 턴을 시작한 화면
-  complete / stop  끝났을 때 하나. screen_id 는 도착한 화면 (complete 는 목표 화면)
+  조작 / abandon  턴마다 하나. screen_id 는 그 턴을 시작한 화면
+  complete / stop / explored / limited  종료 화면과 결과를 저장한다.
 이동 목적지(to)와 지나간 경로(path)는 따로 저장하지 않으므로 이 순서에서 계산한다.
 """
 
@@ -15,6 +15,8 @@ from app.core.config import (
     ACT_ABANDON,
     ACT_CLICK,
     ACT_COMPLETE,
+    ACT_EXPLORED,
+    ACT_LIMITED,
     ACT_STOP,
     PARTICIPANT_AI,
     PERSONA_ID_PREFIX,
@@ -40,14 +42,19 @@ def display_id(persona) -> str:
 
 def build_act(rows: list, notes: dict | None = None) -> ActResultOut | None:
     """한 페르소나의 act_logs(id 순)를 events·path·end 로. 아직 안 끝났으면 None."""
-    turns = [r for r in rows if r.action in (ACT_CLICK, ACT_ABANDON, "fill", "scroll")]
+    actions = (ACT_CLICK, "fill", "scroll", "hover", "drag", "long_press")
+    turns = [r for r in rows if r.action in (*actions, ACT_ABANDON)]
     last = rows[-1] if rows else None
-    closing = last if last is not None and last.action in (ACT_COMPLETE, ACT_STOP) else None
+    closing = (
+        last
+        if last is not None and last.action in (ACT_COMPLETE, ACT_STOP, ACT_EXPLORED, ACT_LIMITED)
+        else None
+    )
     gave_up = bool(turns) and turns[-1].action == ACT_ABANDON
     if closing is None and not gave_up:
         return None
 
-    # click 다음에 도착한 화면: 다음 턴의 화면, 마지막 click 이면 종료 화면
+    # 조작 후 도착한 화면은 다음 턴의 화면이며, 마지막 조작이면 종료 화면이다.
     arrivals = (
         ([t.screen_id for t in turns[1:]] + [closing.screen_id if closing else None])
         if turns
@@ -60,7 +67,7 @@ def build_act(rows: list, notes: dict | None = None) -> ActResultOut | None:
             action=t.action,
             target=t.target,
             reason=t.reason,
-            to=arrived if t.action in (ACT_CLICK, "fill", "scroll") else None,
+            to=arrived if t.action in actions else None,
             drop_reason=t.drop_reason,
             concern=((notes or {}).get(t.turn) or {}).get("concern"),
             observations=((notes or {}).get(t.turn) or {}).get("observations") or [],
@@ -71,8 +78,14 @@ def build_act(rows: list, notes: dict | None = None) -> ActResultOut | None:
 
     if closing is not None:
         path.append(closing.screen_id)
-        result = "complete" if closing.action == ACT_COMPLETE else "drop"
-        end = ActEndOut(result=result, screen=closing.screen_id, drop_reason=closing.drop_reason)
+        result = "drop" if closing.action == ACT_STOP else closing.action
+        explained = result in (ACT_EXPLORED, ACT_LIMITED)
+        end = ActEndOut(
+            result=result,
+            screen=closing.screen_id,
+            drop_reason=None if explained else closing.drop_reason,
+            reason=closing.reason if explained else None,
+        )
     else:
         end = ActEndOut(
             result="drop", screen=turns[-1].screen_id, drop_reason=turns[-1].drop_reason

@@ -193,7 +193,9 @@ export function comparisonMarkup(a:Study,b:Study){
   }
   for(const g of groups.values()){g.beforeArrived=arrived(a,am,g.screen);g.afterArrived=arrived(b,bm,g.screen);}
   // 방향이 있는 지표만 좋음/나쁨을 칠한다. 방문 페이지·참여 인원·시스템 종료는 개선의 근거가 아니라 중립으로 둔다.
-  const rows:[string,number,number,'up'|'down'|'neutral'][]=[['방문한 페이지',am.visited.size,bm.visited.size,'neutral'],['발견한 문제',am.findings.length,bm.findings.length,'down'],['목표 도달',am.complete.length,bm.complete.length,'up'],['중간에 멈춘 사람',am.dropped.length,bm.dropped.length,'down'],['탐색 마침·횟수까지',am.system.length,bm.system.length,'neutral'],['참여한 사람',am.records.length,bm.records.length,'neutral']];
+  const rows:[string,number,number,'up'|'down'|'neutral'][]=[['방문한 페이지',am.visited.size,bm.visited.size,'neutral'],['발견한 문제',am.findings.length,bm.findings.length,'down'],['목표 도달',am.complete.length,bm.complete.length,'up'],['중간에 멈춘 사람',am.dropped.length,bm.dropped.length,'down'],['시스템 종료',am.system.length,bm.system.length,'neutral'],['참여한 사람',am.records.length,bm.records.length,'neutral']];
+  if(am.explored.length||bm.explored.length) rows.push(['탐색 마침',am.explored.length,bm.explored.length,'neutral']);
+  if(am.limited.length||bm.limited.length) rows.push(['실행 제약',am.limited.length,bm.limited.length,'neutral']);
   const delta=(x:number,y:number,mode:'up'|'down'|'neutral')=>{
     const d=y-x;if(d===0)return '<em class="cmp-delta">변화 없음</em>';
     const arrow=`${d>0?'▲':'▼'} ${Math.abs(d)}`;

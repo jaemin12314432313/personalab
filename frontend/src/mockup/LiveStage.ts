@@ -18,10 +18,10 @@ const actionName=(e?:BrowserEvidence)=>{
  if(e.action.download_started)return '다운로드 시작 확인';
  if(e.action.same_site_popup_followed)return '같은 사이트 새 창 열기';
  return ({click:'클릭',fill:'입력',scroll:'스크롤',hover:'가리키기',drag:'끌어서 놓기',long_press:'길게 누르기',
-  abandon:'탐색 중단',complete:'목표 도달',stop:e.action.drop_reason==='MAX_TURNS'?'횟수까지':'탐색 종료'}[e.action.action||'']||'화면 관찰');
+  explored:'탐색 마침',limited:'실행 제약',abandon:'탐색 중단',complete:'목표 도달',stop:e.action.drop_reason==='MAX_TURNS'?'횟수까지':'탐색 종료'}[e.action.action||'']||'화면 관찰');
 };
 // 타임라인 마커 색: 클릭·입력·중단·목표·횟수까지를 한눈에 구분한다(세션 재생기의 이벤트 마커와 같은 읽는 법)
-const markerKind=(e:BrowserEvidence,last:boolean,result?:string)=>e.action.status==='failed'?'fail':e.action.action==='abandon'?'stop':(e.action.action==='complete'||(last&&result==='complete'))?'goal':e.action.action==='stop'?'sys':e.action.action==='fill'?'fill':'step';
+const markerKind=(e:BrowserEvidence,last:boolean,result?:string)=>e.action.status==='failed'?'fail':e.action.action==='abandon'?'stop':(e.action.action==='complete'||(last&&result==='complete'))?'goal':['stop','limited','explored'].includes(e.action.action||'')?'sys':e.action.action==='fill'?'fill':'step';
 const imageSource=(value?:string)=>value&&(/^(data:image\/(jpeg|png|webp);base64,|\/api\/runs\/\d+\/evidence\/\d+\/image(?:\?|$))/.test(value))?value:'';
 const IMAGE_WAIT_MS=7000,REPLAY_MS=1500;
 type Frame={node:HTMLElement;image:HTMLImageElement;buffer:HTMLImageElement;requested:string;record?:BrowserEvidence;pending?:BrowserEvidence;loading:boolean;error:boolean;token:number;timer?:ReturnType<typeof setTimeout>};
@@ -236,10 +236,11 @@ export function mountLiveStage(host:HTMLElement){
   controls.textContent=follow?(personWaiting?'실시간 따라가는 중':'마지막 기록'):'최신 화면으로 →';
   { const rs=(study.results||[]).filter(r=>r.act),total=study.personas.length;
     const terminal=finishedPeople.size,finished=study.status==='done'||study.status==='failed';
+    const explored=rs.filter(r=>outcome(r)==='explored').length,limited=rs.filter(r=>outcome(r)==='limited').length;
     const done=rs.filter(r=>outcome(r)==='complete').length,stopped=rs.filter(r=>outcome(r)==='drop').length,wrapped=rs.filter(r=>outcome(r)==='system').length;
     const remaining=Math.max(0,total-terminal-errors.size),going=finished?0:remaining,lost=finished?remaining:0;
     const chip=(label:string,value:number,kind:string)=>`<div class="ls-stat" data-k="${kind}"><b>${value}</b><span>${label}</span></div>`;
-    const m=chip('탐색 중·대기',going,'run')+chip('끝까지 간 사람',done,'good')+chip('중간에 멈춘 사람',stopped,'bad')+chip('탐색 마침',wrapped,'end')+(errors.size?chip('실행 오류',errors.size,'bad'):'')+(lost?chip('종료 기록 누락',lost,'bad'):'');
+    const m=chip('탐색 중·대기',going,'run')+chip('끝까지 간 사람',done,'good')+chip('중간에 멈춘 사람',stopped,'bad')+chip('시스템 종료',wrapped,'end')+(explored?chip('탐색 마침',explored,'good'):'')+(limited?chip('실행 제약',limited,'end'):'')+(errors.size?chip('실행 오류',errors.size,'bad'):'')+(lost?chip('종료 기록 누락',lost,'bad'):'');
     const box=el('.ls-stats');if(box.innerHTML!==m)box.innerHTML=m;
     el('[data-ls-count]').textContent=`${terminal} / ${total}명 종료`;
     const pct=total?Math.round(terminal/total*100):0;

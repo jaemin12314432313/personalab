@@ -22,6 +22,8 @@ from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 from app.core.config import (
+    ACT_EXPLORED,
+    ACT_LIMITED,
     BROWSER_ACTION_READY_MS,
     BROWSER_CONFIRMATION_MAX_CHARS,
     BROWSER_CONFIRMATION_TIMEOUT_SEC,
@@ -46,7 +48,7 @@ from app.core.config import (
     OBS_SEVERITIES,
     settings,
 )
-from app.services import browser_journey, test_photo
+from app.services import browser_journey, exploration_outcome, test_photo
 from app.services.llm import (
     FatalLLMError,
     LLMError,
@@ -658,7 +660,8 @@ OBSERVE = r"""({max,textLimit,snapshot,readMessages}) => {
    visible_messages.push(text.slice(0,textLimit-total));total+=text.length;
   }
  }
- return {label:document.title||location.hostname,description:document.body?.innerText.slice(0,textLimit)||'',dialog_description:dialog?.innerText.slice(0,textLimit)||'',url:location.href,elements,viewport:{width:innerWidth,height:innerHeight},scroll:Math.round(scrollY),inner_scroll,can_scroll_down,can_scroll_up,visible_messages};
+ const busy=readMessages && Array.from(document.querySelectorAll('[aria-busy="true"],progress:not([value])')).some(e=>visible(e) && e.getBoundingClientRect().bottom>0 && e.getBoundingClientRect().top<innerHeight);
+ return {busy,label:document.title||location.hostname,description:document.body?.innerText.slice(0,textLimit)||'',dialog_description:dialog?.innerText.slice(0,textLimit)||'',url:location.href,elements,viewport:{width:innerWidth,height:innerHeight},scroll:Math.round(scrollY),inner_scroll,can_scroll_down,can_scroll_up,visible_messages};
 }"""  # noqa: E501
 
 OBSERVE = OBSERVE.replace("__VISIBILITY__", DOM_VISIBILITY)
@@ -677,6 +680,8 @@ async def observe_structure(page, *, read_messages=False):
         OBSERVE,
         {"max": BROWSER_MAX_ELEMENTS, "textLimit": BROWSER_MAX_TEXT, "readMessages": read_messages},
     )
+    if not screen.get("busy"):
+        screen.pop("busy", None)
     if not read_messages:
         screen.pop("visible_messages", None)
     state = state_fingerprint(screen)
@@ -956,6 +961,10 @@ def decide_browser(persona, task, screen, image, history):
         actions = ["click"]
     else:
         actions = ["scroll", "abandon"] if can_scroll else ["abandon"]
+        if screen.get("observed_limit"):
+            actions.append(ACT_LIMITED)
+        if screen.get("can_finish_visit"):
+            actions.append(ACT_EXPLORED)
         if screen.get("can_scroll_up"):
             actions.append("scroll_up")
         if screen.get("can_go_back"):
@@ -1021,6 +1030,12 @@ def decide_browser(persona, task, screen, image, history):
                 not isinstance(o["element_id"], str) or o["element_id"] not in by_id
             ):
                 return "관찰한 요소는 현재 보이는 요소 id 또는 null을 선택하세요."
+        if out.get("action") in (ACT_EXPLORED, ACT_LIMITED):
+            if any(out.get(k) is not None for k in ("target", "value", "drop_reason")):
+                return "탐색 마침에는 대상, 값, 이탈 사유가 없습니다."
+            if observations or not str(out.get("reason") or "").strip():
+                return "마침은 관찰 없이 이미 확인한 내용을 이유에 남겨야 합니다."
+            return None
         if out.get("action") == "abandon":
             return None if out.get("drop_reason") in DROP_REASONS else "이탈 코드 확인"
         if out.get("drop_reason") is not None:
@@ -1127,6 +1142,20 @@ def decide_browser(persona, task, screen, image, history):
         "시각·인상은 이미지에서 보이는 구체적 요소와 연결할 수 있을 때만 "
         "쓴다. 요소를 조작할 때만 target에 해당 id를 쓴다."
     )
+    if ACT_LIMITED in actions:
+        system += (
+            "observed_limit는 실행 환경에 관한 단서다. 이 제약 때문에 필요한 행동이 실제로 "
+            "불가능하고 다른 진행 방법도 없을 때만 limited를 고른다. reason에 막힌 행동을 "
+            "적고 observations는 비운다. 불편이나 개인정보 우려로 포기하면 abandon이다. "
+        )
+    if ACT_EXPLORED in actions:
+        system += (
+            "전반 탐색에서 이 사람이 알아보려던 내용을 실제로 확인하고 더 할 일이 없으면 "
+            "explored를 선택할 수 있다. 모든 기능을 다 썼다는 뜻은 아니다. "
+            "reason에 실제로 본 결과와 마치는 이유를 적고 observations는 비운다. "
+            "아직 처리할 선행 조건, 진행 중인 입력, 결과 대기, 미해결된 막힘이 있거나 "
+            "새 관찰을 남겨야 하면 마치지 않는다. 어려워서 그만두면 abandon이다. "
+        )
     if any(e.get("map_surface") for e in visible):
         system += (
             "map_surface는 지도에서 현재 보이는 중앙 지점을 눌러 볼 수 있는 영역이다. "
@@ -1454,6 +1483,7 @@ async def explore(
     visits = {}
     history = []
     general = site_mode(scope)
+    progress = exploration_outcome.VisitProgress()
     authorized = is_authorized_test_source(source)
     signup_values = {}
     account_state = "new"
@@ -1550,6 +1580,14 @@ async def explore(
             choices = signup_view(screen, account_state) if signup_values else screen
             account_state = choices.get("account_state", account_state)
             choices = memory.view({**choices, "visible_messages": visible_messages}, turn, history)
+            if limit := exploration_outcome.observed_limit(
+                {**choices, "visible_messages": visible_messages}
+            ):
+                choices["observed_limit"] = limit
+            if general and progress.observe(
+                {**choices, "visible_messages": visible_messages}, history
+            ):
+                choices["can_finish_visit"] = True
             try:
                 decision = await asyncio.to_thread(decide, persona, task, choices, image, history)
             except FatalLLMError:
@@ -1566,6 +1604,35 @@ async def explore(
             if await cancelled():
                 raise BrowserCancelled("사용자가 실행을 취소했습니다.")
             action = decision["action"]
+            if action in (ACT_EXPLORED, ACT_LIMITED, "abandon"):
+                reason = browser_journey.public_notice(
+                    str(decision.get("reason") or ""), memory.private
+                )
+                limit = exploration_outcome.interruption(
+                    {**choices, "visible_messages": visible_messages}, reason
+                )
+                if action == ACT_LIMITED:
+                    limit = choices.get("observed_limit")
+                    if not limit or not reason:
+                        raise BrowserError("실행 제약을 확인할 수 없습니다.")
+                if action == ACT_EXPLORED and not (
+                    general and choices.get("can_finish_visit") and reason
+                ):
+                    raise BrowserError("아직 전반 탐색을 마칠 근거가 없습니다.")
+                if limit or action == ACT_EXPLORED:
+                    ending = ACT_LIMITED if limit else ACT_EXPLORED
+                    detail = f"{limit} · {reason}" if limit else reason
+                    row = dict(
+                        turn=turn,
+                        screen_id=screen["id"],
+                        action=ending,
+                        target=None,
+                        reason=detail,
+                        drop_reason=None,
+                    )
+                    await save(turn, screen, image, {"action": ending, "reason": detail}, row)
+                    rows.append(row)
+                    break
             target = None
             target_id = decision.get("target")
             if action == "fill" and isinstance(decision.get("value"), str):
@@ -1654,6 +1721,16 @@ async def explore(
                         {
                             **{k: v for k, v in decision.items() if k != "value"},
                             "status": "failed",
+                            "stage": "policy"
+                            if blocked.stop_count > before
+                            or (
+                                isinstance(exc, BrowserError)
+                                and any(
+                                    t in reason
+                                    for t in ("데이터 변경 가능성", "허용된 테스트", "허용 범위 밖")
+                                )
+                            )
+                            else "control",
                             "error": reason,
                         },
                         None,

@@ -238,25 +238,7 @@ async def review_run(
     if any(issue.guideline for issue in review.issues) or any(j.guideline for j in review.journeys):
         review.corpus = uiux_rag.get_index().version
     if review.evaluation in ("ready", "partial") and review.issues and not fatal:
-        review.improvement = "ready"
-        for i in range(0, len(review.issues), REVIEW_MAX_ISSUES):
-            if await cancelled():
-                raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
-            issues = review.issues[i : i + REVIEW_MAX_ISSUES]
-            try:
-                kwargs = {"journeys": review.journeys} if review.journeys else {}
-                fixes = await asyncio.to_thread(ux_improve.improve, issues, signals, **kwargs)
-                for issue in issues:
-                    issue.fix = fixes[issue.key]
-                if any(f.reference for f in fixes.values()):
-                    review.corpus = uiux_rag.get_index().version
-            except Exception as error:
-                review.improvement = "failed"
-                log.warning("UX 개선안 생성 실패 run_id=%s type=%s", run.id, type(error).__name__)
-                if isinstance(error, FatalLLMError):
-                    fatal = True
-                    break
-        if not fatal and observed and any(issue.support == "reaction" for issue in review.issues):
+        if observed and any(issue.support == "reaction" for issue in review.issues):
             if await cancelled():
                 raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
             try:
@@ -264,7 +246,40 @@ async def review_run(
             except Exception as error:
                 fatal = isinstance(error, FatalLLMError)
                 review.audit = "failed"
+                for issue in review.issues:
+                    if issue.support == "reaction":
+                        issue.fix_status = "evidence_pending"
                 log.warning("UX 대조 실패 run_id=%s type=%s", run.id, type(error).__name__)
+        review_audit.filter_guides(review)
+        checked = [issue for issue in review.issues if issue.fix_status != "evidence_pending"]
+        if fatal:
+            checked = []
+        if checked:
+            review.improvement = "ready"
+        for i in range(0, len(checked), REVIEW_MAX_ISSUES):
+            if await cancelled():
+                raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+            issues = checked[i : i + REVIEW_MAX_ISSUES]
+            try:
+                kwargs = {"journeys": review.journeys} if review.journeys else {}
+                fixes = await asyncio.to_thread(ux_improve.improve, issues, signals, **kwargs)
+                if await cancelled():
+                    raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+                await asyncio.to_thread(
+                    review_audit.attach_fixes, review, issues, fixes, bool(observed)
+                )
+                if any(i.fix and i.fix.reference for i in issues):
+                    review.corpus = uiux_rag.get_index().version
+            except browser.BrowserCancelled:
+                raise
+            except Exception as error:
+                for item in issues:
+                    item.fix_status = "unchecked"
+                review.improvement = "failed"
+                log.warning("UX 개선안 생성 실패 run_id=%s type=%s", run.id, type(error).__name__)
+                if isinstance(error, FatalLLMError):
+                    fatal = True
+                    break
         review_audit.filter_guides(review)
     if enabled and not fatal and meta is not None:
         if await cancelled():

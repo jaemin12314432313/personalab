@@ -7,7 +7,7 @@ import {comparisonGroups,representativeNotes,exploration,journeyRows} from './Re
 import {screenInsights} from './ElementAnalysis';
 import {getDecision} from './ReportDecision';
 import {evidenceRect} from './ReportDashboard';
-import {esc,shortLabel,reviewAudit,visibleIssue} from './ReportDetailUI';
+import {esc,shortLabel,reviewAudit,visibleIssue,proposalStatus} from './ReportDetailUI';
 import './review-paper.css';
 
 type Summary=ReturnType<typeof analyzeReport>;
@@ -29,7 +29,7 @@ function summary(s:Study,r:UXReview,m:Summary,f:Feedback){
   const issues=featured.map(q=>{
     const {exposed}=f.screens.scope(q);
     return `<tr><th>${esc(q.label)}<b>${esc(q.title)}</b></th>
-      <td>${q.affected} / ${exposed}명${bar(q.affected,exposed)}</td><td>${esc(q.fix?.change||q.fix?.steps?.[0]||'제안 미작성')}</td></tr>`;
+      <td>${q.affected} / ${exposed}명${bar(q.affected,exposed)}</td><td>${esc(q.fix?.change||q.fix?.steps?.[0]||proposalStatus(q))}</td></tr>`;
   }).join('');
   const drops=m.dropped.slice(0,3).map(person=>{
     const event=person.act.events.at(-1);
@@ -46,7 +46,7 @@ function summary(s:Study,r:UXReview,m:Summary,f:Feedback){
     <div class="eyebrow">${executionState(s).partial?'부분 실행 기록':'AI 페르소나 테스트'}</div>
     <h1>${esc(studyTitle(s))}</h1><p>${esc(s.task)}</p>
     <div class="figures">${kpi.map(([key,val])=>`<div>${key}<b>${val}</b></div>`).join('')}</div>
-    <p class="note">목표 도달 ${m.complete.length}명　·　시스템 종료 ${m.system.length}명　·　자발적 이탈 ${m.dropped.length}명　·　기록 없음 ${m.pending.length}명</p>
+    <p class="note">목표 도달 ${m.complete.length}명${m.explored.length?`　·　탐색 마침 ${m.explored.length}명`:''}${m.limited.length?`　·　실행 제약 ${m.limited.length}명`:''}　·　시스템 종료 ${m.system.length}명　·　자발적 이탈 ${m.dropped.length}명　·　기록 없음 ${m.pending.length}명</p>
     ${issues?`<h3>${focus.length?'우선 수정':'주요 개선 후보'} <small>${featured.length}건 · 관련 인원 / 화면 분석 인원</small></h3>
     ${table(['화면과 문제','관련 인원','개선 방향'],issues,'highlights')}`:''}
     ${drops?`<h3>이탈한 순간 <small>${m.dropped.length>3?'대표 3명':m.dropped.length+'명'} · 종료 시점의 기록</small></h3>
@@ -85,7 +85,7 @@ function issueCard(s:Study,r:UXReview,q:ReviewIssue,f:Feedback){
     <div class="case">${capture}<div class="case-text">
       ${observation?`<div class="quote">“${esc(observation)}”<small>${detail}</small></div>`:''}
       ${row('원인 가설',esc(q.hypothesis))}
-      ${row('개선 제안',proposal||'제안 미작성','change')}
+      ${row('개선 제안',proposal||proposalStatus(q),'change')}
       ${row('수정 후 확인',esc(q.fix?.retest),'check')}
       ${follow.n?`<p class="trace">첫 관찰 이후　계속 ${follow.moved}명　·　바로 이탈 ${follow.stopped}명　·　기타 종료 ${follow.ended}명${follow.dropped>follow.stopped?`　(계속한 뒤 이탈 ${follow.dropped-follow.stopped}명)`:''}</p>`:''}
       ${criteria?`<small>평가 기준　${criteria}</small>`:''}
@@ -170,7 +170,7 @@ function personaChapter(s:Study,r:UXReview,f:Feedback){
     const age=person?.attributes.profile.age,drop=outcome(record)==='drop';
     return `<tr><th>${esc(record?.persona_id||(person?personaId(person):id))}<small>${age?esc(age)+'세　':''}${act?act.events.length+'회':''}</small></th>
       ${cell('issue')}${cell('good')}<td class="${drop?'loss':''}">${esc(state(record))}<small>${act?label(f,act.end.screen||act.events.at(-1)?.screen):''}</small>
-      ${drop?esc(dropLabel(act?.end.drop_reason)):''}</td></tr>`;
+      ${drop?esc(dropLabel(act?.end.drop_reason)):esc(act?.end.reason)}</td></tr>`;
   }).join('');
   return `${comparisonsTable?`<h3>특성별 탐색 종료 결과 <small>불편 언급 인원 / 해당 화면 분석 인원</small></h3>
     ${table(['비교 기준','분석','평균 행동','자발적 이탈',...problems.map(p=>esc(p.issue.title))],comparisonsTable,'bands')}

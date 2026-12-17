@@ -3,18 +3,20 @@ import { ageBand, browserReport, dropLabel, goalFlow, outcome, screenTitle, type
 import { siteCoverage, siteMode } from './SiteCoverage';
 
 type Model = ReturnType<typeof analyzeReport>;
-type Status = 'complete' | 'drop' | 'limit' | 'system' | 'error' | 'pending';
+type Status = 'complete' | 'explored' | 'limited' | 'drop' | 'limit' | 'system' | 'error' | 'pending';
 type Counts = Record<Status, number>;
 
 const RESULTS = [
   { key: 'complete', label: '목표 도달' },
+  { key: 'explored', label: '탐색 마침' },
+  { key: 'limited', label: '실행 제약' },
   { key: 'drop', label: '자발적 이탈' },
   { key: 'limit', label: '횟수 제한' },
   { key: 'system', label: '시스템 종료' },
   { key: 'error', label: '실행 오류' },
   { key: 'pending', label: '결과 없음' },
 ] as const;
-const blank = (): Counts => ({ complete: 0, drop: 0, limit: 0, system: 0, error: 0, pending: 0 });
+const blank = (): Counts => ({ complete: 0, explored: 0, limited: 0, drop: 0, limit: 0, system: 0, error: 0, pending: 0 });
 const percent = (count: number, total: number) => `${Math.round(count / total * 100)}%`;
 const esc = (value: string) => value.replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!,
@@ -50,7 +52,7 @@ function collectOutcomes(study: Study, model: Model) {
   const pending = new Set(model.pending);
   const urls = new Map<string, string>();
   const addEnding = (screen: string | null | undefined, status: Status) => {
-    if (status === 'complete' || status === 'pending') return;
+    if (status === 'explored' || status === 'complete' || status === 'pending') return;
     const id = screen ?? '';
     const counts = endings.get(id) ?? blank();
     counts[status]++;
@@ -133,7 +135,7 @@ export function liveOutcomesMarkup(study: Study, model: Model) {
     drops.set(label, (drops.get(label) ?? 0) + 1);
   }
   const reasons = [...drops].sort((a, b) => b[1] - a[1]).map(([label, count]) => `${label} ${count}명`).join(' · ');
-  const exitCounts = [...endings].map(([id, counts]) => ({ id, counts, total: counts.drop + counts.limit + counts.system + counts.error }))
+  const exitCounts = [...endings].map(([id, counts]) => ({ id, counts, total: counts.drop + counts.limit + counts.system + counts.limited + counts.error }))
     .sort((a,b) => b.total - a.total);
   const exitRows = exitCounts.map(({ id, counts, total: ended }) =>
     `<li><div><b>${esc(title(id))}</b><strong>${ended}명</strong></div>${splitBar(counts)}<small>${breakdown(counts)}</small></li>`,
