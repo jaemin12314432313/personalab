@@ -11,12 +11,23 @@ from app.repositories import workflow, workspace
 ACTIVE = {"queued", "running", "pausing"}
 
 
+def has_pending_snapshot(site_map):
+    return bool(
+        site_map.get("pending_actions")
+        or any(p["state"] == "pending" for p in site_map.get("pages", ()))
+    )
+
+
 def now():
     return datetime.now(UTC).isoformat()
 
 
 def public_source(source):
-    result = {k: deepcopy(v) for k, v in source.items() if k != "files" and not k.startswith("_")}
+    result = {
+        k: deepcopy(v)
+        for k, v in source.items()
+        if k not in ("files", "run_meta") and not k.startswith("_")
+    }
     if "exploration" in result:
         result["exploration"] = public_job(result["exploration"])
     return result
@@ -93,12 +104,25 @@ async def request(session, study_id, action, new_job, extend, expected_job=None)
     job = source.get("exploration")
     if expected_job and (not job or job.get("id") != expected_job):
         raise ValueError("저장된 연결이 바뀌었어요. 주소를 다시 연결해 최신 탐색을 시작하세요.")
+    if action == "begin" and (not job or job["status"] != "ready"):
+        saved = source.get("site_map") or {}
+        if not (
+            job
+            and job["status"] == "done"
+            and saved.get("mode") == "snapshot"
+            and has_pending_snapshot(saved)
+        ):
+            await session.commit()
+            return source
+        action = "resume"
     if action == "pause":
         if job and job["status"] in ACTIVE:
             job["status"] = "paused" if job["status"] == "queued" else "pausing"
             job["reason"] = "user_pause"
     elif job and job["status"] in ACTIVE:
         pass
+    elif job and job["status"] == "ready":
+        job["status"] = "queued"
     elif action == "resume" and job and job.get("mode") != "snapshot":
         # 사용자가 명시적으로 이어갈 때만 예전 조작 탐색을 새 이미지 수집으로 바꾼다.
         job = new_job()
@@ -106,9 +130,21 @@ async def request(session, study_id, action, new_job, extend, expected_job=None)
         source.pop("preflight", None)
         source.pop("site_map", None)
     elif action == "resume" and job:
-        remaining = any(
-            p["state"] == "pending" for p in source.get("site_map", {}).get("pages", [])
-        )
+        saved = source.get("site_map") or {}
+        # 자동 재확인 도입 전에 끝난 수집도 기존 캡처를 보존한 채 이어갈 수 있다.
+        if saved.get("mode") == "snapshot":
+            retry = [
+                a
+                for a in saved.get("actions", ())
+                if a["status"] == "missing" and not a.get("recheck")
+            ]
+            if retry:
+                for item in retry:
+                    item.update(status="pending", recheck=True)
+                job["pending_actions"] = saved["pending_actions"] = sum(
+                    a["status"] == "pending" for a in saved["actions"]
+                )
+        remaining = has_pending_snapshot(saved)
         if job["status"] == "done" and not remaining:
             raise ValueError(
                 "발견한 주소의 이미지 수집을 마쳤습니다. 다시 수집하려면 새로 시작하세요."
@@ -221,9 +257,9 @@ async def update(
         states=sum(bool(p.get("image")) for p in sm.get("pages", []))
         if image_mode
         else len(pf.get("states", [])),
-        pending_actions=0 if image_mode else pf.get("pending_actions", 0),
-        attempts=0 if image_mode else pf.get("attempts", 0),
-        clicks=0 if image_mode else pf.get("clicks", 0),
+        pending_actions=(sm if image_mode else pf).get("pending_actions", 0),
+        attempts=sm.get("attempts", 0) if image_mode else pf.get("attempts", 0),
+        clicks=sm.get("clicks", 0) if image_mode else pf.get("clicks", 0),
         pages_found=len(sm.get("pages", [])),
         pages_checked=sum(p["state"] == "loaded" for p in sm.get("pages", [])),
         pages_failed=sum(p["state"] == "error" for p in sm.get("pages", [])),

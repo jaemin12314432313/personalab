@@ -152,8 +152,7 @@ def prepare_panel(path: Path, source_commit: str, viewer: dict | None = None) ->
                 "marital": row.get("marital"),
             },
             "card_text": card,
-            # AI가 이 사람에 대해 아는 화면 행동 문장(서술·이름 제외).
-            # 고객 화면의 "AI가 아는 내용"에 쓴다
+            # 원본 카드에서 분리한 행동 문장을 내부 속성으로 보존한다.
             **({"behavior_lines": behavior_lines} if behavior_lines else {}),
             # 설계자가 쓴 행동 규칙(데이터 아님). card_text 끝에도 들어 있어 AI가 그대로 받는다
             **({"rule_lines": rule_lines} if rule_lines else {}),

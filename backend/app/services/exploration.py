@@ -7,6 +7,7 @@ from uuid import uuid4
 from app.core import config as c
 from app.core.db import SessionLocal
 from app.repositories import exploration as repo
+from app.repositories import workflow
 from app.services import browser, snapshots
 
 _tasks = {}
@@ -39,10 +40,10 @@ def extend(value):
     return new
 
 
-def new_job():
+def new_job(*, status="queued"):
     return {
         "id": uuid4().hex,
-        "status": "queued",
+        "status": status,
         "mode": "snapshot",
         "phase": "pages",
         "version": 1,
@@ -60,6 +61,13 @@ def new_job():
     }
 
 
+def completed_snapshot_work(site_map):
+    return sum(page["state"] != "pending" for page in site_map.get("pages", ())) + sum(
+        (action["status"] != "pending") + bool(action.get("recheck"))
+        for action in site_map.get("actions", ())
+    )
+
+
 async def _run_job(study_id, job_id, session_factory):
     token = uuid4().hex
     stop = _stops.setdefault(job_id, asyncio.Event())
@@ -68,13 +76,15 @@ async def _run_job(study_id, job_id, session_factory):
             return
         async with session_factory() as session:
             source = await repo.claim(session, study_id, job_id, token)
+            current = await workflow.get(session, study_id) if source else None
+            test_location = current.scope_json.get("test_location") if current else None
         if not source:
             return
         job = source["exploration"]
         previous = job.get("elapsed_seconds", 0)
         started = monotonic()
         bounds = job["budget"]
-        current_map = None
+        current_map = source.get("site_map") or {}
 
         def elapsed():
             return round(previous + monotonic() - started, 2)
@@ -100,27 +110,56 @@ async def _run_job(study_id, job_id, session_factory):
                 stop.set()
 
         async def pages_progress(result):
-            nonlocal current_map
-            current_map = result
             await save(site_map=result, fields={"phase": "pages"})
 
         try:
-            remaining = max(0.1, min(c.SNAPSHOT_TIME_STEP, bounds["seconds"] - previous))
-            current_map = await snapshots.collect(
-                source,
-                source.get("viewport", "desktop"),
-                checkpoint=source.get("site_map"),
-                on_progress=pages_progress,
-                should_pause=paused,
-                max_pages=bounds["pages"],
-                timeout=remaining,
-            )
+            stop_reason = None
+            while True:
+                completed = completed_snapshot_work(current_map)
+                remaining = max(0.1, min(c.SNAPSHOT_TIME_STEP, bounds["seconds"] - elapsed()))
+                current_map = await snapshots.collect(
+                    source,
+                    source.get("viewport", "desktop"),
+                    checkpoint=current_map or None,
+                    on_progress=pages_progress,
+                    should_pause=paused,
+                    max_pages=bounds["pages"],
+                    timeout=remaining,
+                    test_location=test_location,
+                )
+                if (
+                    current_map.get("paused")
+                    or await paused()
+                    or not repo.has_pending_snapshot(current_map)
+                ):
+                    break
+                if completed_snapshot_work(current_map) <= completed or current_map.get("error"):
+                    stop_reason = "snapshot_stalled"
+                    break
+                if (
+                    elapsed() >= c.EXPLORATION_MAX_SECONDS
+                    or current_map.get("attempts", 0) >= c.EXPLORATION_MAX_ATTEMPTS
+                    or current_map.get("clicks", 0) >= c.EXPLORATION_MAX_CLICKS
+                ):
+                    stop_reason = "snapshot_budget_limit"
+                    break
+                try:
+                    bounds = extend(bounds)
+                except ValueError:
+                    stop_reason = "snapshot_budget_limit"
+                    break
+                await save(site_map=current_map, fields={"budget": bounds})
+                if await paused():
+                    break
             if await paused() or current_map.get("paused"):
                 status = "paused"
                 reason = _stop_reasons.get(job_id, "user_pause")
             elif not any(p.get("image") for p in current_map["pages"]):
                 status = "failed"
                 reason = "capture_unavailable"
+            elif stop_reason:
+                status = "limited"
+                reason = stop_reason
             else:
                 status = "done"
                 reason = "snapshot_ready"
@@ -203,6 +242,8 @@ def blocking_reason(source, scope):
     job = source.get("exploration")
     if not job:
         return None
+    if job["status"] == "ready":
+        return "화면 확인 단계에서 화면 수집을 시작해 주세요."
     if job["status"] in ("queued", "running", "pausing"):
         return "구조 탐색이 진행 중입니다. 완료한 뒤 다음 단계로 이동하세요."
     if (

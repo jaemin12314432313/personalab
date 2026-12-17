@@ -1,0 +1,17 @@
+# Gradient
+URL: /foundations/gradient
+Source: https://github.com/daangn/seed-design/blob/dev/docs/content/foundations/gradient.mdx
+
+그라디언트는 배경과 아이콘 등에서 입체감이나 AI 기능을 표현할 때 사용하는 색상 토큰입니다.
+
+## Gradient Stops
+
+| Token | theme-light | theme-dark |
+| --- | --- | --- |
+| $gradient.fade-mask | [{"color":"#00000000","position":0},{"color":"#00000003","position":0.08},{"color":"#00000005","position":0.16},{"color":"#0000000d","position":0.22},{"color":"#00000014","position":0.29},{"color":"#00000021","position":0.35},{"color":"#0000002e","position":0.41},{"color":"#00000040","position":0.47},{"color":"#00000052","position":0.53},{"color":"#00000066","position":0.59},{"color":"#0000007a","position":0.65},{"color":"#00000094","position":0.71},{"color":"#000000ab","position":0.78},{"color":"#000000c7","position":0.84},{"color":"#000000e3","position":0.92},{"color":"#000000ff","position":1}] | [{"color":"#00000000","position":0},{"color":"#00000003","position":0.08},{"color":"#00000005","position":0.16},{"color":"#0000000d","position":0.22},{"color":"#00000014","position":0.29},{"color":"#00000021","position":0.35},{"color":"#0000002e","position":0.41},{"color":"#00000040","position":0.47},{"color":"#00000052","position":0.53},{"color":"#00000066","position":0.59},{"color":"#0000007a","position":0.65},{"color":"#00000094","position":0.71},{"color":"#000000ab","position":0.78},{"color":"#000000c7","position":0.84},{"color":"#000000e3","position":0.92},{"color":"#000000ff","position":1}] |
+| $gradient.glow-magic | [{"color":"#fef6f7","position":0},{"color":"#fef0e7","position":0.8},{"color":"#f9f7f5","position":1}] | [{"color":"#2d252d","position":0},{"color":"#3a312b","position":0.8},{"color":"#333232","position":1}] |
+| $gradient.glow-magic-pressed | [{"color":"#fbf0f2","position":0},{"color":"#ffe8db","position":0.8},{"color":"#f5f2ef","position":1}] | [{"color":"#3e333e","position":0},{"color":"#51453e","position":0.8},{"color":"#434242","position":1}] |
+| $gradient.highlight-magic | [{"color":"#ff6600","position":0.2},{"color":"#d25aca","position":1}] | [{"color":"#ff6600","position":0.2},{"color":"#d25aca","position":1}] |
+| $gradient.highlight-magic-pressed | [{"color":"#e14f00","position":0.2},{"color":"#ae58bf","position":1}] | [{"color":"#ff9e65","position":0.2},{"color":"#e89bee","position":1}] |
+| $gradient.shimmer-magic | [{"color":"#fff9f500","position":0},{"color":"#fff9f5cc","position":0.46},{"color":"#fff9f5cc","position":0.54},{"color":"#fff9f500","position":1}] | [{"color":"#fff9f500","position":0},{"color":"#fff9f51a","position":0.46},{"color":"#fff9f51a","position":0.54},{"color":"#fff9f500","position":1}] |
+| $gradient.shimmer-neutral | [{"color":"#ffffff00","position":0},{"color":"#ffffffab","position":0.46},{"color":"#ffffffab","position":0.54},{"color":"#ffffff00","position":1}] | [{"color":"#ffffff00","position":0},{"color":"#ffffff1a","position":0.46},{"color":"#ffffff1a","position":0.54},{"color":"#ffffff00","position":1}] |

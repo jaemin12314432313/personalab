@@ -1,0 +1,109 @@
+# Tabs
+URL: /components/tabs
+Source: https://github.com/daangn/seed-design/blob/dev/docs/content/components/tabs.mdx
+
+한 화면 내에서 콘텐츠를 탭 단위로 구분하여 전환할 수 있는 컴포넌트입니다.
+
+## Anatomy
+
+![Tabs의 Anatomy 이미지 (Line Type)](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/109b0f9d-f5ac-4e68-9a80-79ca0402bb1e)
+
+![Tabs의 Anatomy 이미지 (Chip Type)](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/e6101e13-eea4-41b4-9196-81bbd2830c5d)
+
+Tabs는 Label이 있는 Tab Item의 모음으로 구성되어 있습니다. Tab Item에는 필요에 따라 [Notification Badge](/components/notification-badge)를 표시할 수 있습니다.
+
+## Properties
+
+### Variant
+
+![Tabs의 Variant Property - Line Type과 Chip Type](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/6e3fa1b2-c47f-4cac-b4f8-8bcefc983820)
+
+Tabs 컴포넌트는 두 가지 타입으로 구성되어 있습니다.
+
+| Type     | 스타일/레이아웃                                                                 |
+| -------- | EXAMPLE |
+| **Line** | Fill 레이아웃 (Tab Item을 꽉 차게 표시), Hug 레이아웃 (레이블 길이에 맞게 표시) |
+| **Chip** | Solid 스타일, Outline 스타일                                                    |
+
+### Size
+
+![Tabs Line Type의 Size - Medium, Small](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/1f089cdd-5489-4f4d-83c6-964110d81e37)
+![Tabs Chip Type의 Size - Large, Medium](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/3b3dbc2d-e2b7-4ba6-b488-966faac84561)
+
+Line 타입은 Medium, Small 두 가지 Size를 가집니다. Chip 타입은 Large, Medium 두 가지 Size를 가집니다.
+
+### State
+
+![Tabs의 State - Enabled, Selected, Disabled](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/9cfc6ac2-2ba2-4719-978f-3a68960d35f5)
+
+Tab Item은 Enabled, Selected, Disabled 상태를 가집니다.
+
+### Notification Property
+
+![Tabs의 Notification Property - Notification Badge 표시 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/fa25acac-74d0-4cdd-ab34-9dad707e59b6)
+
+Tab Item에 탭에 새로운 콘텐츠가 있음을 알리는 [Notification Badge](/components/notification-badge)를 표시할 수 있습니다.
+
+## Guidelines
+
+### Tabs 사이즈와 스타일 선택
+
+![Line Style - Medium과 Small 사이즈](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/0f4c7a14-1552-4306-9bca-4babe58e8cc0)
+![Chip Style - Large와 Medium 사이즈](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/df55d560-ecb4-46e0-b782-63f8d5ce1afd)
+
+Tabs 컴포넌트는 Line과 Chip 두 가지 스타일로 구성되어 있습니다.
+
+Line 타입은 Medium과 Small 두 가지 사이즈를 제공하며, Chip 타입은 Large와 Medium 두 가지 사이즈를 제공합니다. 화면 내 다른 요소와의 조합, 주목도에 따라 스타일과 사이즈를 선택하여 사용할 수 있습니다.
+
+Large 사이즈는 화면 전체 콘텐츠를 전환하는 Navigation 역할에 적합하며, Medium 사이즈는 좁은 영역이나 스크롤 중간에서 서브 콘텐츠를 전환할 때 사용합니다.
+
+Chip 타입을 사용하는 경우, 화면 전체의 콘텐츠를 전환하는 경우에 Solid 스타일을, 일부 콘텐츠를 전환하는 경우에는 Outline 타입을 사용하길 권장합니다.
+
+![Line 스타일 Tabs와 Filter Chip을 조합하여 사용하는 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/9db8fa85-2756-4d06-afba-2fbba49e7f5c)
+
+<DontImage alt="Chip 스타일 Tabs와 Filter Chip을 중복하여 사용하는 예시" body="Chip 스타일을 중복하여 사용하는 것은 권장하지 않습니다." />
+
+또한 화면 내 다른 [Chip](/components/chip) 요소와 조합하여 사용하는 경우 동작에 혼란이 없도록 서로 다른 스타일을 적용해야 합니다.
+
+### Line 스타일에서 Fill과 Hug 레이아웃 사용하기
+
+![Fill 레이아웃 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/ae735c80-302f-480d-a5d2-47c6451b730e)
+![Hug 레이아웃 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/b82c65df-eb7c-4d7e-bc52-963b75058342)
+
+Line 타입에서는 Tab Item을 꽉 차게 표시하는 Fill 레이아웃과 Tab Item을 레이블 길이에 맞게 표시하는 Hug 레이아웃을 사용할 수 있습니다.
+
+Fill 레이아웃은 Tab Item이 많지 않을 경우에 적합하며, 최대 5개의 탭을 표시할 수 있습니다.
+
+**Tab Item이 6개 이상이거나 레이블이 길어지는 경우에는 Hug 레이아웃 사용을 권장합니다.**
+
+### 탭에 새로운 콘텐츠가 있음을 알리기
+
+![Notification Badge를 이벤트 탭에만 표시한 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/bba6ddc2-76d5-489e-92e6-39358cd145be)
+
+<DontImage alt="여러 탭에 동시에 Notification Badge를 표시하는 예시" body="Notification을 여러 탭에 동시에 표시하는 것은 지양해야 합니다." />
+
+Tab Item에는 새로운 콘텐츠가 있음을 알리는 Notification Badge를 표시할 수 있습니다.
+
+**Notification Badge는 콘텐츠를 확인하면 사라지는 동작을 하며, 여러 탭에 동시에 표시하는 것은 지양해야 합니다.**
+
+### 2 Depth로 Tabs 구조 사용하기
+
+![2 Depth Tabs 구조 예시 - Line Fill + Solid Chip, Line Hug + Outline Chip](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/0f1dc484-14f4-47c7-bff0-eceaf68485ca)
+
+2차 카테고리와 같이 Tab의 구조를 이중으로 표시하는 경우 서로 다른 탭의 스타일을 조합하여 사용합니다.
+
+**1차 분류에는 Line 타입, 2차 분류에는 Chip 타입의 Tabs를 조합하여 사용하는 것을 권장합니다.**
+
+## Specification
+
+### Tablist
+
+Component spec (JSON): /rootage/components/tablist.json
+
+### Tab
+
+Component spec (JSON): /rootage/components/tab.json
+
+### Chip Tablist
+
+Component spec (JSON): /rootage/components/chip-tablist.json
