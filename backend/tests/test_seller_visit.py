@@ -125,7 +125,7 @@ def test_form_variants_and_unfounded_password_claim():
     for e in first.evidence:
         e.note = "비밀번호 칸이 비어 있어서 입력해야 한다."
         signals[review_audit.signal_id(e)].observation[0]["note"] = e.note
-    verdict = dict(keep=[1, 2], earlier="", assessment_ok=False)
+    verdict = dict(keep=[1, 2], earlier="", pending=[], pending_reason="", assessment_ok=False)
     result = review_audit.select(
         {"I1": first, "I2": second}, {"I1": verdict, "I2": verdict}, signals, Counter()
     )
@@ -140,7 +140,7 @@ def test_state_dedup_keeps_distinct_notes_and_recounts_people():
     a.title = "영업시간 미등록 상태 혼란"
     b.title = "영업시간 상태가 모호함"
     b.evidence.append(a.evidence[0])
-    verdict = dict(keep=[1, 2], earlier="", assessment_ok=False)
+    verdict = dict(keep=[1, 2], earlier="", pending=[], pending_reason="", assessment_ok=False)
     stats = Counter()
     (merged,) = review_audit.select(
         {"I1": a, "I2": b}, {"I1": verdict, "I2": dict(verdict, keep=[1, 2, 3])}, signals, stats
@@ -166,7 +166,8 @@ async def test_real_options_and_unfinished_visit(monkeypatch):
         return False
 
     def decide(person, task, s, image, h):
-        assert not s.get("can_finish_visit")
+        # 전반 탐색을 마칠 수 있어도 미완료된 과제를 완료로 바꾸지 않는다.
+        assert bool(s.get("can_finish_visit")) == (len(h) >= 2)
         if len(h) < 2:
             return dict(action="click", target=s["elements"][0]["id"])
         assert len(s["elements"][0]["options"]) == 41

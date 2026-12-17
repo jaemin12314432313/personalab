@@ -34,6 +34,34 @@ def selected_market(controls):
     return None
 
 
+async def manual_market_match(page, screen, market):
+    """현재 보이는 직접 입력란만 비교한다. 값 자체는 브라우저 밖으로 가져오지 않는다."""
+    if not market:
+        return None
+    visible = [e for e in screen["elements"] if e.get("in_view", True)]
+    if "직접" not in (selected_market(visible) or ""):
+        return None
+    fields = [
+        e
+        for e in visible
+        if e.get("kind") == "input"
+        and e.get("type") == "text"
+        and re.search(r"시장\s*(?:이름|명|직접)", e.get("text") or "")
+    ]
+    if len(fields) != 1:
+        return None
+    field = fields[0]
+    locator = page.locator(f'[data-personalab-element="{field["id"]}"]')
+    return await locator.evaluate_all(
+        r"""(nodes, market) => {
+          if (nodes.length !== 1 || nodes[0].type !== 'text') return null;
+          const value = nodes[0].value.replace(/\s+/g, '');
+          return value ? value === market : null;
+        }""",
+        compact(market),
+    )
+
+
 class SellerVisit:
     """시연 앱의 데이터나 URL에 접근하지 않고 현재 보이는 정보와 행동 결과만 사용한다."""
 
@@ -84,7 +112,7 @@ class SellerVisit:
             bool(self.market) and not self.market_ok
         )
 
-    def observe(self, screen, messages, history):
+    def observe(self, screen, messages, history, *, manual_match=None):
         if not self.product and not self.market:
             return {}
         controls = [e for e in screen["elements"] if e.get("in_view", True)]
@@ -100,18 +128,32 @@ class SellerVisit:
                 self.market_ok = False
                 self.confirming = False
                 info["선택된 시장"] = current
-                if not compact(current).endswith(self.market):
+                manual = "직접" in current
+                if manual:
+                    info["직접 입력 일치"] = manual_match
+                matches = (
+                    manual_match
+                    if manual
+                    else bool(
+                        re.search(r"(?:^|\s)" + re.escape(self.market) + r"$", current.strip())
+                    )
+                )
+                self.region = ""
+                if matches is False:
                     blocked.extend(
                         e["id"]
                         for e in controls
                         if e.get("kind") != "select" and CONFIRM.search(e.get("text", ""))
                     )
-                else:
+                elif matches:
                     self.confirming = True
-                    self.region = current.split()[0] if " " in current else ""
+                    if not manual and " " in current:
+                        self.region = current.split()[0]
             elif (
                 self.confirming and CONFIRM.search(clicked) and not last.get("browser_alerts")
-            ) or any(compact(m).endswith(self.market) for m in messages):
+            ) or any(
+                re.search(r"(?:^|\s)" + re.escape(self.market) + r"$", m.strip()) for m in messages
+            ):
                 self.market_ok = True
             if current is None:
                 self.confirming = False
@@ -204,6 +246,22 @@ class SellerVisit:
                 self.detail = True
             if "영업시간" in body and ("상호명" in body or "점포" in body):
                 self.store_detail = True
+
+    def checks(self):
+        facts = {}
+        if self.market:
+            facts["지정 시장 일치"] = self.market_ok
+        if self.product:
+            facts.update(
+                {
+                    "사진 첨부": self.attached,
+                    "등록 요청": self.submitted,
+                    "상품 저장": self.saved,
+                }
+            )
+            if self.require_detail:
+                facts["등록한 상품 상세 확인"] = self.detail
+        return facts
 
     def summary(self):
         if not self.product and not self.market:

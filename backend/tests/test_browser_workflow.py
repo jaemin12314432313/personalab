@@ -1449,7 +1449,15 @@ async def test_review_is_saved_once_and_returned_by_both_report_endpoints(
             assert check({"F1": "accept"}) is None
             return {"F1": "accept"}
         calls.append("audit")
-        answer = {"I1": {"keep": [1, 2], "earlier": "", "assessment_ok": False}}
+        answer = {
+            "I1": {
+                "keep": [1, 2],
+                "earlier": "",
+                "pending": [],
+                "pending_reason": "",
+                "assessment_ok": False,
+            }
+        }
         assert check(answer) is None
         return answer
 

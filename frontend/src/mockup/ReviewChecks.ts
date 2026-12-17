@@ -1,0 +1,47 @@
+import type {Study,UXReview} from '../studio/model';
+import {esc} from './ReportDetailUI';
+import './review-checks.css';
+
+const status={screen:'화면 확인',control:'버튼 확인',related:'관련 화면',unknown:'미확인'};
+
+export function verificationLine(r:UXReview){
+  const audit=r.audit_counts;
+  if(audit?.confirmed==null)return '';
+  return `<div class="pl-verification">
+    <strong>근거 확인 ${r.issues.length}건</strong><span>추가 확인 ${r.pending_checks?.length||0}건</span>
+    <span>제외 ${audit.excluded||0}건</span>${audit.merged?`<span>중복 통합 ${audit.merged}건</span>`:''}
+    <small>근거가 확인된 문제만 개선 후보에 포함</small></div>`;
+}
+
+export function qualityDetails(s:Study,r:UXReview,paper=false){
+  const pending=r.pending_checks||[],features=r.feature_checks||[];
+  const tasks=Object.entries(r.task_checks||{}),guard=r.limitations?.SCENARIO_GUARD;
+  if(!pending.length&&!features.length&&!tasks.length&&!guard)return '';
+  const people=r.metrics.participants;
+  const milestones=tasks.map(([title,n])=>`<div><span>${esc(title)}</span>
+    <b>${n}<small> / ${people}명</small></b>
+    <i><i style="width:${people?100*n/people:0}%"></i></i></div>`).join('');
+  const rows=pending.map(item=>{
+    const refs=item.evidence.map(ref=>{
+      const name=`${esc(s.results.find(p=>p.id===ref.persona_id)?.persona_id||ref.persona_id)} · ${ref.turn}번째`;
+      return paper?name:`<button type="button" data-rv-record="${ref.persona_id}" data-rv-record-turn="${ref.turn}">${name} ↗</button>`;
+    });
+    return `<tr><td>${esc(item.label)}</td><td><b>${esc(item.title)}</b>
+      ${item.evidence[0]?.note?`<small>“${esc(item.evidence[0].note)}”</small>`:''}</td>
+      <td>${esc(item.reason)}</td><td>${refs.join(paper?'<br>':' ')}</td></tr>`;
+  }).join('');
+  const controls=features.map(item=>`<tr><td>${esc(item.name)}</td><td>${status[item.preflight]}</td>
+    <td>${esc(item.label||'—')}</td><td>${item.label?item.seen+'명':'—'}</td>
+    <td>${item.label?item.acted+'명':'—'}</td></tr>`).join('');
+  return `<div class="pl-checks">
+    ${rows?`<h3>추가 확인 <small>${pending.length}건</small></h3>
+      <table><thead><tr><th>화면</th><th>검토할 관찰</th><th>보류 사유</th><th>행동 기록</th></tr></thead>
+      <tbody>${rows}</tbody></table>`:''}
+    ${milestones?`<h3>과제 진행 <small>종료 기록 ${people}명 기준</small></h3>
+      <div class="pl-milestones">${milestones}</div><p>각 단계가 확인된 인원입니다. 기록이 없는 단계는 성공 여부를 판단할 수 없어요.</p>`:''}
+    ${guard?`<p class="pl-guard">실행기 제한 · ${guard}명　선택값과 지정한 상황이 달라 실행기가 확정을 제한한 기록입니다. 제한 자체는 앱 불편에서 제외했어요.</p>`:''}
+    ${controls?`<h3>선택한 기능별 기록</h3>
+      <table><thead><tr><th>테스트 기능</th><th>사전 수집</th><th>대조한 요소</th><th>요소 표시</th><th>요소 조작</th></tr></thead>
+      <tbody>${controls}</tbody></table><p>표시와 조작은 같은 이름의 요소를 기준으로 한 인원입니다. 기능 완료 여부는 별도로 확인해 주세요. — 는 대조할 요소가 없는 경우입니다.</p>`:''}
+    </div>`;
+}

@@ -4,6 +4,7 @@ import {observedBox,magnifiedControl,evidenceRect} from './ReportDashboard';
 import {controlLabel} from './ElementAnalysis';
 import {esc,icon,heading,hint,visitor,visitName,shortLabel,reviewAudit,visibleIssue,proposalStatus} from './ReportDetailUI';
 import {DECISIONS,getDecision,setDecision} from './ReportDecision';
+import {qualityDetails,verificationLine} from './ReviewChecks';
 import './issue-browser.css';
 
 const pager=(kind:string,title:string)=>`<div class="pager"><button type="button" data-${kind}="-1" aria-label="이전 ${title}"><span class="back">${icon('right')}</span></button><span></span><button type="button" data-${kind}="1" aria-label="다음 ${title}">${icon('right')}</button></div>`;
@@ -77,6 +78,7 @@ function improvement(q:ReviewIssue,principle?:string){
 export function mountIssues(root:HTMLElement,s:Study,r:UXReview,f:Feedback,start:number,turn:number,save:(index:number,n:number)=>void){
   const issues=r.issues.map(q=>visibleIssue(q,r));
   const audit=reviewAudit(r);
+  const checks=qualityDetails(s,r),verification=verificationLine(r);
   const auditTable=audit.length?`<section class="audit-log"><h4>평가 근거 대조</h4>${audit.map(line=>`<p>${esc(line)}</p>`).join('')}</section>`:'';
   const pages=new Map<string,string>();
   const items=issues.map((q,i)=>{
@@ -86,21 +88,21 @@ export function mountIssues(root:HTMLElement,s:Study,r:UXReview,f:Feedback,start
     return {q,i,label,total:scope.exposed,drop:issueDropCount(s,q)};
   });
   if(!items.length){
-    root.innerHTML=heading('문제 및 개선안','0건')+hint('저장된 개선 후보가 없어요.')+auditTable;
+    root.innerHTML=heading('문제 및 개선안','0건')+(verification||hint('저장된 개선 후보가 없어요.'))+checks+auditTable;
     return;
   }
   const order=[...pages.keys()];
   const filters=`<div class="filters"><div class="seg">${['전체','UI','UX','우선 수정'].map((t,i)=>`<button type="button" data-filter="${i}">${i===3?icon('flag',14):''}${t}<b></b></button>`).join('')}</div>
     <div class="choose"><select aria-label="화면 선택"><option value="">모든 화면</option>${order.map((page,i)=>`<option value="${i}">${pages.get(page)}</option>`).join('')}</select>${icon('down',16)}</div>
     <div class="choose"><select aria-label="문제 정렬" data-ar-sort><option value="page">화면별</option><option value="priority">우선순위순</option><option value="people">관련 인원순</option><option value="rate">관련 비율순</option><option value="drop">최종 이탈 인원순</option></select>${icon('down',16)}</div></div>`;
-  root.innerHTML=heading('문제 및 개선안','',filters)+`<div class="layout"><div class="register">
+  root.innerHTML=heading('문제 및 개선안','',filters)+verification+`<div class="layout"><div class="register">
     <div class="tabletop columns"><span>유형</span><span>발견한 문제</span><span>관련 / 방문 인원</span><span class="repeat" title="같은 문제가 두 번 이상의 행동에서 관찰된 인원">반복 관찰</span></div>
     <div class="entries"></div>${issues.some(q=>q.area==='UI·UX')?hint('UI와 UX 공통 항목은 전체 목록에서 한 번만 집계했어요.'):''}${auditTable}</div>
     <aside><div class="switchbar"><button type="button" class="sync" role="switch" aria-checked="true"><i></i>스크롤 연동</button><button type="button" data-rd-back>종합 결과로</button>${pager('issue-step','문제')}</div>
     <div class="panel"><div class="summary"><div class="location"></div><h3 aria-live="polite"></h3></div>
     <div class="evidence"><div class="device"></div><div class="context">
       <div class="inset"></div><div class="notetop"><span>관찰 원문</span>${pager('note-step','관찰')}</div><blockquote></blockquote><div class="by"></div><div class="action-note"></div>
-    </div></div><div class="plan"></div></div></aside></div>`;
+    </div></div><div class="plan"></div></div></aside></div>${checks}`;
   const el=(q:string)=>root.querySelector<HTMLElement>(q)!;
   const dropdown=root.querySelector('select')!;
   const sort=root.querySelector<HTMLSelectElement>('[data-ar-sort]')!;
@@ -142,7 +144,8 @@ export function mountIssues(root:HTMLElement,s:Study,r:UXReview,f:Feedback,start
     el('.action-note').innerHTML=reason&&observation!==reason?`<strong>${esc([target,action].filter(Boolean).join(' · '))} 이유</strong> ${esc(reason)}`:'';
     el('blockquote').textContent=observation?`“${observation}”`:'관찰 원문 없음';
     el('.by').innerHTML=ref?evidenceLink(s,f,ref):'';
-    el('.plan').innerHTML=improvement(q,r.principles[q.principle])+followup(s,q);
+    const notices=ref?.visible_notices?.map(esc).join('<br>');
+    el('.plan').innerHTML=(notices?'<div class="reason"><strong>당시 화면 안내</strong><span>'+notices+'</span></div>':'')+improvement(q,r.principles[q.principle])+followup(s,q);
     const decision=root.querySelector<HTMLSelectElement>('.decision')!;
     decision.value=getDecision(s,q.page,q.key);
     decision.onchange=()=>{

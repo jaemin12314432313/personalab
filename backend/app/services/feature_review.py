@@ -47,6 +47,56 @@ def norm(value):
     return "".join(value.lower().split())
 
 
+def cross_check(source, scope, results, screens):
+    """사전 수집과 실제 세션을 독립적으로 대조한다. 라벨 조작은 기능 성공을 뜻하지 않는다."""
+    from app.schemas.report import FeatureCheck
+
+    site = source.get("site_map") or {}
+    review = site.get("feature_review") or {}
+    items = {norm(i["name"]): i for i in review.get("items", []) if i.get("name")}
+    names = list(dict.fromkeys(review.get("selected") or scope.get("priorities") or []))
+    if not names:
+        return []
+    # 사용자가 추가한 이름은 사전 수집한 원래 라벨과 정확하게 일치할 때만 연결한다.
+    collected = {norm(label): status for label, _, status in reversed(signals(site))}
+    seen, acted = {}, {}
+    for person in results:
+        if not person.act:
+            continue
+        for sid in person.act.path:
+            for control in screens.get(sid, {}).get("elements") or []:
+                if control.get("in_view") is False or control.get("kind") == "select":
+                    continue
+                for line in (control.get("text") or "").splitlines():
+                    seen.setdefault(norm(line), set()).add(person.id)
+        for event in person.act.events:
+            if event.action not in {"fill", "click", "drag", "long_press"}:
+                continue
+            for line in (event.target or "").splitlines():
+                acted.setdefault(norm(line), set()).add(person.id)
+    checks = []
+    for name in names:
+        name = clean(name)
+        if not name:
+            continue
+        item = items.get(norm(name), {})
+        status = item.get("status", collected.get(norm(name), "unknown"))
+        label = clean(item.get("label")) or name
+        key = norm(label)
+        visitors = seen.get(key, set())
+        operated = visitors & acted.get(key, set())
+        checks.append(
+            FeatureCheck(
+                name=name,
+                label=label if status != "unknown" or visitors else "",
+                preflight=status if status in ("screen", "related", "control") else "unknown",
+                seen=len(visitors),
+                acted=len(operated),
+            )
+        )
+    return checks
+
+
 def signals(site):
     """Only send short labels, never page content, URLs, credentials or images."""
     rows = {}

@@ -57,7 +57,7 @@ from app.services.llm import (
     image_part,
     require_persona_transmission,
 )
-from app.services.seller_visit import SellerVisit
+from app.services.seller_visit import SellerVisit, manual_market_match
 
 
 class BrowserError(RuntimeError):
@@ -1142,6 +1142,9 @@ def decide_browser(persona, task, screen, image, history):
         "관찰마다 한 가지 현상만 쓴다. element_id는 그 반응을 일으킨 실제 요소의 id다. "
         "지금 누르는 target과 달라도 된다. 화면 전체, 누락된 요소, 일반 문구는 null이다. "
         "입력값만 바뀐 동안 이미 적은 반응은 새 증거가 생겨야 다시 쓴다. "
+        "reason에는 지금 하려는 일과 기대하는 결과를 적고, 결과는 다음 화면에서만 판단한다. "
+        "빈 칸, 확인 입력, 선행 조건, 기본값 자체를 불편으로 만들지 않는다. "
+        "실제로 잘못 선택했거나 멈칫한 이유, 읽기 어려운 부분이 있을 때 그 차이만 말한다. "
         "순조로운 입력·이동은 observations를 빈 배열로 둔다(최대 3개). "
         "잘 된 점은 목표를 직접 돕는 구체적인 요소가 있을 때만 최대 1개 "
         "적는다. 모든 항목은 화면의 구체적인 "
@@ -1156,15 +1159,11 @@ def decide_browser(persona, task, screen, image, history):
     if constraints:
         system += (
             "scenario_progress는 관찰한 상태다. 과제의 점포 위치를 거주지보다 우선한다. "
-            "지정 시장이 속한 지역을 찾을 때는 통합된 지역명도 살핀다. "
-            "화면에서 본 미등록 항목은 과거 안내다. 수정 결과를 확인한 뒤 계속 진행한다. "
-            "선택 메뉴의 첫 항목은 기본값일 수 있다. 지역을 바꾸면 다음 메뉴의 실제 선택값을 "
-            "지정 시장과 대조한다. 다른 지역이나 검색을 살피고 다른 시장을 확정하지 않는다. "
-            "가입 연락처와 점포 연락처는 별개다. 선행 조건 안내를 봤다면 미등록으로 표시된 항목과 "
-            "시작·종료 시간처럼 쌍으로 입력하는 값을 확인한다. 미지정 값은 가상으로 채운다. "
-            "사진 첨부, 분석 결과, 입력 폼, 등록 요청, 실제 저장 결과는 각각 다르다. "
-            "등록을 확인한 뒤에는 중복 등록하지 않는다. 상세 확인이 필요하면 방금 저장한 상품을 "
-            "목록에서 찾아 열고 내용까지 대조한다. 진행이 막혀 그만두면 막힌 단계와 원인을 남긴다. "
+            "기본 선택값이 점포와 맞는지 살핀다. 지정한 곳과 다른 시장을 확정하지 않는다. "
+            "실행기가 확정을 제한한 것은 앱의 불편으로 기록하지 않는다. "
+            "진행 상황은 완료해야 할 목록이 아니다. 이 사람이 할 행동만 고른다. "
+            "사진 첨부, 등록 요청, 저장, 같은 상품의 상세 확인은 각각 다르다. "
+            "이미 등록한 상품은 중복 등록하지 않는다. 그만두면 어디까지 했는지 이유와 함께 적는다. "
         )
     if ACT_LIMITED in actions:
         system += (
@@ -1575,8 +1574,35 @@ async def explore(
                     "mode": "site",
                     "entry": "assigned" if start_url else "original",
                 }
-            progress_info = seller.observe(screen, visible_messages, history)
+            progress_info = seller.observe(
+                screen,
+                visible_messages,
+                history,
+                manual_match=await manual_market_match(page, screen, seller.market),
+            )
             checkpoint = {"task_progress": seller.summary()} if progress_info else {}
+            if progress_info:
+                checkpoint["task_checks"] = seller.checks()
+            notices = list(
+                dict.fromkeys(
+                    browser_journey.public_notice(m, memory.private)
+                    for m in visible_messages
+                    if browser_journey.NOTICE.search(m)
+                )
+            )
+            if notices:
+                checkpoint["visible_notices"] = notices[:3]
+            selected_labels = [
+                browser_journey.public_notice(o["text"], memory.private)
+                for e in screen["elements"]
+                if e.get("kind") == "select" and e.get("in_view")
+                for o in e.get("options", [])
+                if o["value"] in e.get("selected_options", [])
+            ]
+            if selected_labels:
+                checkpoint["selected_labels"] = selected_labels[:4]
+            if progress_info.get("상황과 불일치해 확정할 수 없는 요소"):
+                checkpoint["scenario_guard"] = True
             end = None
             actual = {**screen, "url": page.url}
             if not general and turn > 0 and goal_reached(actual, scope, base):
@@ -1619,14 +1645,10 @@ async def explore(
                 choices["observed_limit"] = limit
             if progress_info:
                 choices["scenario_progress"] = progress_info
-            if (
-                general
-                and progress.observe(
-                    {**choices, "visible_messages": visible_messages},
-                    history,
-                    detail_checked=seller.detail,
-                )
-                and not seller.pending
+            if general and progress.observe(
+                {**choices, "visible_messages": visible_messages},
+                history,
+                detail_checked=seller.detail,
             ):
                 choices["can_finish_visit"] = True
             try:

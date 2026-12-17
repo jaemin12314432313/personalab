@@ -8,6 +8,7 @@ export interface Screen { image?:string|null; id: string; label: string; descrip
 export interface Persona { id: number; attributes: { profile: { age: number; sex?: string; region?: string; job_group: string }; card_text: string; traits: Record<string, string | number>; audience_traits?: Record<string, string | number>; source: { persona_id?: string; stub?: boolean; scoring_version?: string; match_level?: number; stand_in?: boolean; library_entry_id?: number; library_panel_id?: number; library_version?: string; panel_key?: string; nvidia_uuid?: string } } }
 export interface ReviewEvidence {
   persona_id: number; turn: number; screen: string; action: string; target: string; note: string;
+  visible_notices?:string[]; next_action?:string;
   observation_index?:number|null; dimension?:string; severity?:string|null; element?:string|null;
 }
 export interface ReviewIssue {
@@ -28,6 +29,9 @@ export interface ReviewInsight {
   issue?:string; page?:string; trait?:string; previous_run?:number|null; comparable?:boolean|null;
 }
 export interface UXReview {
+  pending_checks?: {page:string;label:string;title:string;reason:string;evidence:ReviewEvidence[]}[];
+  feature_checks?: {name:string;label:string;preflight:'screen'|'control'|'related'|'unknown';seen:number;acted:number}[];
+  task_checks?: Record<string,number>;
   journey_counts?:{total?:number;checked?:number;retried?:number;recovered?:number};
   insights?:ReviewInsight[];
   synthesis?:'skipped'|'ready'|'failed';

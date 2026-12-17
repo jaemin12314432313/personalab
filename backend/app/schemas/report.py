@@ -89,6 +89,9 @@ class ReviewEvidence(BaseModel):
     severity: str | None = None
     element: str | None = None
 
+    visible_notices: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    next_action: str = Field(default="", exclude_if=lambda v: not v)
+
 
 class ReviewFix(BaseModel):
     change: str
@@ -162,6 +165,22 @@ class ReviewInsight(BaseModel):
     comparable: bool | None = None
 
 
+class ReviewCheck(BaseModel):
+    page: str
+    label: str
+    title: str
+    reason: str
+    evidence: list[ReviewEvidence]
+
+
+class FeatureCheck(BaseModel):
+    name: str
+    preflight: Literal["screen", "control", "related", "unknown"]
+    label: str
+    seen: int
+    acted: int
+
+
 class UXReview(BaseModel):
     rev: str
     principles: dict[str, str]
@@ -179,6 +198,9 @@ class UXReview(BaseModel):
     improvement: Literal["ready", "failed", "skipped"] = "skipped"
     corpus: str | None = None
     issues: list[ReviewIssue] = []
+    pending_checks: list[ReviewCheck] = Field(default_factory=list, exclude_if=lambda v: not v)
+    task_checks: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    feature_checks: list[FeatureCheck] = Field(default_factory=list, exclude_if=lambda v: not v)
     journey_evaluation: Literal["skipped", "ready", "partial", "failed"] = "skipped"
     journeys: list[JourneyFinding] = []
     journey_counts: dict[str, int] = {}
