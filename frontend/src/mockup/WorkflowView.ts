@@ -115,6 +115,10 @@ export function scopeMarkup(s:Study){
   <summary><strong>추가 설정</strong>
    <span id="scopePhotoReady" ${photo?'':'hidden'}>테스트 사진 준비됨</span>
   </summary>
+  ${source?.test_controls_allowed?`<section class="scope-resource" id="verificationScope" ${general?'':'hidden'}>
+    <label class="scope-location-toggle"><input type="checkbox" id="verifyAfterExit" ${sc.verify_after_exit?'checked':''}> 이탈 후 기능 확인</label>
+    <p class="hint">길 찾기나 절차 문제로 중단하면 남은 행동 한도에서 AI가 기능을 추가로 확인해요. 추가 사용량이 발생할 수 있어요. 결과는 이탈률과 분리해요.</p>
+  </section>`:''}
   <div class="scope-text scope-priorities">
    <div class="scope-text-head"><label class="label" for="scopePriorities">중점 관찰 항목 <span>선택</span></label></div>
    <textarea id="scopePriorities" class="textarea" rows="2" maxlength="16000" aria-describedby="scopePrioritiesHint" placeholder="예: 사진 첨부 여부를 쉽게 인지할 수 있는지">${esc((sc.priorities||[]).join('\n'))}</textarea>

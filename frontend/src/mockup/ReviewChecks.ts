@@ -16,7 +16,8 @@ export function verificationLine(r:UXReview){
 export function qualityDetails(s:Study,r:UXReview,paper=false){
   const pending=r.pending_checks||[],features=r.feature_checks||[];
   const tasks=Object.entries(r.task_checks||{}),guard=r.limitations?.SCENARIO_GUARD;
-  if(!pending.length&&!features.length&&!tasks.length&&!guard)return '';
+  const follow=r.followup_checks||[];
+  if(!pending.length&&!features.length&&!tasks.length&&!guard&&!follow.length)return '';
   const people=r.metrics.participants;
   const milestones=tasks.map(([title,n])=>`<div><span>${esc(title)}</span>
     <b>${n}<small> / ${people}명</small></b>
@@ -40,6 +41,12 @@ export function qualityDetails(s:Study,r:UXReview,paper=false){
     ${milestones?`<h3>과제 진행 <small>종료 기록 ${people}명 기준</small></h3>
       <div class="pl-milestones">${milestones}</div><p>각 단계가 확인된 인원입니다. 기록이 없는 단계는 성공 여부를 판단할 수 없어요.</p>`:''}
     ${guard?`<p class="pl-guard">실행기 제한 · ${guard}명　선택값과 지정한 상황이 달라 실행기가 확정을 제한한 기록입니다. 제한 자체는 앱 불편에서 제외했어요.</p>`:''}
+    ${follow.length?`<h3>이탈 후 기능 확인 <small>${follow.length}명</small></h3>
+      <p>이탈 이후 검증 담당 AI가 확인한 결과예요. 자연 탐색과 이탈률, 개선 후보 집계에서는 제외했어요.</p>
+      <table><thead><tr><th>페르소나</th><th>이탈 시점</th><th>추가 행동</th><th>추가로 확인한 단계</th><th>종료</th></tr></thead>
+      <tbody>${follow.map(c=>`<tr><td>${esc(s.results.find(p=>p.id===c.persona_id)?.persona_id||c.persona_id)}</td>
+        <td>${c.exit_turn}번째</td><td>${c.actions}회</td><td>${esc(c.checks.join(' · ')||'추가 확인 없음')}<small>${esc(c.last_action)}</small></td>
+        <td>${esc(c.status)}</td></tr>`).join('')}</tbody></table>`:''}
     ${controls?`<h3>선택한 기능별 기록</h3>
       <table><thead><tr><th>테스트 기능</th><th>사전 수집</th><th>대조한 요소</th><th>요소 표시</th><th>요소 조작</th></tr></thead>
       <tbody>${controls}</tbody></table><p>표시와 조작은 같은 이름의 요소를 기준으로 한 인원입니다. 기능 완료 여부는 별도로 확인해 주세요. — 는 대조할 요소가 없는 경우입니다.</p>`:''}

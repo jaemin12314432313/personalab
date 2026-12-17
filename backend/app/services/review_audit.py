@@ -462,6 +462,10 @@ def attach_fixes(review, issues, fixes, observed, signals):
             ]
             if (
                 verdict == "reject"
+                or (
+                    any(signals[signal_id(e)].icon_only for e in issue.evidence)
+                    and re.search(r"한국어|한글|영어|영문", " ".join([fix.change, *fix.steps]))
+                )
                 or evidence_rules.copy_only(fix, visible)
                 or repeats_existing_notice(issue, fix)
             ):

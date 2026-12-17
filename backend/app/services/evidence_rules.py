@@ -26,6 +26,12 @@ def positive_only(note):
 def evidence_gap(issue, signal, note):
     """관찰은 남기되 확인되지 않은 범위와 인과관계는 개선 후보에서 보류한다."""
     title = issue.title
+    if re.search(r"영어|영문", note + " " + title) and getattr(signal, "icon_only", False):
+        return "아이콘의 실제 문구 확인 필요"
+    if re.search(r"검색.{0,20}(?:없|실패|안 됨|오류)", title) and re.search(
+        r"검색.{0,8}(?:사용할 수 없|실패했|오류)", signal.ref.note
+    ):
+        return "검색 서비스 오류 확인 필요"
     if re.search(r"(?:목록|선택지).{0,26}(?:없음|누락|미제공)", title) and signal.selected:
         return "현재 선택 범위에서만 관찰됨"
     if re.search(r"(?:완료|선택|저장|클릭|등록|입력)\s*(?:직)?후", title) and not re.search(

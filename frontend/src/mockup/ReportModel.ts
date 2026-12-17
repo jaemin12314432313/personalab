@@ -102,7 +102,7 @@ export function analyzeReport(study: Study) {
 export function recordAnswer(study: Study, id: number, question: string): string {
   const r = study.results.find(r => r.id === id), p = study.personas.find(p => p.id === id);
   if (!r?.act) return '이 페르소나의 탐색 결과가 아직 없습니다. 방문한 화면이나 중단 이유를 확인할 수 없습니다.';
-  const label = (id: string) => `${id} ${screenTitle(study,id)}`;
+  const label = (id: string) => /^W[0-9a-f]{16}$/i.test(id) ? screenTitle(study,id) : `${id} ${screenTitle(study,id)}`;
   const missing = study.screens.filter(s=>!r.act!.path.includes(s.id));
   if (/어느|어디까지|범위|미확인/.test(question) || missing.some(s => question.includes(s.id) || question.includes(s.label))) {
     return `확인한 화면은 ${r.act.path.map(label).join(', ')}입니다.\n${missing.length ? `방문하지 않은 화면: ${missing.map(s=>label(s.id)).join(', ')}. 이 화면의 경험은 기록으로 답할 수 없습니다.` : '등록된 모든 화면을 방문했지만, 모든 요소를 평가했다는 뜻은 아닙니다.'}\n\n근거: 이 페르소나의 저장된 탐색 경로.`;

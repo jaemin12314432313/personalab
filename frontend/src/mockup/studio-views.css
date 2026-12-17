@@ -332,12 +332,12 @@
   font-size: 14px;
 }
 
-#v-interview #liveReport .id-record { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--sv-line); }
+#v-interview #liveReport .id-record { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 10px; padding-top: 14px; border-top: 1px solid var(--sv-line); }
 #v-interview #liveReport .id-record-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 #v-interview #liveReport .id-record-head h3 { margin: 0; color: var(--sv-fg); font-size: 15px; font-weight: 700; }
 #v-interview #liveReport .id-record .rv-interview-last { order: 0; flex-direction: row; flex-wrap: wrap; gap: 5px 8px; margin: 0; }
 #v-interview #liveReport .id-record .rv-interview-last :is(span, strong) { font-size: 13px; overflow-wrap: anywhere; }
-#v-interview #liveReport .id-record .rv-from-finding { background: var(--sv-bg); border: 1px solid var(--sv-line); }
+#v-interview #liveReport .id-record .rv-from-finding { min-width: 0; max-width: 100%; box-sizing: border-box; background: var(--sv-bg); border: 1px solid var(--sv-line); }
 
 #v-interview #liveReport .id-grid .rv-conversation {
   padding: 20px;

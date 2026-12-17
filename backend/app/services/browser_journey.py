@@ -34,6 +34,48 @@ def public_notice(text, private_values=()):
     return PRIVATE.sub("[가림]", value)[:BROWSER_CONFIRMATION_MAX_CHARS]
 
 
+async def interaction_state(page, screen):
+    """기존 화면 식별자에 없는 검색어·지도 변화만 방문 카운터에 반영한다."""
+    fields = [
+        e["id"]
+        for e in screen["elements"]
+        if e.get("in_view")
+        and (
+            e.get("map_surface")
+            or (
+                e.get("kind") == "input"
+                and (
+                    e.get("type") == "search"
+                    or (
+                        e.get("type") == "text"
+                        and re.search(r"검색|search", e.get("text", ""), re.I)
+                    )
+                )
+            )
+        )
+    ]
+    if not fields:
+        return None
+    return await page.evaluate(
+        """ids=>{
+      let hash=0;
+      for(const id of ids){
+        const el=document.querySelector('[data-personalab-element="'+id+'"]');
+        if(!el)continue;
+        const state=el.tagName==='INPUT'?
+          (['text','search'].includes(el.type)?el.value.trim():''):
+          [...el.querySelectorAll('img')].slice(0,24).map(t=>{
+             const b=t.getBoundingClientRect();
+             return [t.src.split('?')[0],Math.round(b.x/20),Math.round(b.y/20)].join('/');
+          }).sort().join('|');
+        for(const c of state)hash=(Math.imul(31,hash)+c.charCodeAt(0))|0;
+      }
+      return hash;
+    }""",
+        fields,
+    )
+
+
 class JourneyMemory:
     def __init__(self):
         self.notices = deque(maxlen=BROWSER_NOTICE_LIMIT)

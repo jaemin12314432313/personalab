@@ -20,6 +20,7 @@ class TestLocation(BaseModel):
 
 
 class ScopeIn(BaseModel):
+    verify_after_exit: bool = False
     reviewed_exploration_id: str = Field(default="", max_length=64)
     exploration: Literal["site", "journey"] | None = None
     priorities: list[

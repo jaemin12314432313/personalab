@@ -626,7 +626,13 @@ OBSERVE = r"""({max,textLimit,snapshot,readMessages,optionLimit=20}) => {
  const elements=ranked.slice(0,max).map(({e,m,index},i)=>{
   const id='pl-'+i;e.setAttribute('data-personalab-element',id);
   const named=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText||'').join(' ').trim();
-  const label=mapSurfaces.has(e)?'지도 중앙 지점':(e.getAttribute('aria-label')||named||e.labels?.[0]?.innerText||e.innerText||e.getAttribute('title')||e.querySelector('img[alt]')?.alt||e.getAttribute('placeholder')||e.getAttribute('name')||e.type||e.tagName).trim().slice(0,200);
+  const glyphs=[...e.querySelectorAll('.material-icons,[class*="material-symbols"]')].map(x=>x.innerText.trim()).filter(Boolean);
+  let label=mapSurfaces.has(e)?'지도 중앙 지점':(e.getAttribute('aria-label')||named||e.labels?.[0]?.innerText||e.innerText||e.getAttribute('title')||e.querySelector('img[alt]')?.alt||e.getAttribute('placeholder')||e.getAttribute('name')||e.type||e.tagName).trim().slice(0,200);
+  if(glyphs.length && !named && !e.getAttribute('aria-label')){
+    const words=label.split('\n').filter(line=>!glyphs.includes(line.trim())).join('\n').trim();
+    if(!words)m.icon_only=true;
+    label=words || ({close:'닫기 아이콘',search:'검색 아이콘',arrow_back:'뒤로 아이콘'}[glyphs[0]] || '아이콘 버튼');
+  }
   const r=e.getBoundingClientRect();
   return {id,order:index,text:label,title:e.getAttribute('title'),rect:{x:r.x,y:r.y,width:r.width,height:r.height},checked:!!e.checked,required:!!e.required||e.getAttribute('aria-required')==='true',controls:e.getAttribute('aria-controls'),expanded:e.getAttribute('aria-expanded'),popup:e.getAttribute('aria-haspopup'),pressed:e.getAttribute('aria-pressed'),form_submit:!!e.form&&e.type==='submit',selected_options:e.tagName==='SELECT'?[...e.selectedOptions].map(o=>o.value):[],kind:e.tagName.toLowerCase(),type:e.type||'',href:e.tagName==='A'?e.href:null,filled:['checkbox','radio'].includes(e.type)?!!e.checked:!!e.value,options:e.tagName==='SELECT'?[...e.options].map(o=>({value:o.value,text:o.text})).slice(0,optionLimit):[],...m};
  });
@@ -656,7 +662,7 @@ OBSERVE = r"""({max,textLimit,snapshot,readMessages,optionLimit=20}) => {
   let node,total=0;
   while((node=walker.nextNode())&&total<textLimit){
    const el=node.parentElement, text=node.textContent.trim();
-   if(!text||!el||el.closest('input,textarea,select,button,script,style,[contenteditable]'))continue;
+   if(!text||!el||el.closest('input,textarea,select,button,script,style,[contenteditable],.material-icons,[class*="material-symbols"]'))continue;
    const range=document.createRange();range.selectNodeContents(node);
    const lines=Array.from(range.getClientRects()).filter(r=>r.width>0&&r.height>0);
    if(!lines.length||!lines.every(r=>r.top>=0&&r.bottom<=innerHeight&&hitTest(el,r))||!visible(el))continue;
@@ -937,6 +943,17 @@ def signup_view(screen, state):
     }
 
 
+def menu_option(options, value):
+    """실제 옵션의 값 또는 유일하게 일치하는 표시명만 반환한다."""
+    if not isinstance(value, str):
+        return None
+    if any(o["value"] == value for o in options):
+        return value
+    wanted = "".join(value.split())
+    matches = [o["value"] for o in options if wanted and "".join(o["text"].split()) == wanted]
+    return matches[0] if len(matches) == 1 else None
+
+
 def repeated_alert(screen, history):
     """상태와 경고가 모두 같은 연속 실패만 감지한다. 한 번이라도 다른 행동을 하면 해제된다."""
     previous = history[-REPEATED_ALERT_LIMIT:]
@@ -1038,6 +1055,24 @@ def decide_browser(persona, task, screen, image, history):
             },
         },
     }
+    if (
+        fill_targets
+        and all(by_id[k]["kind"] == "select" for k in fill_targets)
+        and not any(e.get("map_surface") for e in visible)
+    ):
+        fields["value"]["enum"] = [
+            None,
+            *dict.fromkeys(
+                [
+                    *(by_id if "drag" in actions else ()),
+                    *(
+                        o["value"]
+                        for k in sorted(fill_targets)
+                        for o in by_id[k].get("options", [])
+                    ),
+                ]
+            ),
+        ]
     schema = {
         "type": "object",
         "properties": fields,
@@ -1090,16 +1125,21 @@ def decide_browser(persona, task, screen, image, history):
             if out["action"] != "fill":
                 return "선택 메뉴는 fill로 조작하고 options 안의 value 하나를 고르세요."
             options = target.get("options", [])
-            if not any(o["value"] == out.get("value") for o in options):
-                matches = [o for o in options if o["text"] == out.get("value")]
-                if len(matches) != 1:
-                    return "선택 메뉴에 실제로 있는 options의 value 한 개만 사용하세요."
-                out["value"] = matches[0]["value"]
+            selected = menu_option(options, out.get("value"))
+            if selected is None:
+                return "메뉴의 options에 있는 value를 쓰거나 다른 조작을 선택하세요."
+            out["value"] = selected
         if target.get("type") in ("checkbox", "radio") and out["action"] != "click":
             return "체크박스와 라디오 버튼은 click으로 선택하세요"
         if target.get("type") == "file" and not screen.get("test_photo_ready"):
             return "이 실행에는 테스트 사진이 준비되지 않았어요."
         action = out.get("action")
+        if target.get("map_surface") and screen.get("test_gestures_allowed"):
+            if action == "click" and out.get("value") is not None:
+                if map_point(out.get("value")) is None:
+                    return "지도 좌표는 5~95 사이의 두 정수 또는 null입니다."
+            if action == "drag" and out.get("value") in MAP_DIRECTIONS:
+                return None
         if action == "drag" and not any(
             e["id"] == out.get("value") and e["id"] != target["id"] for e in visible
         ):
@@ -1142,6 +1182,8 @@ def decide_browser(persona, task, screen, image, history):
         "실제로 시도한 행동과 누적된 부담에 따라 계속할지 판단한다. "
         "개인정보 제공을 원치 않거나 부담이 크다면 첫 단계에서도 중단할 수 있다. "
         "행동 결과의 browser_alerts는 직전 조작 뒤 사이트가 실제로 표시한 안내다. "
+        "아이콘의 접근성 이름과 실제로 화면에 적힌 글자를 구별한다. "
+        "아이콘만 보고 영어 문구가 노출됐다고 말하지 않는다. "
         "버튼 이름은 실행할 동작이다. 버튼 문구나 기존 목록만 보고 작업이 끝났다고 "
         "말하지 않는다. 실제로 한 행동과 그 뒤 새로 보인 결과를 구분한다. "
         "같은 경고가 반복되면 남은 조건을 다시 보거나 다른 경로를 택한다. "
@@ -1217,7 +1259,9 @@ def decide_browser(persona, task, screen, image, history):
     if any(e.get("map_surface") for e in visible):
         system += (
             "map_surface는 지도에서 현재 보이는 중앙 지점을 눌러 볼 수 있는 영역이다. "
-            "click으로 해당 지점을 누를 수 있다. 위치를 고르는 것과 저장하는 것은 다르다. "
+            "지도 click의 value는 중앙이면 null, 다른 지점은 지도 안 가로,세로 퍼센트 "
+            "예: 30,65 (각 5~95)이다. 지도 이동은 drag에 left, right, up, down 중 하나, "
+            "줌은 보이는 확대·축소 버튼으로 한다. 지도 위치 선택과 저장은 다르다. "
             "찾는 장소와 맞는 단서가 없으면 위치를 임의로 확정하지 않는다. "
         )
     if screen.get("signup_inputs_ready"):
@@ -1414,6 +1458,50 @@ async def long_press(page, locator, *, mobile):
         await touch.detach()
 
 
+MAP_DIRECTIONS = {"left": (28, 50), "right": (72, 50), "up": (50, 28), "down": (50, 72)}
+
+
+def map_point(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\s*\d{1,2}\s*,\s*\d{1,2}\s*", value):
+        return None
+    x, y = map(int, value.split(","))
+    return (x, y) if 5 <= x <= 95 and 5 <= y <= 95 else None
+
+
+async def move_on_map(page, locator, action, value):
+    point = map_point(value) if action == "click" else MAP_DIRECTIONS.get(value)
+    if not point:
+        raise BrowserError("지도 조작 범위를 확인해 주세요.")
+    points = [point] if action == "click" else [(50, 50), point]
+    # 지도 바깥이나 다른 버튼이 덮은 곳으로 좌표를 전달하지 않는다.
+    positions = await locator.evaluate(
+        """(el,points)=>{
+      const b=el.getBoundingClientRect();
+      return points.map(([u,v])=>{
+        const x=b.left+b.width*u/100,y=b.top+b.height*v/100;
+        const hit=document.elementFromPoint(x,y);
+        if (!hit || !el.contains(hit) ||
+            hit.closest('button,a,input,textarea,select,[role="button"],[role="link"],[onclick]'))
+          return null;
+        return [x,y];
+      });
+    }""",
+        points,
+    )
+    if not all(positions):
+        raise BrowserError("지도에서 가려지지 않은 부분을 선택해 주세요.")
+    if action == "click":
+        await page.mouse.click(*positions[0])
+    else:
+        await page.mouse.move(*positions[0])
+        await page.mouse.down()
+        try:
+            await page.mouse.move(*positions[1], steps=12)
+        finally:
+            await page.mouse.up()
+    await page.wait_for_timeout(350)
+
+
 async def act(
     page,
     screen,
@@ -1443,6 +1531,16 @@ async def act(
         raise BrowserError("데이터 변경 가능성이 있는 조작 앞에서 실행을 멈췄습니다.")
     locator = page.locator('[data-personalab-element="' + target["id"] + '"]')
     authorized = source_origin == origin(page.url) and source_origin in sandbox_origins()
+    if (
+        target.get("map_surface")
+        and authorized
+        and (
+            (action == "click" and decision.get("value") is not None)
+            or (action == "drag" and decision.get("value") in MAP_DIRECTIONS)
+        )
+    ):
+        await move_on_map(page, locator, action, decision["value"])
+        return "지도 지점 선택" if action == "click" else "지도 이동"
     if action in GESTURE_ACTIONS:
         if not authorized:
             raise BrowserError("이 조작은 허용된 테스트 웹에서 사용할 수 있어요.")
@@ -1532,6 +1630,21 @@ async def settle(page):
         pass
 
 
+@asynccontextmanager
+async def _preserve_exit(followup):
+    """추가 검증 중 브라우저가 끊겨도 저장된 이탈은 유효하다."""
+    from playwright.async_api import Error as PlaywrightError
+
+    try:
+        yield
+    except BrowserCancelled:
+        raise
+    except (BrowserError, PlaywrightError, TimeoutError):
+        if followup is None or not followup.exit_turn:
+            raise
+        followup.status = "브라우저 오류"
+
+
 async def explore(
     source,
     scope,
@@ -1544,6 +1657,7 @@ async def explore(
     tolerate_blocked=False,
     allow_revisit=False,
     persona_confirms=False,
+    followup=None,
 ):
     from app.services.site_map import site_mode
 
@@ -1552,6 +1666,8 @@ async def explore(
     visits = {}
     history = []
     general = site_mode(scope)
+    already = set()
+    verifying = False
     progress = exploration_outcome.VisitProgress()
     authorized = is_authorized_test_source(source)
     seller = SellerVisit(scope if allow_revisit and authorized else {})
@@ -1561,9 +1677,12 @@ async def explore(
     if source.get("_test_photo") and authorized:
         metadata, buffer = test_photo.decode(source["_test_photo"]["image"])
         photo = {"metadata": metadata, "buffer": buffer}
-    async with open_page(
-        source, scope.get("viewport", "desktop"), test_location=scope.get("test_location")
-    ) as (page, base, blocked):
+    async with (
+        _preserve_exit(followup),
+        open_page(
+            source, scope.get("viewport", "desktop"), test_location=scope.get("test_location")
+        ) as (page, base, blocked),
+    ):
         memory = browser_journey.JourneyMemory()
         navigation = browser_journey.VisitHistory(page)
         page.on("dialog", memory.dialog)
@@ -1654,14 +1773,26 @@ async def explore(
                 checkpoint["scenario_guard"] = True
             end = None
             actual = {**screen, "url": page.url}
+            visit_key = screen["id"]
+            if general and authorized and allow_revisit:
+                # 입력 원문은 저장하지 않는다. 바뀐 검색어와 지도 상태만 한 세션에서 구분한다.
+                visit_key = (visit_key, await browser_journey.interaction_state(page, screen))
             if not general and turn > 0 and goal_reached(actual, scope, base):
                 end = ("complete", None)
-            elif screen["id"] in visited and not (
-                allow_revisit and visits.get(screen["id"], 0) < BROWSER_MAX_VISITS_PER_SCREEN
+            elif visit_key in visited and not (
+                allow_revisit and visits.get(visit_key, 0) < BROWSER_MAX_VISITS_PER_SCREEN
             ):
                 end = ("stop", "NAVIGATION_LOST")
             elif turn >= max_turns:
                 end = ("stop", "MAX_TURNS")
+            if verifying:
+                followup.checks = [k for k, v in seller.checks().items() if v and k not in already]
+                if seller.product and not seller.pending:
+                    followup.status = "과제 확인"
+                    break
+            if end and verifying:
+                followup.status = "행동 한도" if end[1] == "MAX_TURNS" else "반복 종료"
+                break
             if end:
                 row = {
                     "turn": turn,
@@ -1680,8 +1811,8 @@ async def explore(
                 )
                 rows.append(row)
                 break
-            visited.add(screen["id"])
-            visits[screen["id"]] = visits.get(screen["id"], 0) + 1
+            visited.add(visit_key)
+            visits[visit_key] = visits.get(visit_key, 0) + 1
             if authorized and not signup_values:
                 signup_values = signup_inputs(source, scope, screen)
                 memory.private.update(signup_values.values())
@@ -1694,6 +1825,8 @@ async def explore(
                 choices["observed_limit"] = limit
             if progress_info:
                 choices["scenario_progress"] = progress_info
+            if verifying:
+                choices["verification_only"] = True
             if general and progress.observe(
                 {**choices, "visible_messages": visible_messages},
                 history,
@@ -1705,6 +1838,9 @@ async def explore(
             except FatalLLMError:
                 raise
             except LLMError as exc:
+                if verifying:
+                    followup.status = "응답 오류"
+                    break
                 await save(
                     turn,
                     screen,
@@ -1731,6 +1867,9 @@ async def explore(
                     general and choices.get("can_finish_visit") and reason
                 ):
                     raise BrowserError("아직 전반 탐색을 마칠 근거가 없습니다.")
+                if verifying:
+                    followup.status = "검증 마침" if action == ACT_EXPLORED else "진행 불가"
+                    break
                 if limit or action == ACT_EXPLORED:
                     ending = ACT_LIMITED if limit else ACT_EXPLORED
                     detail = f"{limit} · {reason}" if limit else reason
@@ -1752,7 +1891,9 @@ async def explore(
             if action == "fill" and isinstance(decision.get("value"), str):
                 memory.private.add(decision["value"])
 
-            async def choose_confirmation(message, screen=screen, target_id=target_id):
+            async def choose_confirmation(
+                message, screen=screen, target_id=target_id, persona=persona, task=task
+            ):
                 trigger = next((e["text"] for e in screen["elements"] if e["id"] == target_id), "")
                 confirmation_screen = {
                     "id": screen["id"],
@@ -1786,7 +1927,9 @@ async def explore(
                             photo=photo,
                             source_origin=base,
                             signup_values=signup_values,
-                            confirmation_text=scope.get("test_confirmation_text") or "",
+                            confirmation_text=""
+                            if verifying
+                            else scope.get("test_confirmation_text") or "",
                             mobile=scope.get("viewport") == "mobile",
                             choose_confirmation=choose_confirmation if persona_confirms else None,
                         )
@@ -1822,6 +1965,11 @@ async def explore(
                             "사이트 이동 여부를 확인하세요."
                         )
                 except Exception as exc:
+                    if verifying:
+                        if isinstance(exc, BrowserCancelled | FatalLLMError):
+                            raise
+                        followup.status = "조작 제약"
+                        break
                     reason = (
                         str(exc)
                         if isinstance(exc, BrowserError)
@@ -1878,12 +2026,42 @@ async def explore(
                 "drop_reason": decision.get("drop_reason"),
                 "reason": decision.get("reason"),
             }
-            await save(
-                turn, screen, image, {k: v for k, v in decision.items() if k != "value"}, row
-            )
-            rows.append(row)
+            if verifying:
+                followup.actions += 1
+                followup.last_action = browser_journey.public_notice(
+                    target or action, memory.private
+                )[:90]
+            else:
+                await save(
+                    turn, screen, image, {k: v for k, v in decision.items() if k != "value"}, row
+                )
+                rows.append(row)
             if action == "abandon":
-                break
+                if not (
+                    general
+                    and authorized
+                    and allow_revisit
+                    and followup is not None
+                    and scope.get("verify_after_exit")
+                    and turn + 1 < max_turns
+                    and decision.get("drop_reason")
+                    in {"NAVIGATION_LOST", "TOO_MANY_STEPS", "UNCLEAR_PURPOSE", "FEATURE_MISSING"}
+                ):
+                    break
+                # 종료 로그와 기존 판단을 보존한다. 남은 예산 안에서 별도 점검을 시작한다.
+                verifying = True
+                followup.exit_turn = turn + 1
+                already = {k for k, v in seller.checks().items() if v}
+                persona = {"card_text": "허용된 테스트 환경에서 남은 기능만 확인하는 검증 담당자"}
+                task = (
+                    "자연 탐색은 종료됐다. 아직 확인하지 못한 기능의 동작만 점검한다. "
+                    "결제, 삭제, 개인정보 동의나 외부 전송은 하지 않는다. "
+                    "진행할 수 없으면 중단한다. 사용자의 주관적 반응을 작성하지 않는다. " + task
+                )
+                persona_confirms = False
+                visits.clear()
+                visited.clear()
+                continue
             history.append(
                 {
                     "screen_id": screen["id"],
