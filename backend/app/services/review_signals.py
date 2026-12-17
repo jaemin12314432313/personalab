@@ -36,10 +36,15 @@ class Signal:
     selected: tuple[str, ...] = ()
     guarded: bool = False
     icon_only: bool = False
+    submitted_before: bool | None = None
+    validation_after: bool = False
+    saved_before: bool | None = None
 
     def context(self):
         return {
             "icon_only": self.icon_only,
+            "submitted_before": self.submitted_before,
+            "validation_after": self.validation_after,
             "visible_notices": self.ref.visible_notices,
             "selected_labels": self.selected,
             "scenario_guard": self.guarded,
@@ -63,6 +68,8 @@ class Signal:
             "action": self.ref.action,
             "target": self.ref.target,
             "reason": intent[:REVIEW_TEXT_LIMIT],
+            "submitted_before": self.submitted_before,
+            "validation_after": self.validation_after,
             "alert_after_action": alert.rstrip("”")[:REVIEW_TEXT_LIMIT],
             "observations": self.observation,
             "signal": self.detail,
@@ -294,6 +301,14 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                         for c in controls
                         if c.get("in_view", True)
                     ),
+                    submitted_before=(facts.get("task_checks") or {}).get("등록 요청"),
+                    saved_before=(facts.get("task_checks") or {}).get("상품 저장"),
+                    validation_after=any(
+                        c.get("invalid_focus")
+                        for c in (screens.get(e.to) or {}).get("elements", [])
+                    )
+                    if e.to
+                    else False,
                 )
     participants = {p.id for p in results if p.act}
     guarded = {
