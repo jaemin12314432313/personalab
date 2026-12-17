@@ -1203,7 +1203,7 @@ test('web and PDF share evidence, audit units and only verified journey links',(
 test('exploration endings, tool limits and withheld fixes stay separate across web and paper',()=>withReport(async({webSampleStudy,dom,mount,printer,model})=>{
   const s=webSampleStudy(),[a,b]=s.results;
   a.act.end={result:'explored',screen:a.act.end.screen,reason:'가격 확인 후 마침'};
-  b.act.end={result:'limited',screen:b.act.end.screen,reason:'테스트 파일 미제공 <script>'};
+  b.act.end={result:'limited',screen:b.act.end.screen,reason:'테스트 파일 미제공 <script>',task_progress:'동일 상품 상세 미확인 <script>'};
   const q=s.runMeta.review.issues[0];
   q.fix=null;q.fix_status='withheld';
   s.runMeta.review.audit_counts={fix_checked:2,fix_withheld:1};
@@ -1214,10 +1214,11 @@ test('exploration endings, tool limits and withheld fixes stay separate across w
   assert.equal(model.analyzeReport(s).dropped.some(p=>p===a||p===b),false);
   for(const key of ['explored','limited'])assert.equal(host.querySelector(`[data-outcome="${key}"] b`).textContent,'1명');
   assert.ok(host.querySelector('.matrix').textContent.includes('가격 확인 후 마침'));
+  assert.match(host.querySelector('.matrix').textContent,/동일 상품 상세 미확인/);
   assert.equal(host.querySelector('.matrix script'),null);
   view.showTab('issues');
   assert.match(host.querySelector('.plan').textContent,/보류/);
   assert.match(host.querySelector('.audit-log').textContent,/개선안 보류 1건/);
   const html=printer.printableReport(s);
-  for(const term of ['탐색 마침 1명','실행 제약 1명','가격 확인 후 마침','미제공 &lt;script&gt;','보류'])assert.ok(html.includes(term),term);
+  for(const term of ['탐색 마침 1명','실행 제약 1명','가격 확인 후 마침','미제공 &lt;script&gt;','동일 상품 상세 미확인 &lt;script&gt;','보류'])assert.ok(html.includes(term),term);
 }));

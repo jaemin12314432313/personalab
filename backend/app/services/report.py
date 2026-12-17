@@ -90,6 +90,7 @@ def build_act(rows: list, notes: dict | None = None) -> ActResultOut | None:
         end = ActEndOut(
             result="drop", screen=turns[-1].screen_id, drop_reason=turns[-1].drop_reason
         )
+    end.task_progress = ((notes or {}).get(last.turn) or {}).get("task_progress")
     return ActResultOut(events=events, path=path, end=end)
 
 

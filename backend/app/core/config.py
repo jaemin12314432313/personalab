@@ -273,6 +273,7 @@ BROWSER_RUN_MAX_TURNS = 80
 # 한 화면에서 AI에게 넘기는 요소 수. 요소 하나가 약 470자라 늘릴수록 호출당 입력이 커진다.
 # 60은 근거 없이 정한 값이라 실제 서비스(네이버 168개, Duolingo 86개)를 재 보고 150으로 올렸다
 BROWSER_MAX_ELEMENTS = 150
+BROWSER_MAX_SELECT_OPTIONS = 80
 BROWSER_MAX_TEXT = 6000
 BROWSER_MAX_FILES = 100
 BROWSER_UPLOAD_BYTES = 8 * 1024 * 1024
@@ -318,8 +319,8 @@ OBS_SEVERITIES: tuple[str, ...] = (
     "moderate",
     "blocking",
 )  # blocking: 이 사람이라면 여기서 그만둘 만한 수준
-PROMPT_REVISION = "act-2026-12-17.1"
-REVIEW_REVISION = "ux-review-11"
+PROMPT_REVISION = "act-2026-12-18.1"
+REVIEW_REVISION = "ux-review-12"
 REVIEW_JOURNEY_BATCH = 4
 REVIEW_GUIDE_LIMIT = 12
 REVIEW_GUIDE_QUERIES = 24

@@ -28,6 +28,21 @@ def view_title(screen):
         return "사진 선택"
     if any(e.get("dialog") for e in shown):
         return "대화상자"
+    if any("장소명 또는 주소" in t for t in labels) and any("close" in t for t in labels):
+        return "지도 · 위치 검색"
+    if (
+        any("영업시간" in (e.get("text") or "") for e in elements)
+        and any(
+            "점포" in (e.get("text") or "") or "지도 수정" in (e.get("text") or "")
+            for e in elements
+        )
+        and any(e.get("kind") == "textarea" for e in elements)
+    ):
+        return "점포 정보 수정"
+    if any("시장" in (e.get("text") or "") and e.get("kind") == "select" for e in elements) and any(
+        (e.get("text") or "").strip() == "선택 완료" for e in elements
+    ):
+        return "시장 선택"
     intro = [s.strip() for s in (screen.get("description") or "").splitlines() if s.strip()][:14]
     passwords = sum(e.get("type") == "password" for e in elements)
     if any(AUTH_DONE.search(s) for s in intro):
@@ -54,7 +69,14 @@ def view_title(screen):
 def view_shape(screen):
     """같은 섹션 안에서 폼이 열렸는지 구별하되 스크롤·옵션과 입력값은 무시한다."""
     title = view_title(screen)
-    if title in ("지도 · 위치 선택", "사진 선택"):
+    # 같은 편집 화면에서 세부 입력을 펼쳐도 분모와 문제 묶음을 유지한다.
+    if title in (
+        "지도 · 위치 선택",
+        "사진 선택",
+        "점포 정보 수정",
+        "시장 선택",
+        "지도 · 위치 검색",
+    ):
         return title, title
     elements = screen.get("elements") or []
     if title == "대화상자":
