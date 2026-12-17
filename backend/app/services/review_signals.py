@@ -35,9 +35,11 @@ class Signal:
     destination: str
     selected: tuple[str, ...] = ()
     guarded: bool = False
+    icon_only: bool = False
 
     def context(self):
         return {
+            "icon_only": self.icon_only,
             "visible_notices": self.ref.visible_notices,
             "selected_labels": self.selected,
             "scenario_guard": self.guarded,
@@ -287,6 +289,11 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                     labels.get(pages.get(e.to), ""),
                     tuple(facts.get("selected_labels", [])),
                     bool(facts.get("scenario_guard")),
+                    any(
+                        c.get("icon_only") and c.get("text") == (ref.element or ref.target)
+                        for c in controls
+                        if c.get("in_view", True)
+                    ),
                 )
     participants = {p.id for p in results if p.act}
     guarded = {

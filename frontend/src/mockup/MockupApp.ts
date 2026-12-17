@@ -1371,6 +1371,11 @@ export function mountMockup(root: HTMLElement) {
     if(explorationMode){
       scope.exploration=explorationMode.value==='journey'?'journey':'site';
       const general=scope.exploration==='site';
+      const follow=root.querySelector<HTMLInputElement>('#verifyAfterExit');
+      if(follow){
+        el('verificationScope').hidden=!general;
+        scope.verify_after_exit=general&&follow.checked;
+      }
       el('siteScopeInfo').hidden=!general;
       el('journeyScopeInfo').hidden=general;
       el('journeyScopeFields').hidden=general;

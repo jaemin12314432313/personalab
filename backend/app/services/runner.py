@@ -22,6 +22,7 @@ from app.core.db import SessionLocal
 from app.repositories import run as run_repo
 from app.repositories import study as study_repo
 from app.repositories import workflow as workflow_repo
+from app.schemas.report import FollowupCheck
 from app.services import (
     browser,
     feature_review,
@@ -363,6 +364,7 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
             screens = {s["id"]: s for s in proto.screens_json}
             start = proto.screens_json[0]["id"]
 
+        followups = []
         seen_pages = set()
         assigned = set()
 
@@ -414,6 +416,11 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
                         task.description, product_row.description if product_row else None, scope
                     )
                 )
+                extra = {}
+                if not rule and scope.get("verify_after_exit"):
+                    check = FollowupCheck(persona_id=persona.id, exit_turn=0)
+                    followups.append(check)
+                    extra["followup"] = check
                 await browser.explore(
                     browser_source,
                     scope,
@@ -422,6 +429,7 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
                     max_turns,
                     save,
                     cancelled_here,
+                    **extra,
                     **(
                         {"decide": rule_agent.decide_browser, "tolerate_blocked": True}
                         if rule
@@ -523,6 +531,7 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
                     workflow=workflow,
                     meta=run_meta,
                 )
+                review.followup_checks = [v for v in followups if v.exit_turn]
                 run_meta["review"] = review.model_dump(mode="json")
             except browser.BrowserCancelled:
                 raise

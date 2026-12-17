@@ -181,7 +181,17 @@ class FeatureCheck(BaseModel):
     acted: int
 
 
+class FollowupCheck(BaseModel):
+    persona_id: int
+    exit_turn: int
+    actions: int = 0
+    status: str = "확인 중단"
+    checks: list[str] = []
+    last_action: str = ""
+
+
 class UXReview(BaseModel):
+    followup_checks: list[FollowupCheck] = Field(default_factory=list, exclude_if=lambda v: not v)
     rev: str
     principles: dict[str, str]
     metrics: ReviewMetrics
