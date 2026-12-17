@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'vite';
 import {JSDOM} from 'jsdom';
 
-test('source connection offers an optional test-account form that never autofills or stores the password',async()=>{
+test('source connection shows optional test account inputs without a disclosure',async()=>{
   const server=await createServer({server:{middlewareMode:true,hmr:false},appType:'custom',logLevel:'silent'});
   try{
     const {sourceMarkup}=await server.ssrLoadModule('/src/mockup/WorkflowView.ts');
@@ -12,9 +12,16 @@ test('source connection offers an optional test-account form that never autofill
     assert.ok(pass&&user,'계정 입력칸이 있어야 한다');
     assert.equal(pass.type,'password');                          // 화면에 글자가 보이지 않는다
     assert.equal(pass.getAttribute('autocomplete'),'new-password'); // 브라우저가 비밀번호를 저장·자동완성하지 않게
-    assert.ok(doc.querySelector('details.wf-login'));            // 선택 항목이라 접혀 있다
-    assert.ok(!doc.querySelector('details.wf-login').hasAttribute('open'));
-    assert.match(doc.querySelector('details.wf-login').textContent,/저장하지 않으며/);
+    assert.equal(doc.querySelector('.wf-login legend').textContent,'화면 확인용 테스트 계정 (선택)');
+    assert.equal(doc.getElementById('sourceLoginCode'),null);
+    const hint=doc.getElementById('sourceLoginHint').textContent;
+    assert.match(hint,/화면을 확인할 때만/);
+    assert.match(hint,/페르소나는 로그인 전부터/);
+    for(const field of [user,pass]){
+      assert.equal(field.closest('details,[hidden]'),null);
+      assert.equal(field.required,false);
+      assert.ok(field.getAttribute('aria-label'));
+    }
   }finally{await server.close();}
 });
 

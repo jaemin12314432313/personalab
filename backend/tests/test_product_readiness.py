@@ -73,6 +73,8 @@ RAW = {
         "address": "PRIVATE_ADDRESS",
     },
     "card_text": "PRIVATE_ORIGINAL_CARD",
+    "behavior_lines": ["PRIVATE_BEHAVIOR_LINE"],
+    "rule_lines": ["PRIVATE_RULE_LINE"],
     "traits": {"digital": "높음", "privacy": 4, "raw_score": 987654},
     "source": {
         "donor_pid": "PRIVATE_DONOR",
@@ -129,5 +131,7 @@ async def test_customer_apis_hide_raw_card_but_engine_database_keeps_it(client, 
     raw = (await session.get(Persona, pid)).attributes_json
     assert (
         raw["card_text"] == "PRIVATE_ORIGINAL_CARD"
+        and raw["behavior_lines"] == ["PRIVATE_BEHAVIOR_LINE"]
+        and raw["rule_lines"] == ["PRIVATE_RULE_LINE"]
         and raw["source"]["donor_pid"] == "PRIVATE_DONOR"
     )

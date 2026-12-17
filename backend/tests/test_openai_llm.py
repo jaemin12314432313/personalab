@@ -59,6 +59,47 @@ def test_openai_sends_strict_server_only_payload(transport):
     assert "test-secret-not-real" not in calls[0].content.decode()
 
 
+def incomplete(reason):
+    return httpx.Response(
+        200,
+        json={
+            "status": "incomplete",
+            "incomplete_details": {"reason": reason},
+            "usage": {"input_tokens": 20, "output_tokens": 900},
+        },
+    )
+
+
+def test_truncated_decision_retries_same_input_and_resets_budget(transport):
+    calls, responses = transport
+    responses.extend([incomplete("max_output_tokens"), success({"ok": True}), success({})])
+    result = llm.call_llm("rules", ["screen"], {"type": "object"}, feedback_on_retry=True)
+    assert result == {"ok": True}
+    llm.call_llm("rules", ["next"], {"type": "object"})
+    first, retry, following = [json.loads(c.content) for c in calls]
+    assert first["max_output_tokens"] == following["max_output_tokens"]
+    assert retry["max_output_tokens"] > first["max_output_tokens"]
+    assert retry["input"][0]["content"][0]["text"] == "screen"
+    assert "짧게" in retry["input"][0]["content"][-1]["text"]
+
+
+def test_truncation_respects_explicit_budget_and_retry_count(transport):
+    calls, responses = transport
+    responses.extend(incomplete("max_output_tokens") for _ in range(llm.settings.llm_max_retries))
+    with pytest.raises(llm.LLMError, match="출력 한도"):
+        llm.call_llm("rules", ["screen"], {"type": "object"}, max_output_tokens=900)
+    assert len(calls) == llm.settings.llm_max_retries
+    assert all(json.loads(c.content)["max_output_tokens"] == 900 for c in calls)
+
+
+def test_content_filter_does_not_trigger_retry(transport):
+    calls, responses = transport
+    responses.append(incomplete("content_filter"))
+    with pytest.raises(llm.LLMError, match="필터"):
+        llm.call_llm("rules", ["screen"], {"type": "object"})
+    assert len(calls) == 1
+
+
 def test_output_token_limit_can_be_raised_per_call_only(transport):
     """응답이 긴 호출(휴리스틱 평가)만 한도를 올린다. 지정하지 않은 호출은 기본 한도 그대로다."""
     calls, responses = transport
@@ -109,9 +150,14 @@ def test_transient_error_then_schema_rejection_are_bounded(transport):
         ["persona"],
         {"type": "object"},
         lambda out: None if out["target"] == "다음" else "목록 밖",
+        feedback_on_retry=True,
     )
     assert value["target"] == "다음"
     assert len(calls) == llm.settings.llm_max_retries
+    second_input = json.loads(calls[1].content)["input"][0]["content"]
+    third_input = json.loads(calls[2].content)["input"][0]["content"]
+    assert second_input == [{"type": "input_text", "text": "persona"}]
+    assert "목록 밖" in third_input[-1]["text"]
 
 
 def test_refusal_is_not_parsed_as_a_persona_response(transport):

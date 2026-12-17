@@ -252,7 +252,32 @@
 /* Main text remains readable; small type is reserved for provenance. */
 .rv-root .rv-muted,.rv-root .rv-section-heading p{font-size:13px;color:#76736c}.rv-root .rv-screen-content>p,.rv-root .rv-hypothesis p{font-size:13px;color:#6f6c64}.rv-root .rv-quote-panel blockquote{font-size:17px}.rv-root .rv-messages article p{font-size:14px}.rv-root .rv-chat-intro p,.rv-root .rv-interview-context>p{font-size:12px;color:#7e776b}.rv-root .rv-badge{font-size:11px}.rv-root .rv-record-person small{font-size:11px}.rv-root .rv-question-chips>button{font-size:12px}.rv-root .rv-source p{font-size:12px}.rv-root .rv-screen>footer,.rv-root .rv-quote-panel>small{font-size:10px}.rv-root .rv-person-chip{font-size:12px!important}.rv-root .rv-coverage-grid small{font-size:11px}
 #personalabPrintReport{display:none}
-@media print{body{background:white!important;color:#111!important}body>*:not(#personalabPrintReport){display:none!important}#personalabPrintReport{display:block!important;font:11pt/1.7 'Noto Sans KR',sans-serif;max-width:none;padding:0}#personalabPrintReport header{border-bottom:2px solid #111;padding-bottom:20px}#personalabPrintReport h1{font:700 27pt/1.5 'Noto Serif KR',serif}#personalabPrintReport h2{font:700 17pt 'Noto Serif KR',serif;margin:30px 0 15px}#personalabPrintReport h3{font-size:12pt}#personalabPrintReport article{break-inside:avoid;border-bottom:1px solid #ddd;padding:10px 0 20px}#personalabPrintReport blockquote{margin:10px 0;padding-left:15px;border-left:2px solid #bbb}#personalabPrintReport table{width:100%;border-collapse:collapse}#personalabPrintReport td,#personalabPrintReport th{padding:10px;border-bottom:1px solid #ddd;text-align:left}#personalabPrintReport footer{font-size:9pt;color:#777;margin-top:35px}@page{size:A4;margin:18mm}}
+@media print {
+  @page personalab-report { size:A4; margin:18mm 17mm; }
+  html:has(#personalabPrintReport), body:has(>#personalabPrintReport) {
+    display:block!important; height:auto!important; overflow:visible!important;
+    background:white!important; color:#162238!important; margin:0!important; padding:0!important;
+  }
+  body:has(>#personalabPrintReport)>*:not(#personalabPrintReport){display:none!important}
+  #personalabPrintReport {
+    page:personalab-report; display:block!important; max-width:none; padding:0;
+    font:10.5pt/1.6 var(--sans, sans-serif); letter-spacing:-.015em;
+    word-break:keep-all; overflow-wrap:anywhere; orphans:2; widows:2;
+  }
+  #personalabPrintReport header{border-bottom:2px solid #1f3962;padding-bottom:10pt;break-inside:avoid}
+  #personalabPrintReport header span{font-size:9pt;font-weight:700;color:#395b91;letter-spacing:.04em}
+  #personalabPrintReport h1{font-size:24pt;line-height:1.35;margin:5pt 0}
+  #personalabPrintReport h2{font-size:16pt;margin:19pt 0 7pt;break-after:avoid}
+  #personalabPrintReport h3{font-size:12pt;margin:11pt 0 4pt;break-after:avoid}
+  #personalabPrintReport p{margin:4pt 0}
+  #personalabPrintReport article{border-bottom:1px solid #dce4ee;padding-bottom:9pt}
+  #personalabPrintReport :is(p,blockquote,li,tr){break-inside:avoid}
+  #personalabPrintReport blockquote{margin:8pt 0;padding-left:12pt;border-left:2px solid #acbdd6}
+  #personalabPrintReport table{width:100%;border-collapse:collapse}
+  #personalabPrintReport :is(td,th){padding:6pt;border-bottom:1px solid #dce4ee;text-align:left}
+  #personalabPrintReport :is(td,th):not(:first-child){white-space:nowrap;text-align:right}
+  #personalabPrintReport footer{font-size:9pt;color:#586880;margin-top:20pt;break-inside:avoid}
+}
 
 .lp-preview-interview{display:grid;grid-template-columns:minmax(0,1fr) 280px}.lp-interview-example{display:grid;gap:18px;margin-top:28px;max-width:650px}.lp-interview-example>div{padding:22px 26px;border:1px solid #e6e4dd;border-radius:18px;background:white}.lp-interview-example>div:first-child{margin-left:80px;background:#f5f3ee}.lp-interview-example span,.lp-interview-example small{font-size:11px;color:#858078}.lp-interview-example p{font-size:16px!important;line-height:1.9!important;margin:8px 0!important}.lp-preview-interview button.lp-text-link,.lp-interview-note button.lp-text-link{border:0;background:none;cursor:pointer;font:inherit;padding:0;text-align:left}.studio-view .ticket{grid-template-columns:55px minmax(0,1fr)}.studio-view .qhead{min-width:0}.studio-active>#liveNotice{max-width:none}#v-run.studio-view .run{display:grid}#v-run.studio-view .run>div{min-width:0}
 @media(max-width:760px){.lp-preview-interview{grid-template-columns:1fr}.lp-interview-example>div:first-child{margin-left:30px}.lp-interview-example>div{padding:18px}.studio-view .ticket{grid-template-columns:42px minmax(0,1fr)}.lp-demo-tabs{overflow-x:auto;flex-wrap:nowrap}.lp-demo-tabs>button{white-space:nowrap;flex:none}}

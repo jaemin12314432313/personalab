@@ -1,4 +1,5 @@
 import base64
+import socket
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -335,6 +336,11 @@ async def test_runner_stores_browser_evidence_report_and_scoped_interview(
     assert (await run_repo.get_run(session, run.id)).status == "done"
     evidence = (await client.get(f"/runs/{run.id}/evidence")).json()
     assert len(evidence) == 2 and evidence[-1]["screen"]["label"] == "완료 화면"
+    res = await client.get(f"/runs/{run.id}/evidence", params={"after": evidence[0]["id"]})
+    assert res.json() == evidence[1:]
+    capture = await client.get(evidence[-1]["image"].removeprefix("/api"))
+    assert capture.headers["content-type"] == "image/jpeg"
+    assert capture.content.startswith(b"\xff\xd8")
     report = (await client.get(f"/runs/{run.id}/report")).json()
     assert report["results"][0]["act"]["end"]["result"] == "complete"
     owner = (await client.get("/auth/me")).json()["id"]
@@ -443,6 +449,35 @@ async def test_inspection_reports_element_limit_without_changing_actor_limits(mo
     assert len(result["observed_screen"]["elements"]) == 2
 
 
+async def test_native_menu_uses_explicit_option_even_when_value_differs_from_label(monkeypatch):
+    def respond(system, contents, schema, check, **kwargs):
+        decision = {
+            "target": schema["properties"]["target"]["enum"][0],
+            "action": "click",
+            "observations": [],
+            "drop_reason": None,
+            "value": None,
+        }
+        assert check(decision)
+        decision.update(action="fill", value="없는 지역")
+        assert check(decision)
+        decision["value"] = "광주"
+        assert check(decision) is None
+        assert decision["value"] == "gwangju"
+        return decision
+
+    monkeypatch.setattr(browser, "require_persona_transmission", lambda: None)
+    monkeypatch.setattr(browser, "call_llm", respond)
+    async with browser.open_page(bundle(), "mobile") as (page, _, _):
+        await page.set_content("""
+            <select aria-label="지역"><option value="seoul">서울</option>
+            <option value="gwangju">광주</option></select>""")
+        screen = await browser.observe_structure(page)
+        decision = browser.decide_browser({"card_text": "가상"}, "지역 선택", screen, "", [])
+        await browser.act(page, screen, decision)
+        assert await page.locator("select").input_value() == "gwangju"
+
+
 async def test_checkbox_selection_and_history_are_real_observed_states():
     html = """<meta charset="utf-8"><title>입력 검증</title><input type="checkbox" aria-label="안내 확인"><select aria-label="분류"><option value="a">전체</option><option value="b">책</option></select><a href="done.html">완료</a>"""  # noqa: E501
     source = bundle()
@@ -503,10 +538,40 @@ def test_scope_accepts_bounded_saved_turn_limit():
     from app.schemas.workflow import ScopeIn
 
     assert ScopeIn(max_turns=12).max_turns == 12
+    assert ScopeIn(max_turns=80).max_turns == 80
     assert ScopeIn().max_turns is None
-    for value in (0, 31):
+    for value in (0, 81):
         with pytest.raises(ValidationError):
             ScopeIn(max_turns=value)
+
+
+async def test_local_server_offline_leaves_setup_ready_for_retry(client, session, monkeypatch):
+    sid = (await client.post("/studies", json={"name": "Local connection"})).json()["id"]
+    await study_repo.set_prototype(session, sid, None, [{"id": "start", "elements": []}])
+    await study_repo.set_task(session, sid, "화면 확인", "start")
+    await study_repo.replace_personas(session, sid, [{"card_text": "fixture"}])
+    launched = []
+
+    async def launch(run_id):
+        launched.append(run_id)
+
+    app.dependency_overrides[run_launcher] = lambda: launch
+    monkeypatch.setattr(settings, "allow_persona_transmission", True)
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        port = server.getsockname()[1]
+        url = f"http://127.0.0.1:{port}"
+        monkeypatch.setattr(settings, "sandbox_origins", url)
+        await repo.save(session, sid, {"kind": "web", "url": url + "/?private=123"})
+        response = await client.post(f"/studies/{sid}/runs", json={"mode": "act"})
+        assert response.status_code == 409
+        assert str(port) in response.json()["detail"] and "private" not in response.text
+        assert not launched and await run_repo.latest_run(session, sid, "act") is None
+
+        server.listen()
+        response = await client.post(f"/studies/{sid}/runs", json={"mode": "act"})
+        assert response.status_code == 202, response.text
+        assert launched == [response.json()["id"]]
 
 
 async def test_new_connection_defaults_to_site_mode_and_runs_without_goal(
@@ -520,9 +585,9 @@ async def test_new_connection_defaults_to_site_mode_and_runs_without_goal(
         )
     ).json()
     assert result["scope"]["exploration"] == "site" and not result["scope"]["goal_url"]
-    assert result["source"]["exploration"]["status"] == "queued"
+    assert result["source"]["exploration"]["status"] == "ready"
     assert "preflight" not in result["source"] and "site_map" not in result["source"]
-    assert result["scope"]["max_turns"] == 12
+    assert result["scope"]["max_turns"] == 80
     saved = await client.post(
         f"/studies/{sid}/workflow",
         json={
@@ -534,6 +599,7 @@ async def test_new_connection_defaults_to_site_mode_and_runs_without_goal(
         },
     )
     assert saved.status_code == 200 and saved.json()["scope"]["priorities"] == ["메뉴 이해"]
+    assert saved.json()["scope"]["max_turns"] == 80
     await study_repo.replace_personas(
         session, sid, [{"card_text": "fixture", "profile": {"age": 30}, "traits": {}, "source": {}}]
     )
@@ -545,6 +611,7 @@ async def test_new_connection_defaults_to_site_mode_and_runs_without_goal(
     app.dependency_overrides[run_launcher] = lambda: launch
     monkeypatch.setattr(settings, "allow_persona_transmission", True)
     assert (await client.post(f"/studies/{sid}/runs", json={"mode": "act"})).status_code == 409
+    await client.post(f"/studies/{sid}/exploration", json={"action": "begin"})
     await client.post(f"/studies/{sid}/exploration", json={"action": "pause"})
     assert (
         await client.post(
@@ -573,6 +640,7 @@ async def test_general_runner_assigns_unvisited_page_to_next_persona(client, ses
     async def job_session():
         yield session
 
+    await client.post(f"/studies/{sid}/exploration", json={"action": "begin"})
     connected = await repo.get(session, sid)
     await exploration.run_job(sid, connected.source_json["exploration"]["id"], job_session)
     await study_repo.replace_personas(
@@ -590,6 +658,7 @@ async def test_general_runner_assigns_unvisited_page_to_next_persona(client, ses
         return {"action": "abandon", "reason": "fixture only", "drop_reason": "UNCLEAR_PURPOSE"}
 
     async def simulate(*args, **kw):
+        assert args[4] == 80
         return await original(*args, decide=decide, **kw)
 
     monkeypatch.setattr(browser, "explore", simulate)
@@ -669,6 +738,29 @@ def test_passive_blocks_never_expand_request_permissions():
             )
         )
     assert len(blocks) == 8 and blocks.stop_count == 3
+
+
+def test_blocked_map_diagnostic_does_not_end_exploration():
+    from types import SimpleNamespace
+
+    blocks = browser.BlockedRequests()
+    endpoint = "https://kr-col-ext.nelo.navercorp.com/_store"
+    for url, navigation in [
+        (endpoint, False),
+        (endpoint, True),
+        (endpoint + "/save", False),
+        ("https://other.example/_store", False),
+    ]:
+        blocks.record(
+            SimpleNamespace(
+                url=url,
+                method="POST",
+                resource_type="xhr",
+                is_navigation_request=lambda nav=navigation: nav,
+            )
+        )
+    assert blocks == ["POST"] * 4
+    assert blocks.stop_count == 3
 
 
 async def test_failed_browser_action_preserves_capture_without_success_log(monkeypatch):
@@ -819,7 +911,7 @@ async def test_llm_mode_allows_revisit_up_to_the_screen_limit_but_rule_mode_stop
         {"goal_url": "/missing.html"},
         {"card_text": "가상"},
         "검증",
-        9,
+        80,
         save,
         cancelled,
         stay,
@@ -890,6 +982,8 @@ async def test_one_persona_failure_does_not_stop_the_others(client, session, mon
     original = browser.explore
 
     def decide(persona, task, screen, image, history):
+        if persona["card_text"].startswith("A"):
+            raise runner.LLMError("LLM 응답 실패 (3회 시도): 가상 일시 오류")
         element = next(e for e in screen["elements"] if e["text"] == "결과 보기")
         return {
             "action": "click",
@@ -900,8 +994,6 @@ async def test_one_persona_failure_does_not_stop_the_others(client, session, mon
         }
 
     async def simulated(*args, **kw):
-        if args[2]["card_text"].startswith("A"):
-            raise runner.LLMError("LLM 응답 실패 (3회 시도): 가상 일시 오류")
         return await original(*args, decide=decide, **kw)
 
     monkeypatch.setattr(runner, "require_persona_transmission", lambda: None)
@@ -912,6 +1004,11 @@ async def test_one_persona_failure_does_not_stop_the_others(client, session, mon
     by = {r["persona_id"]: r for r in results}
     assert by["FIX-A"]["act"] is None  # 실패한 사람은 '결과 없음'으로 남는다
     assert by["FIX-B"]["act"]["end"]["result"] == "complete"  # 나머지는 정상 완료
+    evidence = (await client.get(f"/runs/{run.id}/evidence")).json()
+    failed = [entry for entry in evidence if entry["persona_id"] == by["FIX-A"]["id"]]
+    assert len(failed) == 1 and failed[0]["image"]
+    assert failed[0]["action"]["stage"] == "decision"
+    assert failed[0]["action"]["status"] == "failed"
     control = await repo.control(session, run.id)
     assert "1명은 실행 중 오류" in control.error
 
@@ -1074,7 +1171,7 @@ async def test_observations_are_saved_with_the_action_and_show_up_in_the_report(
 def test_browser_decision_schema_asks_for_observations_and_rejects_malformed_ones(monkeypatch):
     seen = {}
 
-    def fake(system, contents, schema, check=None):
+    def fake(system, contents, schema, check=None, *, feedback_on_retry=False):
         seen.update(system=system, schema=schema, check=check)
         return {}
 
@@ -1113,8 +1210,10 @@ def test_browser_decision_schema_asks_for_observations_and_rejects_malformed_one
 def test_llm_only_sees_and_may_choose_elements_that_are_on_screen(monkeypatch):
     seen = {}
 
-    def fake(system, contents, schema, check=None):
-        seen.update(contents=contents, check=check, system=system)
+    def fake(system, contents, schema, check=None, *, feedback_on_retry=False):
+        seen.update(
+            contents=contents, check=check, system=system, schema=schema, retry=feedback_on_retry
+        )
         return {}
 
     monkeypatch.setattr(browser, "require_persona_transmission", lambda: None)
@@ -1144,6 +1243,10 @@ def test_llm_only_sees_and_may_choose_elements_that_are_on_screen(monkeypatch):
 
     shown = json.loads(seen["contents"][0])["current_screen"]
     assert [e["id"] for e in shown["elements"]] == ["pl-0"] and shown["below_fold_elements"] == 1
+    fields = seen["schema"]["properties"]
+    assert fields["target"]["enum"] == ["pl-0", None]
+    assert "fill" not in fields["action"]["enum"]
+    assert seen["retry"] is True
     ok = {"action": "click", "value": None, "drop_reason": None, "reason": "r", "observations": []}
     assert seen["check"]({**ok, "target": "pl-0"}) is None
     assert seen["check"]({**ok, "target": "pl-1"})  # 화면 밖 요소는 스크롤하기 전에는 고를 수 없다
@@ -1177,6 +1280,36 @@ def test_llm_only_sees_and_may_choose_elements_that_are_on_screen(monkeypatch):
     ]
 
 
+async def test_scroll_choices_ignore_buttons_above_view_and_stop_at_bottom(monkeypatch):
+    import json
+
+    seen = {}
+
+    def fake(system, contents, schema, check, **kwargs):
+        seen["screen"] = json.loads(contents[0])["current_screen"]
+        seen["actions"] = schema["properties"]["action"]["enum"]
+        return {}
+
+    monkeypatch.setattr(browser, "require_persona_transmission", lambda: None)
+    monkeypatch.setattr(browser, "call_llm", fake)
+    monkeypatch.setattr(browser, "image_part", lambda _: {"type": "input_image"})
+    async with browser.open_page(bundle(), "mobile") as (page, _, _):
+        await page.set_content(
+            "<button>above</button><div style='height:130vh'></div><button>below</button>"
+        )
+        screen = await browser.observe_structure(page)
+        browser.decide_browser({"card_text": "가상"}, "테스트", screen, "img", [])
+        assert "scroll" in seen["actions"]
+        assert seen["screen"]["below_fold_elements"] == 1
+        assert "description" not in seen["screen"]
+        await browser.act(page, screen, {"action": "scroll"})
+        screen = await browser.observe_structure(page)
+        browser.decide_browser({"card_text": "가상"}, "테스트", screen, "img", [])
+        assert seen["screen"]["below_fold_elements"] == 0
+        assert "scroll" not in seen["actions"]
+        assert [e["text"] for e in seen["screen"]["elements"]] == ["below"]
+
+
 async def test_workflow_without_images_drops_capture_data_but_keeps_settings(client, session):
     sid = (await client.post("/studies", json={"name": "이미지 제외 점검"})).json()["id"]
     source = bundle()
@@ -1205,7 +1338,7 @@ def test_extra_good_observations_are_trimmed_not_rejected(monkeypatch):
     other = {"dimension": "시각", "polarity": "good", "severity": None, "note": "두 번째"}
     issue = {"dimension": "신뢰", "polarity": "issue", "severity": "minor", "note": "문제"}
 
-    def fake(system, contents, schema, check=None):
+    def fake(system, contents, schema, check=None, *, feedback_on_retry=False):
         out = {"action": "click", "target": "pl-0", "observations": [good, other, issue]}
         assert (
             check({**out, "value": None, "drop_reason": None, "reason": "r"}) is None
@@ -1223,34 +1356,7 @@ def test_extra_good_observations_are_trimmed_not_rejected(monkeypatch):
     assert result["observations"] == [good, issue]
 
 
-# ── 휴리스틱 평가: 러너를 통과해 저장되고 리포트 API로 나오는지 ────────────────────
-
-
-def _heuristic_output(screens):
-    from app.core.config import HEURISTIC_CRITERIA
-
-    ref = screens[0]["id"]
-    return {
-        "criteria": {
-            key: {
-                "label": "보통",
-                "evidence": f"{ref} 화면에서 확인했다",
-                "importance": "중간",
-                "importance_reason": "이 사람에게는 보통 중요하다",
-            }
-            for key in HEURISTIC_CRITERIA
-        },
-        "complete": "예",
-        "complete_reason": "버튼이 분명해서 끝까지 해 볼 것 같다",
-        "drop_screen": "",
-        "drop_reason": "",
-        "opinions": {
-            "screen_comments": [{"screen": ref, "comment": "버튼이 잘 보였다"}],
-            "liked": "단순했다",
-            "disliked": "불편한 점은 없었다",
-            "suggestion": "지금도 괜찮다",
-        },
-    }
+# 회차 단위 분석 결과의 저장·복원
 
 
 def _click_result_decider(monkeypatch, runner):
@@ -1264,6 +1370,15 @@ def _click_result_decider(monkeypatch, runner):
             "value": None,
             "drop_reason": None,
             "reason": "가상 선택",
+            "observations": [
+                {
+                    "dimension": "이해",
+                    "polarity": "issue",
+                    "severity": "moderate",
+                    "note": "어떤 결과가 나오는지 모르겠다.",
+                    "element": "결과 보기",
+                }
+            ],
         }
 
     async def simulated(*args, **kw):
@@ -1274,40 +1389,86 @@ def _click_result_decider(monkeypatch, runner):
     monkeypatch.setattr(browser, "explore", simulated)
 
 
-async def test_heuristic_is_saved_per_person_and_returned_by_both_report_endpoints(
+async def test_review_is_saved_once_and_returned_by_both_report_endpoints(
     client, session, monkeypatch
 ):
-    from app.core.config import HEURISTIC_CRITERIA, HEURISTIC_PROMPT_REV, settings
+    import json
+
+    from app.core.config import settings
     from app.services import runner
 
     sid, run = await _two_persona_run(client, session)
     _click_result_decider(monkeypatch, runner)
     monkeypatch.setattr(settings, "heuristic_eval", True)
-    cards = []
+    calls = []
 
-    def fake_evaluate(card_text, task, screens):
-        cards.append(card_text)
-        return _heuristic_output(screens)
+    def evaluate(system, contents, schema, check, **kwargs):
+        calls.append("evaluation")
+        data = json.loads(contents[0])
+        assert len(data["events"]) == 2
+        result = {
+            "issues": [
+                {
+                    "title": "결과 범위가 불명확함",
+                    "principle": "5.2",
+                    "kind": "label",
+                    "element": "결과 보기",
+                    "hypothesis": "결과 설명이 부족할 수 있습니다.",
+                    "evidence": [e["id"] for e in data["events"]],
+                }
+            ]
+        }
+        assert check(result) is None
+        return result
 
-    monkeypatch.setattr(runner.heuristic, "evaluate", fake_evaluate)
+    def improve(system, contents, schema, check, **kwargs):
+        calls.append("improvement")
+        result = {
+            "fixes": [
+                {
+                    "key": json.loads(contents[0])[0]["key"],
+                    "change": "결과 항목 표시",
+                    "steps": ["결과 보기 버튼 위에 확인할 항목을 표시해 주세요."],
+                    "retest": "선택 전에 결과 항목이 보인다",
+                    "source_id": "",
+                    "quote": "",
+                }
+            ]
+        }
+        assert check(result) is None
+        return result
+
+    monkeypatch.setattr(runner.ux_review, "call_llm", evaluate)
+    monkeypatch.setattr(runner.ux_improve, "call_llm", improve)
+
+    def verify(system, contents, schema, check, **kwargs):
+        calls.append("audit")
+        answer = {
+            "I1": {"keep": [1, 2], "earlier": "", "assessment_ok": False, "proposal_ok": False}
+        }
+        assert check(answer) is None
+        return answer
+
+    monkeypatch.setattr(runner.review_audit, "call_llm", verify)
     await runner.execute_run(session, run.id)
-
-    assert sorted(cards) == ["A 가상 인물", "B 가상 인물"]  # 사람마다 한 번
     report = (await client.get(f"/runs/{run.id}/report")).json()
-    h = report["heuristic"]
-    assert h["rev"] == HEURISTIC_PROMPT_REV and h["failed_personas"] == 0
-    assert [c["key"] for c in h["criteria"]] == list(HEURISTIC_CRITERIA)
-    assert sorted(r["persona_id"] for r in h["results"]) == sorted(
-        r["id"] for r in report["results"]
-    )
-    assert all(v["보통"] == 2 and v["좋음"] == 0 for v in h["summary"].values())
-    assert h["results"][0]["screens"][0]["id"] == "V1"
-    assert report["meta"]["failed_personas"] == 0  # 탐색 결과는 평가와 상관없이 그대로
+    review = report["meta"]["review"]
+    assert report["heuristic"] is None and report["prescriptions"] == []
+    assert review["metrics"]["participants"] == 2
+    issue = review["issues"][0]
+    assert issue["affected"] == issue["exposed"] == 2
+    assert issue["fix"]["reference"] is None
+    assert issue["fix"]["change"] == "결과 항목 표시"
+    assert issue["fix"]["steps"] == ["결과 보기 버튼 위에 확인할 항목을 표시해 주세요."]
+    assert {e["persona_id"] for e in issue["evidence"]} == {r["id"] for r in report["results"]}
     live = (await client.get(f"/studies/{sid}/report")).json()
-    assert live["heuristic"]["summary"] == h["summary"]
+    assert live["meta"]["review"] == review
+    assert calls == ["evaluation", "improvement", "audit"]
+    assert review["audit"] == "ready" and review["audit_counts"]["checked"] == 1
+    assert issue["evidence"][0]["element"] == "결과 보기"
 
 
-async def test_heuristic_failure_never_breaks_the_exploration_result(client, session, monkeypatch):
+async def test_review_failure_never_breaks_the_exploration_result(client, session, monkeypatch):
     from app.core.config import settings
     from app.services import runner
     from app.services.llm import LLMError
@@ -1316,15 +1477,15 @@ async def test_heuristic_failure_never_breaks_the_exploration_result(client, ses
     _click_result_decider(monkeypatch, runner)
     monkeypatch.setattr(settings, "heuristic_eval", True)
 
-    def always_fails(card_text, task, screens):
+    def always_fails(*args, **kwargs):
         raise LLMError("평가 호출 실패")
 
-    monkeypatch.setattr(runner.heuristic, "evaluate", always_fails)
+    monkeypatch.setattr(runner.ux_review, "evaluate", always_fails)
     await runner.execute_run(session, run.id)
 
     report = (await client.get(f"/runs/{run.id}/report")).json()
     assert len(report["results"]) == 2 and all(r["act"] for r in report["results"])
-    assert report["heuristic"]["results"] == [] and report["heuristic"]["failed_personas"] == 2
+    assert report["meta"]["review"]["evaluation"] == "failed"
     assert report["meta"]["failed_personas"] == 0  # 평가 실패는 탐색 실패로 세지 않는다
     assert (await client.get(f"/runs/{run.id}/status")).json()["status"] == "done"
 
@@ -1336,7 +1497,7 @@ async def test_no_heuristic_when_disabled_or_rule_engine(client, session, monkey
     sid, run = await _two_persona_run(client, session)
     _click_result_decider(monkeypatch, runner)
     monkeypatch.setattr(
-        runner.heuristic,
+        runner.ux_review,
         "evaluate",
         lambda *a: pytest.fail("끈 상태에서는 평가를 호출하지 않는다"),
     )
@@ -1410,7 +1571,7 @@ async def test_sandbox_origin_allows_post_but_other_origins_stay_blocked(monkeyp
         other.shutdown()
 
 
-def _login_site(port_holder):
+def _login_site(port_holder, *, restore_session=True, require_code=False):
     """아이디·비밀번호 칸과 로그인 버튼이 있는 작은 앱. 맞는 계정이면 토큰을 저장한다."""
     import http.server
     import json
@@ -1420,10 +1581,18 @@ def _login_site(port_holder):
         "<title>login</title><div id='box'><input id='u' placeholder='아이디'>"
         "<input id='p' type='password' placeholder='비밀번호'>"
         "<button onclick='go()'>로그인 →</button></div><script>"
+        "function showHome(){box.remove();document.body.append('환영합니다')}"
+        + ("if(localStorage.getItem('token')==='abc')showHome();" if restore_session else "")
+        + "function finishLogin(){localStorage.setItem('token','abc');showHome()}"
+        'function showCode(){box.innerHTML=\'<input aria-label="Code" '
+        'autocomplete="one-time-code" id="code">\' +'
+        " '<button onclick=\"verifyCode()\">Verify</button>'}"
+        "async function verifyCode(){const r=await fetch('/api/code',{method:'POST',"
+        "body:JSON.stringify({code:code.value})});if(r.ok)finishLogin()}"
         "async function go(){const r=await fetch('/api/login',{method:'POST',"
         "body:JSON.stringify({u:u.value,p:p.value})});"
-        "if(r.ok){localStorage.setItem('token','abc');box.remove();document.body.append('환영합니다')}"
-        "else{document.body.append('실패')}}</script>"
+        + ("if(r.ok)showCode();" if require_code else "if(r.ok)finishLogin();")
+        + "else{document.body.append('실패')}}</script>"
     )
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -1435,7 +1604,11 @@ def _login_site(port_holder):
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
-            ok = body.get("u") == "tester" and body.get("p") == "S3cret!"
+            ok = (
+                require_code and body.get("code") == "482017"
+                if self.path == "/api/code"
+                else body.get("u") == "tester" and body.get("p") == "S3cret!"
+            )
             self.send_response(200 if ok else 401)
             self.end_headers()
             self.wfile.write(b"ok")
@@ -1465,6 +1638,537 @@ async def test_login_returns_only_a_session_and_never_the_password(monkeypatch):
         assert "틀린비밀번호" not in str(wrong.value) and "확인" in str(wrong.value)
     finally:
         server.shutdown()
+
+
+async def test_sandbox_login_accepts_a_supplied_test_code_without_storing_it(monkeypatch):
+    import json
+
+    server, url = _login_site(None, require_code=True)
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    try:
+        with pytest.raises(browser.BrowserError, match="테스트 앱에서 받은 인증 코드"):
+            await browser.login(url, "tester", "S3cret!")
+        state = await browser.login(url, "tester", "S3cret!", test_code="482017")
+        assert any(
+            item["name"] == "token" for saved in state["origins"] for item in saved["localStorage"]
+        )
+        assert "482017" not in json.dumps(state)
+    finally:
+        server.shutdown()
+
+
+TEST_PHOTO = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHW0AAAAASUVORK5CYII="
+)
+
+
+def _photo_site():
+    import http.server
+    import threading
+
+    page = b"""<title>Test attachment</title><label>Photo
+    <input id="photo" type="file" accept="image/png"></label>
+<button type="button" onclick="document.getElementById('photo').click()">Choose photo</button>
+<p id="result">Ready</p><script>
+const photo=document.getElementById('photo');
+if(location.search.includes('hidden')) photo.hidden=true;
+photo.addEventListener('change', async () => {
+  const file=photo.files[0];
+  const reply=await fetch('/image', {method:'POST', body:file});
+  if(reply.ok) document.getElementById('result').textContent='Photo received';
+});
+</script>"""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(page)
+
+        def do_POST(self):
+            self.server.uploads.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.uploads = []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}/"
+
+
+@pytest.mark.parametrize("hidden_input", [False, True])
+async def test_agent_attaches_prepared_photo_in_a_sandbox(monkeypatch, hidden_input):
+    server, url = _photo_site()
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    source = {
+        "kind": "web",
+        "url": url + ("?hidden" if hidden_input else ""),
+        "_test_photo": {"image": TEST_PHOTO},
+    }
+    actions = []
+
+    async def save(turn, screen, image, action, row):
+        actions.append(action)
+
+    async def cancelled():
+        return False
+
+    def decide(persona, task, screen, image, history):
+        assert screen["test_photo_ready"] is True
+        assert TEST_PHOTO not in str(screen)
+        if hidden_input:
+            target = next(e for e in screen["elements"] if e["text"] == "Choose photo")
+        else:
+            target = next(e for e in screen["elements"] if e["type"] == "file")
+        # An agent-supplied path is ignored. The prepared image is the only file sent.
+        return {
+            "action": "click" if hidden_input else "fill",
+            "target": target["id"],
+            "value": "untrusted path",
+        }
+
+    try:
+        await browser.explore(
+            source,
+            {"goal_text": "Photo received"},
+            {},
+            "Attach the test photo",
+            3,
+            save,
+            cancelled,
+            decide=decide,
+        )
+    finally:
+        server.shutdown()
+    assert server.uploads == [base64.b64decode(TEST_PHOTO.split(",")[1])]
+    assert any(action.get("test_photo_attached") for action in actions)
+    assert all(TEST_PHOTO not in str(action) for action in actions)
+
+
+async def test_runtime_finds_scripted_photo_area_and_opens_gallery(monkeypatch):
+    from tests.test_snapshots import _web_fixture
+
+    server, url = _web_fixture("""
+        <title>Attachment</title>
+        <div id="card"><span>Scan receipt</span></div>
+        <div hidden id="hidden">Hidden</div>
+        <div aria-disabled="true"><div id="blocked">Unavailable</div></div>
+        <dialog><input type="file" hidden accept="image/png">
+        <button onclick="document.querySelector('input').click()">Gallery</button></dialog>
+        <script>
+        for (const id of ['card','hidden','blocked']) {
+          document.getElementById(id).onclick = () => document.querySelector('dialog').showModal();
+        }
+        document.querySelector('input').onchange = e => {
+          document.body.textContent = 'Attached ' + e.target.files[0].type;
+        };
+        </script>
+    """)
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    actions = []
+
+    async def save(turn, screen, image, action, row):
+        actions.append(action)
+
+    async def cancelled():
+        return False
+
+    def decide(persona, task, screen, image, history):
+        targets = {e["text"]: e["id"] for e in screen["elements"] if e["in_view"]}
+        assert not {"Hidden", "Unavailable"} & targets.keys()
+        return {"action": "click", "target": targets["Gallery" if history else "Scan receipt"]}
+
+    try:
+        await browser.explore(
+            {"kind": "web", "url": url, "_test_photo": {"image": TEST_PHOTO}},
+            {"goal_text": "Attached image/png"},
+            {},
+            "Attach receipt",
+            3,
+            save,
+            cancelled,
+            decide=decide,
+        )
+    finally:
+        server.shutdown()
+    assert actions[1]["test_photo_attached"] and actions[2]["action"] == "complete"
+
+
+async def test_saved_photo_is_private_and_can_be_removed(client, monkeypatch):
+    server, url = _photo_site()
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    sid = (await client.post("/studies", json={"name": "테스트 사진"})).json()["id"]
+    try:
+        connected = await client.post(f"/studies/{sid}/sources/web", json={"url": url})
+        assert connected.status_code == 200
+        assert connected.json()["source"]["test_photo_allowed"] is True
+        path = f"/studies/{sid}/sources/test-photo"
+        rejected = await client.post(path, json={"source_url": url + "other", "image": TEST_PHOTO})
+        assert rejected.status_code == 409
+        saved = await client.post(path, json={"source_url": url, "image": TEST_PHOTO})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["test_photo"]["name"] == "test-photo.png"
+        workflow = await client.get(f"/studies/{sid}/workflow?images=0")
+        assert workflow.json()["source"]["test_photo"]["mime"] == "image/png"
+        assert "_test_photo" not in workflow.json()["source"]
+        assert TEST_PHOTO not in workflow.text
+        removed = await client.post(path, json={"source_url": url, "image": None})
+        assert removed.json()["test_photo"] is None
+    finally:
+        server.shutdown()
+
+
+async def test_geolocation_is_provided_only_when_enabled_for_the_test_origin(monkeypatch):
+    server, url = _photo_site()
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    source = {"kind": "web", "url": url}
+    location = {"latitude": 35.155, "longitude": 126.901}
+    location_state = "() => navigator.permissions.query({ name: 'geolocation' }).then(p => p.state)"
+    try:
+        async with browser.open_page(source) as (page, _, _):
+            assert await page.evaluate(location_state) != "granted"
+        async with browser.open_page(source, test_location=location) as (page, _, _):
+            assert await page.evaluate(location_state) == "granted"
+            actual = await page.evaluate("""
+                () => new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
+                  ({ coords }) => resolve({ latitude: coords.latitude,
+    longitude: coords.longitude }),
+                  reject, { timeout: 3000 }))
+            """)
+            assert actual == location
+        monkeypatch.setattr(settings, "sandbox_origins", "")
+
+        async def allow_fixture_address(address, trusted_origin=None):
+            return address
+
+        monkeypatch.setattr(browser, "validate_url", allow_fixture_address)
+        async with browser.open_page(source, test_location=location) as (page, _, _):
+            assert await page.evaluate(location_state) != "granted"
+    finally:
+        server.shutdown()
+
+
+async def test_test_location_is_validated_and_saved_for_an_allowed_source(client, monkeypatch):
+    server, url = _photo_site()
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    sid = (await client.post("/studies", json={"name": "테스트 위치"})).json()["id"]
+    try:
+        connected = await client.post(f"/studies/{sid}/sources/web", json={"url": url})
+        assert connected.json()["source"]["test_location_allowed"] is True
+        location = {"latitude": 35.155, "longitude": 126.901}
+        workflow_path = f"/studies/{sid}/workflow"
+        saved = await client.post(workflow_path, json={"scope": {"test_location": location}})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["scope"]["test_location"] == location
+        invalid = await client.post(
+            workflow_path, json={"scope": {"test_location": {**location, "latitude": 91}}}
+        )
+        assert invalid.status_code == 422
+        monkeypatch.setattr(settings, "sandbox_origins", "")
+        rejected = await client.post(workflow_path, json={"scope": {"test_location": location}})
+        assert rejected.status_code == 422
+    finally:
+        server.shutdown()
+
+
+def _browser_controls_site():
+    import http.server
+    import threading
+
+    page = b"""<title>Browser controls</title><meta name="viewport" content="width=device-width">
+<main>
+ <button onpointerenter="statusText.textContent='Hover shown'">Help hint</button>
+ <div draggable="true" ondragstart="event.dataTransfer.setData('text/plain','card')">Move card</div>
+ <div ondragover="event.preventDefault()"
+    ondrop="event.preventDefault();statusText.textContent='Card moved'">Drop zone</div>
+ <button id="hold">Hold menu</button>
+ <button
+    onclick="statusText.textContent=
+      confirm('Show demo panel?')?'Confirmed':'Dismissed'">Confirm panel</button>
+ <button
+    onclick="statusText.textContent=
+      confirm('Delete this item?')?'Confirmed':'Dismissed'">Manage item</button>
+ <a href="/fixture.txt" download>Get example</a>
+ <button onclick="window.open('/details','_blank')">Open secondary screen</button>
+ <p id="statusText">Ready</p>
+</main>
+<script>
+let started=0;
+const button=document.getElementById('hold');
+button.addEventListener('touchstart',()=>{started=Date.now()});
+button.addEventListener('touchend',()=>{
+    if(Date.now()-started>550)statusText.textContent='Hold shown'});
+</script>"""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            if self.path == "/fixture.txt":
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Disposition", "attachment; filename=fixture.txt")
+                body = b"test fixture"
+            else:
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                body = (
+                    b"<title>Secondary</title><h1>Secondary screen</h1>"
+                    if self.path == "/details"
+                    else page
+                )
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}/"
+
+
+async def test_extended_browser_controls_in_an_authorized_sandbox(monkeypatch):
+    server, url = _browser_controls_site()
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    try:
+        async with browser.open_page({"kind": "web", "url": url}, "mobile") as (page, base, _):
+
+            async def do(action, text, *, destination=None, confirmation=""):
+                screen = await browser.observe_structure(page)
+                element = next(e for e in screen["elements"] if e["text"] == text)
+                decision = {"action": action, "target": element["id"]}
+                if destination:
+                    decision["value"] = next(
+                        e["id"] for e in screen["elements"] if e["text"] == destination
+                    )
+                await browser.act(
+                    page,
+                    screen,
+                    decision,
+                    source_origin=base,
+                    confirmation_text=confirmation,
+                    mobile=True,
+                )
+                return decision
+
+            await do("hover", "Help hint")
+            assert await page.locator("#statusText").inner_text() == "Hover shown"
+            dragged = await do("drag", "Move card", destination="Drop zone")
+            assert await page.locator("#statusText").inner_text() == "Card moved"
+            assert dragged["destination"] == "Drop zone"
+            await do("long_press", "Hold menu")
+            assert await page.locator("#statusText").inner_text() == "Hold shown"
+            dismissed = await do("click", "Confirm panel")
+            assert not dismissed.get("test_confirmation_accepted")
+            assert await page.locator("#statusText").inner_text() == "Dismissed"
+            confirmed = await do("click", "Confirm panel", confirmation="Show demo panel?")
+            assert confirmed["test_confirmation_accepted"]
+            assert await page.locator("#statusText").inner_text() == "Confirmed"
+            download = await do("click", "Get example")
+            assert download["download_started"]
+            popup = await do("click", "Open secondary screen")
+            assert popup["same_site_popup_followed"]
+            assert await page.locator("h1").inner_text() == "Secondary screen"
+    finally:
+        server.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("allowed", "trigger", "choice", "status", "completed"),
+    [
+        (True, "Confirm panel", "confirm", "accepted", True),
+        (True, "Confirm panel", "cancel", "declined", False),
+        (True, "Manage item", None, "blocked", False),
+        (False, "Confirm panel", None, "blocked", False),
+    ],
+)
+async def test_persona_confirmation_during_browser_exploration(
+    monkeypatch, allowed, trigger, choice, status, completed
+):
+    server, url = _browser_controls_site()
+    monkeypatch.setattr(settings, "sandbox_origins", url if allowed else "")
+    monkeypatch.setattr(settings, "local_tools_enabled", True)
+    monkeypatch.setattr(browser, "BROWSER_LOCAL_PORTS", (server.server_port,))
+    evidence, dialogs = [], []
+
+    async def save(*args):
+        evidence.append(args)
+
+    async def cancelled():
+        return False
+
+    def decide(persona, task, screen, image, history):
+        if screen.get("browser_confirmation"):
+            dialogs.append(screen)
+            assert persona["card_text"] == "검증용 인물"
+            assert task == "데모 안내 열기"
+            assert screen["description"] == "Show demo panel?"
+            assert screen["opened_by"] == trigger
+            return {"action": "click", "target": choice, "reason": "검증용 확인창 판단"}
+        element = next(e for e in screen["elements"] if e["text"] == trigger)
+        return {"action": "click", "target": element["id"], "reason": "안내를 열어봤어요."}
+
+    try:
+        rows = await browser.explore(
+            {"kind": "web", "url": url},
+            {"goal_text": "Confirmed"},
+            {"card_text": "검증용 인물"},
+            "데모 안내 열기",
+            1,
+            save,
+            cancelled,
+            decide,
+            persona_confirms=True,
+        )
+    finally:
+        server.shutdown()
+
+    assert len(dialogs) == int(choice is not None)
+    assert rows[-1]["action"] == ("complete" if completed else "stop")
+    assert evidence[0][3]["browser_confirmation"]["status"] == status
+    assert ("검증용 확인창 판단" if choice else "실행기가 닫음") in rows[0]["reason"]
+
+
+async def test_opaque_layer_hides_background_controls_but_keeps_map_surface():
+    async with browser.open_page(bundle(), "mobile") as (page, _, _):
+        await page.set_content("""
+            <button>지도 열기</button>
+            <div style="position:fixed;inset:0;background:white">
+              <button><span>닫기</span></button>
+              <div tabindex="0" aria-label="위치 지도">
+                <canvas style="cursor:grab"></canvas>
+              </div>
+            </div>""")
+        screen = await browser.observe_structure(page)
+        assert {e["text"] for e in screen["elements"] if e["in_view"]} == {"닫기", "지도 중앙 지점"}
+
+
+def test_signup_inputs_are_unique_and_limited_to_sandbox_signup_tasks(monkeypatch):
+    source = {"kind": "web", "url": "http://localhost:3000/start"}
+    scope = {"scenario": "상인으로 회원가입 후 로그인해 주세요."}
+    monkeypatch.setattr(settings, "sandbox_origins", "http://localhost:3000")
+    assert not browser.signup_inputs(source, {"scenario": "목록 살펴보기"})
+    assert not browser.signup_inputs({**source, "url": "https://example.com"}, scope)
+    site = {"exploration": "site", "scenario": ""}
+    assert not browser.signup_inputs({**source, "url": "https://example.com"}, site)
+    preview = {**source, "inspection": {"authenticated": True}}
+    assert (
+        browser.signup_inputs(preview, site)["username"]
+        != (browser.signup_inputs(preview, site)["username"])
+    )
+    assert not browser.signup_inputs(source, site, {"elements": [{"text": "상품 목록"}]})
+    assert browser.signup_inputs(source, site, {"elements": [{"text": "회원가입"}]})
+    first, second = (browser.signup_inputs(source, scope) for _ in range(2))
+    assert first["username"] != second["username"]
+    assert first["password"] != second["password"]
+    assert browser.signup_field({"type": "text", "text": "이름을 입력하세요"}) == "display_name"
+    for label in ("아이디를 입력하세요", "영문/숫자 조합 아이디 (4자 이상)"):
+        key = browser.signup_field({"type": "text", "text": label})
+        assert first[key] == first["username"]
+    assert browser.signup_field({"type": "text", "text": "상품명"}) is None
+
+
+def test_signup_click_or_validation_error_does_not_unlock_login():
+    screen = {
+        "description": "회원가입 완료  비밀번호를 다시 확인하세요",
+        "elements": [
+            {"id": "pw", "kind": "input", "type": "password"},
+            {"id": "login", "kind": "button", "text": "Sign in"},
+            {"id": "signup", "kind": "button", "text": "Create account"},
+        ],
+    }
+    pending = browser.signup_view(screen, "submitted")
+    assert pending["account_state"] == "submitted"
+    assert [e["id"] for e in pending["elements"]] == ["signup"]
+    screen["description"] = "Account created"
+    assert browser.signup_view(screen, "new")["account_state"] == "new"
+    assert browser.signup_view(screen, "submitted")["elements"] == screen["elements"]
+
+
+async def test_site_newcomer_signs_up_before_using_same_credentials_to_log_in(monkeypatch):
+    from tests.test_snapshots import _web_fixture
+
+    server, url = _web_fixture("""
+      <title>Shop</title>
+      <main id="box"></main>
+      <script>
+        let account;
+        function showLogin() {
+          box.innerHTML = '<input placeholder="아이디"><input type="password">' +
+            '<button onclick="login()">로그인<br>arrow_forward</button>' +
+            '<button onclick="join()">회원가입</button><button>비회원 둘러보기</button>';
+        }
+        function join() {
+          box.innerHTML = '<input placeholder="아이디"><input type="password">' +
+            '<button onclick="register()">회원가입 완료</button>';
+        }
+        function values() {return [...document.querySelectorAll('input')].map(e=>e.value)}
+        function register() {
+          account = values();
+          box.innerHTML = '가입이 완료되었습니다!' +
+            '<button onclick="showLogin()">로그인 화면으로 이동</button>';
+        }
+        function login() {
+          box.textContent = account && account.every((v,i)=>v && v===values()[i])
+            ? '내 점포' : '로그인 실패';
+        }
+        showLogin()
+      </script>
+    """)
+    monkeypatch.setattr(settings, "sandbox_origins", url)
+    saved = []
+    choices = []
+
+    async def save(turn, screen, image, action, row):
+        saved.append(screen)
+
+    async def cancelled():
+        return False
+
+    def decide(persona, task, screen, image, history):
+        choices.append(screen)
+        for e in screen["elements"]:
+            if e["kind"] == "input" and not e["filled"]:
+                return {"action": "fill", "target": e["id"]}
+            if e["kind"] == "button":
+                return {"action": "click", "target": e["id"]}
+        return {"action": "abandon", "drop_reason": "NAVIGATION_LOST"}
+
+    try:
+        await browser.explore(
+            {"kind": "web", "url": url, "inspection": {"authenticated": True}},
+            {"exploration": "site", "scenario": ""},
+            {},
+            "전반 탐색",
+            12,
+            save,
+            cancelled,
+            decide=decide,
+            allow_revisit=True,
+        )
+    finally:
+        server.shutdown()
+    assert [e["text"] for e in choices[0]["elements"]] == ["회원가입", "비회원 둘러보기"]
+    assert len(saved[0]["elements"]) == 5
+    assert choices[3]["account_state"] == "new"
+    assert choices[4]["account_state"] == "registered"
+    assert "내 점포" in saved[-1]["description"]
+
+
+async def test_run_does_not_inherit_preview_session(monkeypatch):
+    from app.services import runner
+
+    async def verify(session, run_id):
+        assert run_id == 123
+        assert not browser.session_active()
+
+    monkeypatch.setattr(runner, "execute_run", verify)
+    with browser.with_session_state({"cookies": [], "origins": []}):
+        await runner.execute_in_background(123)
+        assert browser.session_active()
 
 
 async def test_login_is_refused_outside_the_sandbox_and_session_is_reused(monkeypatch):
@@ -1513,11 +2217,52 @@ async def test_connect_with_login_keeps_no_credentials_and_marks_authenticated(
         }
         response = await client.post(f"/studies/{sid}/sources/web", json=body)
         assert response.status_code == 200, response.text
-        assert response.json()["source"]["inspection"]["authenticated"] is True
-        assert sessions.get(sid) is not None
+        connected = response.json()["source"]
+        assert connected["inspection"]["authenticated"] is True
+        assert connected["entry_preview"] != connected["preview"]
+        assert "환영합니다" in response.json()["screens"][0]["description"]
+        previous_state = sessions.get(sid)
+        assert previous_state is not None
         stored = json.dumps((await client.get(f"/studies/{sid}/workflow")).json())
         for text in (response.text, stored):
             assert "S3cret!" not in text and "tester" not in text
+        broken, broken_url = _login_site(None, restore_session=False)
+        try:
+            monkeypatch.setattr(settings, "sandbox_origins", broken_url)
+            failure = await client.post(
+                f"/studies/{sid}/sources/web", json={**body, "url": broken_url}
+            )
+            assert failure.status_code == 422
+            assert "로그인 후 화면을 열지 못했어요" in failure.text
+            assert sessions.get(sid) == previous_state
+        finally:
+            broken.shutdown()
+        monkeypatch.setattr(settings, "sandbox_origins", url)
+        sessions.drop(sid)
+        expired = await client.post(f"/studies/{sid}/sources/preview", json={})
+        assert expired.status_code == 422
+        entry = await client.post(f"/studies/{sid}/sources/preview", json={"entry_only": True})
+        assert entry.status_code == 200, entry.text
+        assert entry.json()["source"]["preview"] == connected["preview"]
+        assert entry.json()["source"]["inspection"]["authenticated"] is True
+        workflow = (await client.get(f"/studies/{sid}/workflow")).json()
+        assert "환영합니다" in workflow["source"]["observed_screen"]["description"]
+        assert workflow["source"]["session_expired"] is True
+        path = f"/studies/{sid}/sources/session"
+        login = {
+            "source_url": url,
+            "job_id": workflow["source"]["exploration"]["id"],
+            "login": body["login"],
+        }
+        assert (await client.post(path, json={**login, "job_id": "old"})).status_code == 409
+        other = await client.post(path, json={**login, "source_url": url + "other"})
+        assert other.status_code == 409
+        assert sessions.get(sid) is None
+        restored = await client.post(path, json=login)
+        assert restored.status_code == 204, restored.text
+        assert sessions.get(sid)
+        workflow["source"]["session_expired"] = False
+        assert (await client.get(f"/studies/{sid}/workflow")).json() == workflow
         # 계정 없이 다시 연결하면 이전 로그인은 쓰지 않는다
         again = await client.post(
             f"/studies/{sid}/sources/web", json={"url": url, "viewport": "desktop"}

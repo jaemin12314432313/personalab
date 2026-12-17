@@ -1,0 +1,79 @@
+# Search Bar
+URL: /components/search-bar
+Source: https://github.com/daangn/seed-design/blob/dev/docs/content/components/search-bar.mdx
+
+제품 안에서 검색어를 입력할 수 있는 Input을 제공하는 컴포넌트입니다.
+
+## Anatomy
+
+![Search Bar의 Anatomy. Search Input, Search Input Clear, Close Button과 Back Button으로 구성됩니다.](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/6b2d971d-b3d9-4c31-b132-20f1648a3e7c)
+
+Search Bar는 Search Input, Back Button, Close Button을 조합해 제공하며, Search Input만 따로 사용하는 것은 권장하지 않습니다.
+
+## Properties
+
+### Stack
+
+![Search Bar의 Use Stack 속성 - 꺼진 경우 Search Input과 닫기 버튼만, 켜진 경우 Back Button이 함께 표시됩니다.](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/34dc05ad-ae3a-4358-8275-1d80ac7b83c1)
+
+Search Bar는 검색 플로우에서 네비게이션 기능을 제공하기 위해 Use Stack 속성으로 Back Button을 표시할 수 있습니다. Back Button은 검색 플로우에서 네비게이션 동작을 제공하는 경우에만 사용해야 합니다.
+
+### Search Input State
+
+![Search Input의 Filled, Focused 조합 - 플레이스홀더만 있는 상태, 포커스된 빈 상태, 값이 입력된 상태, 포커스된 입력 상태](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/fc27cf19-96da-4bb4-97b0-013b59261da1)
+
+Search Input은 Filled 상태로 검색어 입력 여부를 표현하며, Focused 상태도 함께 제공합니다.
+
+## Guidelines
+
+### Layout
+
+![기본 Layout - 화면 최상단에 Search Bar만 배치한 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/76bf23a7-2033-40bf-95c7-e7d7cbee66e7)
+![Scroll 하는 경우 - Search Bar와 Tabs를 상단 Fixed 영역에 고정한 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/cc4d8cfc-cb3d-454d-b5c7-f1b22ddfb68c)
+
+Search Bar는 [Top Navigation](/components/top-navigation)과 함께 사용하지 않고 단독으로 화면 최상단에 배치하는 것을 권장합니다. [Tabs](/components/tabs) 같은 다른 요소와 조합할 수도 있으며, 이때도 Search Bar는 상단 Fixed 영역에 고정하고 Content만 Scroll되도록 하는 것을 권장합니다.
+
+### Stack 사용하기
+
+![3 Depth 검색 화면에서 Back Button 클릭 → 이전 검색 결과(2 Depth)로 이동하는 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/80eb7a06-dd53-45e8-b2c7-15ef0d4fb5a2)
+
+![첫 검색 화면에서 Back Button 클릭 → 최초 진입점(Root)으로 이동하는 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/5337448b-75e4-48a3-b2f0-0addae39fe8f)
+
+![n Depth 화면에서 Close Button 클릭 → 최초 진입점(Root)으로 이동하는 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/c427b3d1-89a4-453c-8d70-19095c4e8f38)
+
+<DontImage body="Back Button은 반드시 뒤로가기로 동작해야 합니다. 닫기와 혼용해서 사용하지 않습니다." alt="n Depth에서 Back Button을 클릭했는데 최초 진입점(Root)으로 이동하는 예시" />
+
+Stack을 사용하면 검색 플로우에 Back Button과 Close Button이 항상 함께 표시되어, 사용자가 이전에 검색한 결과 페이지를 다시 확인할 수 있습니다.
+
+- **Back Button:** 이전 Depth로 이동합니다.
+- **Close Button:** 현재 Depth와 상관없이 검색 화면을 닫습니다.
+
+**Back Button을 Close Button처럼 사용하지 않도록 주의해주세요.**
+
+### 매우 긴 검색어를 입력한 경우
+
+![입력한 검색어가 Search Input 너비보다 길어진 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/b60c7216-e4b7-4da9-bb39-9e80e1715258)
+
+Search Input 사용 시 긴 검색어를 입력해도 줄바꿈이 발생하지 않아요.
+
+### 검색하기
+
+![검색 중 OS Keyboard의 Submit 버튼을 누르면 Keyboard가 사라지고 검색 결과 화면이 표시되는 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/4bb3f318-4eb0-405c-926c-0e4895dcce1a)
+
+OS Keyboard에서 Submit 버튼을 누르면 입력된 검색어로 검색 결과가 화면에 표시되고 OS Keyboard는 사라집니다.
+
+### Keyboard
+
+![OS별 권장 Keyboard - iOS와 Android](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/334cc40e-da82-4514-babc-513c10a38461)
+
+Search Input에 포커스되면 검색어를 제출할 수 있는 OS Keyboard를 사용해야 하며, Submit 버튼에는 OS에서 권장하는 스타일을 적용해야 합니다.
+
+![검색 중 Content 빈 영역을 탭하거나 스크롤하면 Keyboard가 내려가고 포커스가 해제되는 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/eb844ee2-4695-49c4-ae75-60fd29950a4d)
+
+검색 중에 Content의 빈 영역을 탭하거나 스크롤하면 Keyboard가 내려가고 Search Input의 포커스가 해제됩니다.
+
+### 검색어 지우기
+
+![Clear Button을 누르면 검색어가 지워지고 포커스가 유지된 채 플레이스홀더가 표시되는 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/f11eeb77-8beb-489f-8743-f45caec47f3c)
+
+Search Input에 검색어가 입력되어 있으면 Clear Button으로 지울 수 있습니다. Input에 포커스된 상태였다면 검색어를 지운 뒤에도 포커스를 유지해야 합니다.

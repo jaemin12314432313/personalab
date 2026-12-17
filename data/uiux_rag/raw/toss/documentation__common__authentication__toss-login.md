@@ -1,0 +1,607 @@
+# 토스 로그인
+
+서비스 소개와 콘솔 설정 방법은 [토스 로그인 소개 문서](https://developers-apps-in-toss.toss.im/guide/authentication/intro.md)를 참고해 주세요.
+
+### 기본 정보 <a href="#basic-information" id="basic-information"></a>
+
+| 항목           | 값                                  |
+| ------------ | ---------------------------------- |
+| Base URL     | `https://apps-in-toss-api.toss.im` |
+| 서버 인증        | mTLS (클라이언트 인증서)                   |
+| Content-Type | `application/json`                 |
+
+{% hint style="info" %}
+**서버 간 통신에는 mTLS 인증서가 필요해요**
+
+토스 로그인 API는 파트너 서버에서 앱인토스 서버로 호출하는 서버 간 통신이에요. 보안을 위해 서버에 mTLS 인증서를 설정한 뒤 호출해 주세요. 인증서 발급 방법은 [mTLS 인증서 발급 방법](https://developers-apps-in-toss.toss.im/documentation/integration/getting-started)을 참고해 주세요.
+{% endhint %}
+
+***
+
+### 1. 인가 코드 받기
+
+**SDK 함수:** `appLogin`
+
+`appLogin`은 토스 앱의 인증 흐름을 사용해 로그인을 수행하고, 로그인이 성공하면 인가 코드(`authorizationCode`)를 반환해요.
+
+{% hint style="info" %}
+**주의하세요**
+
+* 이 단계는 **클라이언트(미니앱)** 에서 인가 코드를 얻는 역할만 수행해요.
+* 인가 코드를 받은 뒤의 **토큰 교환 / AccessToken 발급 / 사용자 정보 조회**는 반드시 **서버**에서 처리해야 해요.
+* 인가 코드의 유효시간은 **10분**이에요.
+* 인가 코드는 **일회성**이며, 재사용하면 실패해요.
+* `authorizationCode`는 클라이언트에서 장기간 저장하지 마세요.
+* 민감한 정보(`AccessToken`, `RefreshToken` 등)는 **서버에서 안전하게 보관**해 주세요.
+  {% endhint %}
+
+**토스 로그인을 처음 진행할 때** `appLogin` 함수를 호출하면 토스 로그인 창이 열리고, 앱인토스 콘솔에서 등록한 약관 동의 화면이 노출돼요. 사용자가 필수 약관에 동의하면 인가 코드가 반환돼요.
+
+**토스 로그인을 이미 진행했을 때** `appLogin` 함수를 호출하면 별도의 로그인 창 없이 바로 인가 코드가 반환돼요.
+
+**시그니처**
+
+```typescript
+function appLogin(): Promise<{
+  authorizationCode: string;
+  referrer: 'DEFAULT' | 'SANDBOX';
+}>;
+```
+
+**반환 값**
+
+* authorizationCode string
+
+  사용자 인증이 완료된 후 발급되는 인가 코드예요. 서버로 전달해 AccessToken으로 교환해요.
+* referrer string
+
+  로그인 요청이 어떤 환경에서 발생했는지 나타내요.DEFAULT : 실제 토스 앱 환경, SANDBOX : 샌드박스 환경
+
+**에러코드**
+
+토스 앱 5.288.0 버전부터 에러코드가 세분화됐어요.
+
+* `LOGIN_NOT_COMPLETED`로 사용자가 로그인 약관 화면에서 이탈했는지 확인할 수 있어요.
+* 약관 창이 뜨기 전에 로그인에 실패한 원인(네트워크 오류, 서버 오류 등)을 구분할 수 있어요. 원인에 따라 다시 시도를 안내하거나 오류 화면을 보여줄 수 있어요.
+
+{% hint style="info" %}
+**앱 버전에 따라 에러코드를 처리해 주세요**
+
+사용자마다 토스 앱 버전이 다를 수 있으니 두 버전의 에러코드를 모두 처리해 주세요. 분기 처리에는 `errorCode`를 사용하고, 에러 메시지(`message`)는 디버깅용으로만 활용해 주세요.
+{% endhint %}
+
+**토스 앱 5.288.0 버전 이상**
+
+| errorCode                   | 발생 상황                                                                            |
+| --------------------------- | EXAMPLE |
+| `LOGIN_NETWORK_ERROR`       | 네트워크 오류로 로그인을 시작하지 못한 경우예요.                                                      |
+| `LOGIN_SERVER_ERROR`        | 서버 오류로 로그인을 시작하지 못한 경우예요.                                                        |
+| `LOGIN_INVALID_RESPONSE`    | 서버 응답은 받았지만 로그인을 진행할 수 없는 경우예요. 예를 들어 응답을 해석할 수 없거나 로그인 페이지 주소가 없는 경우가 여기에 해당해요. |
+| `LOGIN_REQUEST_BLOCKED`     | 앱 상태 때문에 로그인 요청을 보내지 못한 경우예요. iOS에서만 발생해요.                                       |
+| `LOGIN_PAGE_OPEN_FAILED`    | 약관 창을 띄우지 못한 경우예요. Android에서만 발생해요.                                              |
+| `LOGIN_ALREADY_IN_PROGRESS` | 로그인이 진행 중인데 `appLogin`을 다시 호출한 경우예요. Android에서만 발생해요.                            |
+| `LOGIN_NOT_COMPLETED`       | 사용자가 로그인 약관 화면에서 이탈한 경우예요. 동의하지 않고 창을 닫은 경우(닫기, 뒤로가기, 스와이프백 등)가 여기에 해당해요.        |
+| `LOGIN_FAILED`              | 위 경우에 해당하지 않는 이유로 로그인에 실패한 경우예요.                                                 |
+| `APP_BRIDGE_THROTTLED`      | 짧은 시간에 `appLogin`을 여러 번 호출한 경우예요. 잠시 뒤 다시 호출해 주세요.                               |
+
+**토스 앱 5.288.0 버전 미만**
+
+| errorCode              | 발생 상황                                                                                   |
+| ---------------------- | EXAMPLE |
+| `LOGIN_FAILED`         | 로그인 약관 창이 뜨기 전에 네트워크 오류나 서버 오류로 로그인을 시작하지 못한 경우예요.                                      |
+| `LOGIN_CODE_NOT_EXIST` | 약관 창이 떴지만 인가 코드를 받지 못하고 창이 닫힌 경우예요. 사용자가 동의하지 않고 창을 닫은 경우(닫기, 뒤로가기, 스와이프백 등)가 여기에 해당해요. |
+| `APP_BRIDGE_THROTTLED` | 짧은 시간에 `appLogin`을 여러 번 호출한 경우예요. 잠시 뒤 다시 호출해 주세요.                                      |
+
+**예제 : 토스 인증을 통해 로그인을 하는 예제**
+
+{% tabs %}
+{% tab title="js" %}
+
+```js
+import { appLogin } from '@apps-in-toss/web-framework';
+
+async function handleLogin() {
+  const { authorizationCode, referrer } = await appLogin();
+
+  // 획득한 인가 코드(`authorizationCode`)와 `referrer`를 서버로 전달해요.
+}
+```
+
+{% endtab %}
+
+{% tab title="React" %}
+
+```tsx
+import { appLogin } from '@apps-in-toss/web-framework';
+import { Button } from '@toss/tds-mobile';
+
+function Page() {
+  async function handleLogin() {
+    const { authorizationCode, referrer } = await appLogin();
+
+    // 획득한 인가 코드(`authorizationCode`)와 `referrer`를 서버로 전달해요.
+  }
+
+  return (
+    <Button size="medium" onClick={handleLogin}>
+      로그인
+    </Button>
+  );
+}
+```
+
+{% endtab %}
+
+{% tab title="React Native" %}
+
+```tsx
+import { appLogin } from '@apps-in-toss/framework';
+import { Button } from '@toss/tds-react-native';
+
+function Page() {
+  async function handleLogin() {
+    const { authorizationCode, referrer } = await appLogin();
+
+    // 획득한 인가 코드(`authorizationCode`)와 `referrer`를 서버로 전달해요.
+  }
+
+  return <Button onPress={handleLogin}>로그인</Button>;
+}
+```
+
+{% endtab %}
+{% endtabs %}
+
+**예제 앱 체험하기**
+
+[apps-in-toss-examples](https://github.com/toss/apps-in-toss-examples) 저장소에서 [with-app-login](https://github.com/toss/apps-in-toss-examples/tree/main/toss-login) 코드를 내려받아 체험해 보세요.
+
+***
+
+### 2. AccessToken 받기
+
+사용자 정보 조회 API 호출을 위한 **접근 토큰을 발급해요.**
+
+* Content-Type: `application/json`
+* Method: `POST`
+* URL: `/api-partner/v1/apps-in-toss/user/oauth2/generate-token`
+
+{% hint style="info" %}
+**참고하세요**
+
+AccessToken의 유효시간은 1시간이에요.
+{% endhint %}
+
+**요청**
+
+| 이름                | 타입     | 필수값 여부 | 설명       |
+| ----------------- | ------ | ------ | -------- |
+| authorizationCode | string | Y      | 인가코드     |
+| referrer          | string | Y      | referrer |
+
+**성공 응답**
+
+| 이름           | 타입     | 필수값 여부 | 설명            |
+| ------------ | ------ | ------ | ------------- |
+| tokenType    | string | Y      | bearer 로 고정   |
+| accessToken  | string | Y      | accessToken   |
+| refreshToken | string | Y      | refreshToken  |
+| expiresIn    | string | Y      | 만료시간(초)       |
+| scope        | string | Y      | 인가된 scope(구분) |
+
+```json
+{
+  "resultType": "SUCCESS",
+  "success": {
+    "accessToken": "<EXAMPLE_TOKEN>",
+    "refreshToken": "<EXAMPLE_TOKEN>",
+    "scope": "user_ci user_birthday user_nationality user_name user_phone user_gender",
+    "tokenType": "Bearer",
+    "expiresIn": 3599
+  }
+}
+```
+
+**실패 응답** 인가 코드가 만료되었거나 동일한 인가 코드로 AccessToken을 중복으로 요청할 경우
+
+```json
+{
+  "error": "invalid_grant"
+}
+```
+
+```json
+{
+  "resultType": "FAIL",
+  "error": {
+    "errorCode": "INTERNAL_ERROR",
+    "reason": "요청을 처리하는 도중에 문제가 발생했습니다."
+  }
+}
+```
+
+### 3. AccessToken 재발급 받기
+
+사용자 정보 조회 API를 호출하기 위한 접근 토큰을 재발급해요.
+
+* Content-type : application/json
+* Method : `POST`
+* URL : `/api-partner/v1/apps-in-toss/user/oauth2/refresh-token`
+
+{% hint style="info" %}
+**참고하세요**
+
+refreshToken 유효시간은 14일이에요.
+{% endhint %}
+
+**요청**
+
+| 이름           | 타입     | 필수값 여부 | 설명                |
+| ------------ | ------ | ------ | ----------------- |
+| refreshToken | string | Y      | 발급받은 RefreshToken |
+
+**성공 응답**
+
+| 이름           | 타입     | 필수값 여부 | 설명            |
+| ------------ | ------ | ------ | ------------- |
+| tokenType    | string | Y      | bearer 로 고정   |
+| accessToken  | string | Y      | accessToken   |
+| refreshToken | string | Y      | refreshToken  |
+| expiresIn    | string | Y      | 만료시간(초)       |
+| scope        | string | Y      | 인가된 scope(구분) |
+
+**실패 응답**
+
+| 이름        | 타입     | 필수값 여부 | 설명     |
+| --------- | ------ | ------ | ------ |
+| errorCode | string | Y      | 에러 코드  |
+| reason    | string | Y      | 에러 메시지 |
+
+### 4. 사용자 정보 받기
+
+사용자 정보를 조회해요. 횟수 제한 없이 호출할 수 있어요. 개인정보 보호를 위해 모든 개인정보는 **암호화된 형태**로 제공돼요.
+
+* Content-type : application/json
+* Method : `GET`
+* URL : `/api-partner/v1/apps-in-toss/user/oauth2/login-me`
+
+{% hint style="info" %}
+**`scope` 에 `user_key` 값이 추가될 예정이에요**
+
+`scope` 파라미터는 **콘솔에서 선택한 항목 중 사용자가 동의한 값만** 내려와요. **2026년 1월 2일부터 `scope` 값에 `user_key` 항목이 추가돼요.** 신규 scope 추가로 인해 **기존에 정의되지 않은 값이 포함될 수 있으니,** scope 처리 시 예외가 발생하지 않도록 주의해 주세요.
+{% endhint %}
+
+**요청 헤더**
+
+| 이름            | 타입     | 필수값 여부 | 설명                                                         |
+| ------------- | ------ | ------ | ---------------------------------------------------------- |
+| Authorization | string | Y      | AccessToken으로 인증 요청 `Authorization: Bearer ${AccessToken}` |
+
+**성공 응답**
+
+| 이름          | 타입     | 필수값 여부 | 암호화 여부 | 설명                                                                    |
+| ----------- | ------ | ------ | ------ | --------------------------------------------------------------------- |
+| userKey     | number | Y      | N      | 해당 앱에서만 사용 가능한 사용자 식별 고유 값이에요. 동일한 사용자라도 앱이 다른 경우 userKey는 달라질 수 있어요. |
+| scope       | string | Y      | N      | 인가된 scope 목록이에요. 콘솔에서 선택한 항목 중 사용자가 동의한 값과 `user_key` 항목이 포함돼요.       |
+| agreedTerms | list   | Y      | N      | 사용자가 동의한 약관 목록이에요.                                                    |
+| name        | string | N      | Y      | 사용자 이름이에요.                                                            |
+| phone       | string | N      | Y      | 사용자 휴대전화번호예요.                                                         |
+| birthday    | string | N      | Y      | 사용자 생년월일이에요.(yyyyMMdd)                                                |
+| ci          | string | N      | Y      | 사용자 CI값이에요.                                                           |
+| di          | string | N      | Y      | 토스 인증을 사용하는 경우에만 내려와요. 사용하지 않는 경우 `null`로 내려가요.                       |
+| gender      | string | N      | Y      | 사용자 성별 정보예요.(MALE/FEMALE)                                             |
+| nationality | string | N      | Y      | 사용자 내/외국인 여부예요.(LOCAL/FOREIGNER)                                      |
+| email       | string | N      | Y      | 사용자 이메일 정보예요. 점유 인증은 하지 않은 값이에요.                                      |
+
+{% hint style="info" %}
+**userKey는 앱 단위로 발급돼요**
+
+userKey는 해당 앱에서만 유효한 식별자예요. 동일한 사용자라도 앱이 다르면 서로 다른 userKey가 발급돼요.
+{% endhint %}
+
+```json
+{
+  "resultType": "SUCCESS",
+  "success": {
+    "userKey": 443731104,
+    "scope": "user_ci,user_birthday,user_nationality,user_name,user_phone,user_gender, user_key",
+    "agreedTerms": ["terms_tag1", "terms_tag2"],
+    "name": "ENCRYPTED_VALUE",
+    "phone": "ENCRYPTED_VALUE",
+    "birthday": "ENCRYPTED_VALUE",
+    "ci": "ENCRYPTED_VALUE",
+    "di": null,
+    "gender": "ENCRYPTED_VALUE",
+    "nationality": "ENCRYPTED_VALUE",
+    "email": null
+  }
+}
+```
+
+**실패 응답** 유효하지 않은 토큰을 사용할 경우, 현재 사용 중인 access\_token의 유효시간을 확인하고 재발급을 진행해 주세요.
+
+```json
+{
+  "error": "invalid_grant"
+}
+```
+
+**서버 에러 응답 예시**
+
+| errorCode                                             | 설명                                                                                            |
+| ----------------------------------------------------- | EXAMPLE |
+| INTERNAL\_ERROR                                       | 내부 서버 에러                                                                                      |
+| USER\_KEY\_NOT\_FOUND                                 | 로그인 서비스에 접속한 유저 키 값을 찾을 수 없음                                                                  |
+| USER\_NOT\_FOUND                                      | 토스 유저 정보를 찾을 수 없음                                                                             |
+| BAD\_REQUEST\_RETRIEVE\_CERT\_RESULT\_EXCEEDED\_LIMIT | 조회 가능 횟수 초과 동일한 토큰으로 `/api/login/user/me/without-di` API 조회하면 정상적으로 조회되나, di 필드는 null 값으로 내려감 |
+
+```json
+{
+  "resultType": "FAIL",
+  "error": {
+    "errorCode": "INTERNAL_ERROR",
+    "reason": "요청을 처리하는 도중에 문제가 발생했습니다."
+  }
+}
+```
+
+### 5. 사용자 정보 복호화하기
+
+콘솔을 통해 이메일로 받은 `복호화 키`와 `AAD(Additional Authenticated DATA)` 로 진행해 주세요.
+
+**암호화 알고리즘**
+
+* AES 대칭키 암호화
+* 키 길이 : 256비트
+* 모드 : GCM
+* AAD : 복호화 키와 함께 이메일로 전달드려요.
+
+**데이터 교환방식**
+
+* 암호화된 데이터의 앞 부분에는 IV(NONCE)가 포함돼 있어요.
+* 복호화 시 암호문에서 IV를 추출해 사용해야 정상적으로 복호화돼요.
+
+**복호화 샘플 코드**
+
+<details>
+
+<summary>Kotlin 예제</summary>
+
+```kotlin
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+class Test {
+    fun decrypt(
+        encryptedText: String,
+        base64EncodedAesKey: String,
+        add: String,
+    ): String {
+        val IV_LENGTH = 12
+        val decoded = Base64.getDecoder().decode(encryptedText)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val keyByteArray = Base64.getDecoder().decode(base64EncodedAesKey)
+        val key = SecretKeySpec(keyByteArray, "AES")
+        val iv = decoded.copyOfRange(0, IV_LENGTH)
+        val nonceSpec = GCMParameterSpec(16 * Byte.SIZE_BITS, iv)
+
+        cipher.init(Cipher.DECRYPT_MODE, key, nonceSpec)
+        cipher.updateAAD(add.toByteArray())
+
+        return String(cipher.doFinal(decoded, IV_LENGTH, decoded.size - IV_LENGTH))
+    }
+}
+```
+
+</details>
+
+<details>
+
+<summary>PHP 예제</summary>
+
+```php
+<?php
+
+class Test {
+    public function decrypt($encryptedText, $base64EncodedAesKey, $add) {
+        $IV_LENGTH = 12;
+        $decoded = base64_decode($encryptedText);
+        $keyByteArray = base64_decode($base64EncodedAesKey);
+        $iv = substr($decoded, 0, $IV_LENGTH);
+        $ciphertext = substr($decoded, $IV_LENGTH);
+
+        $tag = substr($ciphertext, -16);
+        $ciphertext = substr($ciphertext, 0, -16);
+
+        $decrypted = openssl_decrypt(
+            $ciphertext,
+            'aes-256-gcm',
+            $keyByteArray,
+            OPENSSL_RAW_DATA,
+            $iv,
+            $tag,
+            $add
+        );
+
+        return $decrypted;
+    }
+}
+
+
+// 사용 예제
+$test = new Test();
+$encryptedText = "Encrypted Text"; // Encrypted Text 입력
+$base64EncodedAesKey = "Key"; // Key 입력
+$add = "TOSS";
+
+$result = $test->decrypt($encryptedText, $base64EncodedAesKey, $add);
+echo $result;
+
+?>
+```
+
+</details>
+
+<details>
+
+<summary>JAVA 예제</summary>
+
+```java
+public class Test {
+    public String decrypt(
+        String encryptedText,
+        String base64EncodedAesKey,
+        String add
+    ) throws Exception {
+        final int IV_LENGTH = 12;
+        byte[] decoded = Base64.getDecoder().decode(encryptedText);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        byte[] keyByteArray = Base64.getDecoder().decode(base64EncodedAesKey);
+        SecretKeySpec key = new SecretKeySpec(keyByteArray, "AES");
+        byte[] iv = new byte[IV_LENGTH];
+        System.arraycopy(decoded, 0, iv, 0, IV_LENGTH);
+        GCMParameterSpec nonceSpec = new GCMParameterSpec(16 * Byte.SIZE, iv);
+
+        cipher.init(Cipher.DECRYPT_MODE, key, nonceSpec);
+        cipher.updateAAD(add.getBytes());
+
+        byte[] decrypted = cipher.doFinal(decoded, IV_LENGTH, decoded.length - IV_LENGTH);
+        return new String(decrypted);
+    }
+}
+```
+
+</details>
+
+### 6. 로그인 끊기
+
+발급받은 AccessToken을 더 이상 사용하지 않거나 사용자의 요청으로 토큰을 만료시켜야 할 경우 토큰을 삭제(만료)해 주세요.
+
+* Content-type : application/json
+* Method : `POST`
+* URL :
+  * accessToken 으로 연결 끊기 : `/api-partner/v1/apps-in-toss/user/oauth2/access/remove-by-access-token`
+  * userKey 로 연결 끊기 : `/api-partner/v1/apps-in-toss/user/oauth2/access/remove-by-user-key`
+
+**AccessToken 으로 로그인 연결 끊기**
+
+```
+// 포맷
+curl --request POST 'https://apps-in-toss-api.toss.im/api-partner/v1/apps-in-toss/user/oauth2/access/remove-by-access-token' \
+--header 'Content-Type: application/json' \
+--header 'Authorization: Bearer $access_token'
+
+// 예시
+curl --request POST 'https://apps-in-toss-api.toss.im/api-partner/v1/apps-in-toss/user/oauth2/access/remove-by-access-token' \
+--header 'Content-Type: application/json' \
+--header 'Authorization: Bearer EXAMPLE'
+```
+
+**userKey 로 로그인 연결 끊기**
+
+{% hint style="info" %}
+**참고하세요**
+
+하나의 userKey에 연결된 AccessToken이 많을 경우 **readTimeout(3초)** 이 발생할 수 있어요. 이 경우 요청을 재시도하지 말고, 일정 시간 후 다시 시도해 주세요.
+{% endhint %}
+
+```
+// 포맷
+curl --request POST 'https://apps-in-toss-api.toss.im/api-partner/v1/apps-in-toss/user/oauth2/access/remove-by-user-key' \
+--header 'Content-Type: application/json' \
+--header 'Authorization: Bearer $access_token' \
+--data '{"userKey": $user_key}'
+
+// 예시
+curl --request POST 'https://apps-in-toss-api.toss.im/api-partner/v1/apps-in-toss/user/oauth2/access/remove-by-user-key' \
+--header 'Content-Type: application/json' \
+--data '{"userKey": 443731103}'
+```
+
+```json
+{
+  "resultType": "SUCCESS",
+  "success": {
+    "userKey": 443731103
+  }
+}
+```
+
+### 7. 콜백을 통해 로그인 끊기
+
+사용자가 토스앱 내에서 서비스와의 연결을 해제한 경우 가맹점 서버로 알려드려요. 서비스에서 연결이 끊긴 사용자에 대한 처리가 필요한 경우 활용할 수 있어요. 콜백을 받을 URL과 basic Auth 헤더는 콘솔에서 입력할 수 있어요.
+
+{% hint style="info" %}
+**꼭 확인해 주세요**
+
+서비스에서 직접 로그인 연결 끊기 API를 호출한 경우에는 **콜백이 호출되지 않아요.**
+{% endhint %}
+
+**GET 방식**
+
+* 요청 requestParam에 `userKey`와 `referrer`를 포함해요.
+
+```
+// 포맷
+curl --request GET '$callback_url?userKey=$userKey&referrer=$referrer'
+
+// 예시
+curl --request GET '$callback_url?userKey=443731103&referrer=UNLINK'
+```
+
+**POST 방식**
+
+* 요청 body에 `userKey`와 `referrer`를 포함해요.
+
+```
+// 포맷
+curl --request POST '$callback_url' \
+--header 'Content-Type: application/json' \
+--data '{"userKey": $user_key, "referrer": $referrer}'
+
+// 예시
+curl --request POST '$callback_url' \
+--header 'Content-Type: application/json' \
+--data '{"userKey": 443731103, "referrer": "UNLINK"}'
+```
+
+referrer는 연결 끊기 요청 경로예요.
+
+| referrer           | 설명                                                                                                                |
+| ------------------ | EXAMPLE |
+| `UNLINK`           | 사용자가 토스앱에서 직접 연결을 끊었을 때 호출돼요. (경로: 토스앱 → 설정 → 인증 및 보안 → 토스로 로그인한 서비스 → '연결 끊기')                                   |
+| `WITHDRAWAL_TERMS` | 사용자가 로그인 서비스 약관 동의를 철회할 때 호출돼요. (경로: 토스앱 → 설정 → 법적 정보 및 기타 → 약관 및 개인정보 처리 동의 → 서비스별 동의 내용 : "토스 로그인" → '동의 철회하기') |
+| `WITHDRAWAL_TOSS`  | 사용자가 토스 회원을 탈퇴할 때 호출돼요.                                                                                           |
+
+### 트러블슈팅 <a href="#troubleshooting" id="troubleshooting"></a>
+
+**로컬 개발 중 인증 에러가 발생할 때**
+
+로컬에서 개발할 때 인증 에러가 발생하는 원인은 주로 두 가지예요.
+
+1. 인증 토큰이 만료됨 기존에 발급받은 인증 토큰이 만료되었을 수 있어요. 새로운 토큰을 발급받아 다시 시도해 보세요.
+2. 개발자 로그인이 되지 않음 샌드박스 환경에서 개발자 계정으로 로그인하지 않은 상태일 수 있어요. 샌드박스 앱 다운로드를 참고해 로그인을 진행한 뒤 다시 시도해 보세요.
+
+
+---
+
+# Agent Instructions
+This documentation is published with GitBook. GitBook is the documentation platform designed so that both humans and AI agents can read, navigate, and reason over technical content effectively. Learn more at gitbook.com.
+
+## Querying This Documentation
+If you need additional information that is not directly available in this page, you can query the documentation by asking a question.
+
+Perform an HTTP GET request on the following URL with the `ask` and `goal` query parameters:
+
+```
+GET https://developers-apps-in-toss.toss.im/documentation/common/authentication/toss-login.md?ask=<question>&goal=<user_goal>
+```
+
+`ask` is the immediate question: it should be specific, self-contained, and written in natural language.
+`goal` is what the user is ultimately trying to achieve, the reason they need the answer. Sharing it helps GitBook give you a better, more relevant answer. A goal is most helpful when it describes the outcome the user wants rather than restating the question. For example, with `ask=how do I create an API token`, a goal like `automate deployments from our CI pipeline` lets GitBook tailor the answer to that use case.
+
+The response will contain a direct answer to the question and relevant excerpts and sources from the documentation.
+
+Use this mechanism when the answer is not explicitly present in the current page, you need clarification or additional context, or you want to retrieve related documentation sections.

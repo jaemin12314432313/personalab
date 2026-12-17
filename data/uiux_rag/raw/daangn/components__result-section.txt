@@ -1,0 +1,147 @@
+# Result Section
+URL: /components/result-section
+Source: https://github.com/daangn/seed-design/blob/dev/docs/content/components/result-section.mdx
+
+데이터 로딩 결과, 사용자의 액션 완료 여부 등 사용자에 액션에 대한 결과를 제공하는 템플릿입니다. 주로 전체 화면이나 특정 영역을 차지하여 다음 액션을 유도하거나 현재 상황을 안내하는 역할을 합니다.
+
+## Anatomy
+
+![Result Section의 Anatomy 이미지. Asset, Title, Description, Button으로 구성됩니다.](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/acf1ea94-f537-4a1a-865f-84a85dc7d474)
+
+Result Section은 시각적 이해를 돕는 Asset과 핵심 메시지를 담은 Title을 중심으로, 상세 정보를 위한 Description과 다음 행동을 유도하는 Button을 선택적으로 조합하여 구성합니다.
+
+Anatomy의 모든 구성 요소는 화면 구현 방식에 따라 선택적으로 표시할 수 있습니다.
+
+**배경색은 가이드에서 시각적 구분을 위해 추가된 것이며, 컴포넌트 자체에는 배경색이 지정되어 있지 않습니다.**
+
+## Properties
+
+### Size
+
+![Result Section의 Size Property - Large](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/48090a52-4d13-417e-a000-7df0225790bd)
+
+![Result Section의 Size Property - Medium](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/c5460ab5-62ad-472a-98dc-e9ca5430f956)
+
+Result Section의 타이틀과 설명 텍스트는 두 가지 크기인 Large, Medium으로 제공됩니다. 컴포넌트가 사용되는 영역의 크기에 맞춰 아래와 같이 적절한 크기를 선택해야 합니다.
+
+| Size       | 사용 상황                                                               |
+| ---------- | ----------------------------------------------------------------------- |
+| **Large**  | 전체 화면을 차지하는 상태를 표현할 때 사용합니다.                       |
+| **Medium** | 카드나 섹션 등 페이지의 일부 영역에서 상태를 표현할 때 주로 사용합니다. |
+
+### Buttons
+
+![Result Section의 Buttons Property - 모든 Button 표시 유무](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/5d248c75-20c9-440e-9b16-7facb008ea89)
+
+![Result Section의 Buttons Property - 각 Button 표시 유무](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/5b706fb6-74d5-4034-9b53-57de4d93629b)
+
+Result Section 컴포넌트 영역 내에 버튼을 제공합니다. 현재 상태를 해결하거나 보조적인 정보를 제공하는 역할을 합니다. 따라서 필요에 따라 사용할 수 있습니다.
+
+주로 문제를 해결(재시도)하거나, 선택적인 옵션을 제공할 때 적합합니다. 버튼을 모두 사용하지 않을 수도 있습니다.
+
+### Layout
+
+Result Section은 항상 자신을 감싸는 부모 컨테이너를 기준으로 중앙 정렬을 수행하여 유연한 레이아웃을 지원합니다.
+
+#### 화면 전체 중앙 정렬
+
+![Result Section의 Layout - 화면 전체 중앙 정렬](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/d29438ff-a7cd-42d8-81b0-a2138012bf6e)
+
+최상위 레이아웃에 적용 시 콘텐츠가 화면 정중앙에 위치합니다.
+
+#### 섹션 내부 중앙 정렬
+
+![Result Section의 Layout - 섹션 내부 중앙 정렬](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/686f4ee5-1be4-4653-9b4a-576e72473173)
+
+특정 컴포넌트나 섹션 내부에 배치 시 해당 영역 안에서 중앙 정렬됩니다.
+
+### Asset type
+
+Result Section 내 자주 활용되는 Asset 타입을 디자인 편의를 위해서 제공합니다.
+
+#### Lottie
+
+![Result Section의 Asset type - Lottie](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/90addaf5-ed47-4578-b7a8-b8bd3c574a88)
+
+![Result Section의 Asset type - Lottie (다크 모드)](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/bcf38f3b-3e0b-4d58-adab-07c5c136a5be)
+
+Result Section에서 가장 빈번하게 사용되는 완료(Complete) 및 실패(Fail) 상태는 Lottie 애니메이션으로 표현합니다. 라이트/다크 모드별 Lottie 에셋이 각각 제공됩니다.
+
+#### Icon
+
+상태를 표현할 때, 일러스트레이션 대신 아이콘을 사용할 수 있습니다. 아이콘은 주로 Empty(데이터 없음) 상태에 사용되며, SEED Icon에 정의된 모든 아이콘을 활용할 수 있습니다.
+
+![Result Section의 Asset type - Icon](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/f4075579-fda3-410c-bd23-9e0bf26071fd)
+
+#### 2D, 3D Asset
+
+일반적인 성공, 실패 상태가 아닌 서비스의 고유한 맥락에 맞는 상태 표현이 필요할 때가 있습니다. 이 경우, 'Asset Town'에 등록된 에셋을 가져와 성공, 정보 안내 등 다양한 상태를 더욱 유연하고 창의적으로 표현할 수 있습니다.
+
+![Result Section의 Asset type - 2D, 3D Asset](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/4db301cf-3283-47c2-a8c4-30ea0e885b60)
+
+#### Custom(Slot)
+
+화면 맥락에 맞는 다양한 에셋 및 그래픽을 넣어서 표현할 수 있습니다. Slot에 들어오는 요소의 크기에 맞춰 여백을 조절해 사용하세요.
+
+![Result Section의 Asset type - Custom(Slot)](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/b952888a-d8d2-4db2-b1b3-33d5f984d506)
+
+## Usage
+
+### Success / Complete
+
+![Success/Complete 상태의 Result Section 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/c515c69e-ec3c-4bbb-adad-51172956dd2d)
+
+사용자의 행동이 성공적으로 완료되었음을 알려줍니다. 작업의 결과를 명확히 보여주고, 다음 행동 유도가 필요한 경우 버튼을 이용해 안내합니다.
+
+### Error / Failure
+
+![Error/Failure 상태의 Result Section 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/baca98e5-4e06-4d8d-8312-baaae320faec)
+
+사용자의 행동이 실패했음을 알려줍니다. 사용자가 상황을 이해하고 문제를 해결하여 원래의 목적을 달성하도록 다음에 취해야 할 행동을 명확하게 안내합니다.
+
+### Empty / First-time use
+
+![Empty/First-time use 상태의 Result Section 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/9e44857e-a336-44b8-a611-5b3bcec2524d)
+
+사용자의 행동 혹은 해당 화면에서 내용이 없음을 알려줍니다. 이때 사용자가 무엇을 해야 할지 알려주어 행동을 유도하고 이탈을 방지하도록 하는 것이 좋습니다.
+
+### 3D Asset을 사용하는 경우
+
+특정 서비스에서 제공하는 경험의 경우, 서비스의 맥락 및 브랜딩을 강화하기 위해 3D 에셋을 사용할 수 있어요.
+
+![3D Asset을 사용한 Result Section 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/4a1746bc-ff2a-4999-a2c0-3781a760da4c)
+
+<DontImage body="범용적인 메시지의 경우 3D Asset으로 표현하지 않아요." alt="가입 보류 메시지와 함께 3D 에셋을 사용한 예시" />
+
+### 버튼의 위계는 상황에 맞게 조절하기
+
+![버튼 위계 조절 예시 - Bottom CTA와 Contained Button 비교](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/c4579bdc-b394-4167-9313-a85159f3e4e2)
+
+Result Section의 버튼은 메시지의 중요도와 사용자가 처한 맥락에 따라 적절한 위계를 설정하여, 사용자의 다음 행동을 효과적으로 유도해야 합니다.
+
+| Button 유형          | 설명                                                                                                                                                            |
+| -------------------- | EXAMPLE |
+| **Bottom CTA**       | 화면 하단 전체를 차지하는 버튼입니다. 시각적 무게감이 가장 크며, 사용자가 가장 먼저 취해야 할 핵심 행동을 안내합니다.                                           |
+| **Contained Button** | Result Section 컴포넌트 영역 내에 포함되는 작은 버튼입니다. 하단 CTA보다 시각적 중요도가 낮으며, 현재 상태를 해결하거나 보조적인 정보를 제공하는 역할을 합니다. |
+
+'광고 상세 보기'가 다음 여정을 이끄는 핵심 행동인지, 선택적인 보조 행동에 가까운지에 따라 버튼의 표현을 다르게 할 수 있어요.
+
+### 실패했을 시 화면 맥락에 맞는 적절한 액션을 제공하기
+
+![Result Section에는 버튼을 표시하지 않고 하단 CTA Action Button만 사용한 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/5abb9a43-445d-413a-a052-9cc9d8800391)
+![Result Section에 홈으로 가기 버튼을 사용한 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/e1e5fccc-107e-473f-a742-6308ef6ce894)
+
+실패 화면의 이탈 버튼은 현재 화면의 성격(전체 화면 vs 임시 화면)에 따라 명확히 구분하여 사용해야 합니다.
+
+| 버튼              | 역할                                                                                                               |
+| ----------------- | EXAMPLE |
+| **\< (뒤로 가기)** | 사용자의 입력 오류처럼 수정이 필요할 때 '직전 단계'로 돌려보내는 역할을 합니다.                                    |
+| **'X' (닫기)**    | 모달이나 팝업과 같이 임시 레이어로 화면을 구현한 경우, 임시 화면을 '닫고' 원래 보던 화면으로 돌아갈 때 사용합니다. |
+| **'돌아가기'**    | 되돌아갈 수 없는 상황에서 홈 등 안전한 목적지로 사용자를 명확히 안내합니다.                                        |
+| **'다시시도'**    | 실패한 동일 작업을 즉시 재실행하는 옵션을 제공하며 위 버튼들과 함께 사용될 수 있습니다.                            |
+
+### 로딩 이후 상태 표현하기
+
+![로딩 이후 상태 표현 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/929121a3-7d5d-42e2-bc89-6c5bf94beb1d)
+
+로딩 상태가 완료된 후에는, 작업 결과에 따라 성공, 실패 등의 Result Section을 이어서 표시하여 사용자에게 명확한 피드백을 제공할 수 있습니다.

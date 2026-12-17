@@ -1,0 +1,128 @@
+[
+  {
+    "screen": "signup",
+    "code": "PRIVACY",
+    "dimension": null,
+    "affected_count": 1,
+    "summary": "‘시작하기’ 화면의 민감 입력 항목 요구 구간에서 이탈이 발생했습니다. 토스 (Apps in Toss UI/UX 가이드 & TDS) 기준에 따라 초기 필수 식별 항목만 남기고 부가 정보는 [건너뛰기](선택)로 전환하거나 입력칸 하단에 수집 목적을 1줄로 명시하세요.",
+    "references": [
+      {
+        "id": "TOSS-0152",
+        "source": "toss",
+        "authority": "토스 (Apps in Toss UI/UX 가이드 & TDS)",
+        "title": "토스 로그인 — 콘솔에서 설정하기",
+        "citation": "토스 (Apps in Toss UI/UX 가이드 & TDS) · 토스 로그인 — 콘솔에서 설정하기",
+        "url": "https://developers-apps-in-toss.toss.im/guide/authentication/intro",
+        "page": null,
+        "domain": "UI·UX",
+        "excerpt": "약관/동의문 앱인토스에서 서비스를 운영하려면 약관을 등록해야 해요. 토스 로그인 필수 약관(서비스 약관, 개인정보 제3자 제공 동의)은 자동으로 포함돼요. 파트너사 서비스 약관, 개인정보 수집·이용 동의, 마케팅 정보 수신 동의(선택) 등은 직접 등록해야 해요. 서비스 목적에 맞는 정확한 약관 링크를 첨부해 주세요. 약관 유형은 기본 제공 예시 중에서 선택하거나 직접 입력할 수 있어요. 약관을 구분해서 관리하고 싶다면 직접 입력하는 걸 추천해요. 해외 클라우드…"
+      },
+      {
+        "id": "KRDS-0581",
+        "source": "krds",
+        "authority": "행정안전부 KRDS (디지털 정부서비스 UI/UX 가이드라인 2025.08)",
+        "title": "기본 패턴 > 개인 식별 정보 입력 — 핵심 가이드",
+        "citation": "디지털 정부서비스 UI/UX 가이드라인(2025.08) · 기본 패턴 > 개인 식별 정보 입력 (p.754)",
+        "url": "https://www.krds.go.kr",
+        "page": 754,
+        "domain": "UX",
+        "excerpt": "개인 식별 정보는 사용자 본인을 포함하여 특정한 개인의 신원을 밝히거나 개인/단체에 대한 기본 정보 확인에 사용되는 모든 정보를 의미한다. 사용자에게 개인 식별 정보의 입력을 요청하기 전에 해당 정보를 반드시 수집해야 하는지 다시 한 번 점검하고 사용자에게 입력이 필요한 이유를 명확하게 설명하는 것이 좋다. 01. 개인 식별 정보 입력"
+      },
+      {
+        "id": "KRDS-0616",
+        "source": "krds",
+        "authority": "행정안전부 KRDS (디지털 정부서비스 UI/UX 가이드라인 2025.08)",
+        "title": "기본 패턴 > 동의 — 구조",
+        "citation": "디지털 정부서비스 UI/UX 가이드라인(2025.08) · 기본 패턴 > 동의 (p.791)",
+        "url": "https://www.krds.go.kr",
+        "page": 791,
+        "domain": "UI·UX",
+        "excerpt": "일괄 동의 옵션 a. 체크박스: 동의 목록의 전체 항목의 동의 옵션 선택 상태를 토글하는 데 사용됨 b. 설명: 동의하는 항목 전체에 대한 정보와 선택 동의 항목에 대한 설명이 제공됨 목록 a. 컨테이너: 항목을 다른 항목과 구분하는 시각적 구분자 b. 제목: 동의 목록의 각 항목 제목으로 본문에 제공되고 있는 콘텐츠의 제목에 해당하는 텍스트 c. 본문: 약관 등에 대한 상세 설명 d. 동의 옵션: 항목에 대한 동의 여부를 선택하기 위한 라디오 버튼 또는 체크박…"
+      }
+    ]
+  },
+  {
+    "screen": "plans",
+    "code": "PRICE",
+    "dimension": null,
+    "affected_count": 1,
+    "summary": "‘요금 안내’ 화면에서 관찰된 불편(“월 3,900원이 책 기록하는 데 쓸 값인지 모르겠어요.”)을 해소하기 위해 아래 공식 표준 가이드라인에 따라 요소 문구와 단계 구성을 정비하세요.",
+    "references": [
+      {
+        "id": "KRDS-0708",
+        "source": "krds",
+        "authority": "행정안전부 KRDS (디지털 정부서비스 UI/UX 가이드라인 2025.08)",
+        "title": "기본 패턴 > 필터링·정렬 — 지침 01: 조건이 적용되었음을 확인할 수 있는 명확한 프로그램적",
+        "citation": "디지털 정부서비스 UI/UX 가이드라인(2025.08) · 기본 패턴 > 필터링·정렬 (p.876)",
+        "url": "https://www.krds.go.kr",
+        "page": 876,
+        "domain": "UX",
+        "excerpt": "01 조건이 적용되었음을 확인할 수 있는 명확한 프로그램적 단서를 제공한다. 전체 검색 결과 수 안내 텍스트에 live-region을 적용하고 값이 변경되자마자 해당 정보가 스크린 리더로 전달될 수 있도록 aria-live=\"assertive\"를 사용해야 한다. ㏂ WCAG 2.1 Name, Role, Value (A) ㏂ WCAG 2.1 Status Messages (AA)"
+      },
+      {
+        "id": "TOSS-0025",
+        "source": "toss",
+        "authority": "토스 (Apps in Toss UI/UX 가이드 & TDS)",
+        "title": "UI/UX 가이드",
+        "citation": "토스 (Apps in Toss UI/UX 가이드 & TDS) · UI/UX 가이드",
+        "url": "https://developers-apps-in-toss.toss.im/design/consumer-ux-guide",
+        "page": null,
+        "domain": "UI·UX",
+        "excerpt": "이 문서는 앱인토스 미니앱을 디자인하고 개발할 때 지켜야 할 UI/UX 기준을 한 곳에 모은 가이드예요. 브랜드 로고·이름 설정 방법부터 다크패턴 방지 정책, UX 라이팅 원칙, 그래픽 리소스 활용법, 해상도 설계 기준까지 순서대로 안내해요. 서비스를 출시하기 전에 각 항목을 꼼꼼히 확인하고 적용해 주세요. 기준을 지키지 않았거나 다크패턴이 확인되면 검수가 승인되지 않고, 출시 후에 확인된 경우에도 서비스 노출이 제한되거나 중단될 수 있어요. ***"
+      },
+      {
+        "id": "TOSS-0077",
+        "source": "toss",
+        "authority": "토스 (Apps in Toss UI/UX 가이드 & TDS)",
+        "title": "서비스 오픈 정책 — 4. 조건이 필요한 서비스",
+        "citation": "토스 (Apps in Toss UI/UX 가이드 & TDS) · 서비스 오픈 정책 — 4. 조건이 필요한 서비스",
+        "url": "",
+        "page": null,
+        "domain": "UX",
+        "excerpt": "* 서버 안정성 및 장애 대응: 「정보통신망법」 제45조에 따라 서비스 장애가 발생하면 신속하게 대응하고 장애 이력을 체계적으로 관리해 주세요. * 보안성 강화 및 부정행위 방지: 봇, 매크로, 계정 공유, 부정 결제 등 비정상적인 이용 행위를 탐지하고 방지해 주세요. 「게임산업진흥법」 제32조, 「정보통신망법」 제28조를 준수해 주세요. * 접근성 및 최적화: 모든 이용자가 접근할 수 있는 UI와 UX를 제공해 주세요. 필요하면 「장애인차별금지법」 제21조에…"
+      }
+    ]
+  },
+  {
+    "screen": "books",
+    "code": "UNCLEAR_PURPOSE",
+    "dimension": null,
+    "affected_count": 1,
+    "summary": "‘책 둘러보기’ 화면 상단 첫 문장에 핵심 가치를 명시하고, ‘자세히 보기’ 버튼 문구를 누른 뒤 얻는 행동 결과가 드러나는 능동형 동사로 구체화하세요 (당근 SEED 디자인 시스템 기준).",
+    "references": [
+      {
+        "id": "SEED-0428",
+        "source": "daangn_seed",
+        "authority": "당근 SEED 디자인 시스템",
+        "title": "Result Section — 버튼의 위계는 상황에 맞게 조절하기",
+        "citation": "당근 SEED 디자인 시스템 · Result Section — 버튼의 위계는 상황에 맞게 조절하기",
+        "url": "https://seed-design.io/components/result-section",
+        "page": null,
+        "domain": "UI·UX",
+        "excerpt": "Result Section의 버튼은 메시지의 중요도와 사용자가 처한 맥락에 따라 적절한 위계를 설정하여, 사용자의 다음 행동을 효과적으로 유도해야 합니다. | Button 유형 | 설명 | | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------…"
+      },
+      {
+        "id": "KRDS-0192",
+        "source": "krds",
+        "authority": "행정안전부 KRDS (디지털 정부서비스 UI/UX 가이드라인 2025.08)",
+        "title": "컴포넌트 > 레이아웃·표현 > 긴급 공지 — 지침 03: 목적지를 예측할 수 있는 링크 이름 또는 부가 설명을",
+        "citation": "디지털 정부서비스 UI/UX 가이드라인(2025.08) · 컴포넌트 > 레이아웃·표현 > 긴급 공지 (p.367)",
+        "url": "https://www.krds.go.kr",
+        "page": 367,
+        "domain": "UI",
+        "excerpt": "03 목적지를 예측할 수 있는 링크 이름 또는 부가 설명을 제공한다. '자세히 보기'라는 링크 레이블만으로는 링크에 연결된 목적지 정보를 예측하기 어려우므로 목적지의 웹 문서 제목()을 부가적인 설명으로 제공하는 것이 좋다. ㏂ KWCAG 2.2 제목 제공 ㏂ WCAG 2.1 Link Purpose (In Context) (A)"
+      },
+      {
+        "id": "LINE-0194",
+        "source": "line_lds",
+        "authority": "라인 디자인 시스템 (LINE Design System)",
+        "title": "Pulldown Menu (LDSG/components) — Right Item",
+        "citation": "라인 디자인 시스템 (LDS) · Pulldown Menu > Right Item",
+        "url": "https://designsystem.line.me/LDSG/components/overlays/pulldown-menu-ko",
+        "page": null,
+        "domain": "UI",
+        "excerpt": "상황에 따라 5가지 타입을 사용할 수 있습니다. | Option Name | Description | Arrow | - 자세히 보기 등 페이지 이동을 위한 버튼으로 사용합니다. | Arrow + Text | - 자세히 보기 등 페이지 이동을 위한 버튼으로 사용합니다. - 다음 페이지에서 설정 된 정보의 요약을 레이블로 제공합니다. | Text | - 자세히 보기 등 페이지 이동을 위한 버튼으로 사용합니다. - 다음 페이지에서 설정 된 정보의 요약을 레이블로 제공…"
+      }
+    ]
+  }
+]

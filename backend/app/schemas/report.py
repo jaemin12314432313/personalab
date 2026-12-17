@@ -8,7 +8,7 @@ ActEvent)에 맞췄다. 프론트는 가짜 엔진 대신 이 응답으로 바�
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.core.config import (
     HEURISTIC_COMPLETE,
@@ -40,12 +40,14 @@ class ObservationOut(BaseModel):
     polarity: Literal["issue", "good"]
     severity: str | None = None  # issue일 때만: minor / moderate / blocking
     note: str
+    # 이전 기록은 새 키를 추가하지 않는다. 빈 문자열은 화면 전체다.
+    element: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ActEventOut(BaseModel):
     turn: int  # 1부터. act_logs.turn 은 0부터라 +1 한다
     screen: str
-    action: Literal["click", "abandon", "fill", "scroll"]
+    action: Literal["click", "abandon", "fill", "scroll", "hover", "drag", "long_press"]
     target: str | None = None
     reason: str | None = None
     to: str | None = None  # click 일 때 이동한 화면
@@ -73,6 +75,112 @@ class PersonaResultOut(BaseModel):
     act: ActResultOut | None = None
 
 
+class ReviewEvidence(BaseModel):
+    persona_id: int
+    turn: int
+    screen: str
+    action: str
+    target: str = ""
+    note: str = ""
+    observation_index: int | None = None
+    dimension: str = ""
+    severity: str | None = None
+    element: str | None = None
+
+
+class ReviewFix(BaseModel):
+    change: str
+    retest: str
+    reference: "RagGuidelineRef | None" = None
+    # Earlier reviews only saved the one-line change and retest.
+    steps: list[str] = Field(default_factory=list)
+
+
+class ReviewIssue(BaseModel):
+    key: str
+    page: str
+    label: str
+    title: str
+    principle: str
+    kind: str
+    hypothesis: str
+    priority: Literal["우선 수정", "개선 권장", "추가 검토"]
+    basis: str
+    affected: int
+    exposed: int
+    evidence: list[ReviewEvidence]
+    area: Literal["UI", "UX", "UI·UX"] | None = None
+    element: str = ""
+    support: Literal["reaction", "behavior", "check"] | None = None
+    guideline: "RagGuidelineRef | None" = None
+    guideline_note: str = ""
+    fix: ReviewFix | None = None
+
+
+class ReviewMetrics(BaseModel):
+    participants: int = 0
+    reached: int = 0
+    abandoned: int = 0
+    stopped: int = 0
+    missing: int = 0
+    clicks: int = 0
+    fills: int = 0
+    scrolls: int = 0
+    repeated: int = 0
+    unchecked_transitions: int = 0
+    positive_people: int = 0
+    friction_people: int = 0
+    reached_with_friction: int | None = None
+
+
+class JourneyFinding(BaseModel):
+    persona_id: int
+    turn: int
+    observation_index: int
+    later_turn: int
+    polarity: Literal["issue", "good"]
+    principle: str
+    interpretation: str
+    summary: str | None = None
+    guideline: "RagGuidelineRef | None" = None
+
+
+class ReviewInsight(BaseModel):
+    kind: Literal["strength", "segment", "comparison"]
+    title: str
+    evidence: str
+    suggestion: str = ""
+    page: str = ""
+    issue: str = ""
+    trait: str = ""
+    previous_run: int | None = None
+    comparable: bool | None = None
+
+
+class UXReview(BaseModel):
+    rev: str
+    principles: dict[str, str]
+    metrics: ReviewMetrics
+    exposure: dict[str, int]
+    page_labels: dict[str, str] | None = None
+    page_by_screen: dict[str, str] | None = None
+    abandoned_by_page: dict[str, int] | None = None
+    evaluation: Literal["ready", "partial", "failed", "disabled", "empty"]
+    view_grouping: bool = False
+    limitations: dict[str, int] = {}
+    excluded_observations: list[str] = []
+    audit: Literal["skipped", "ready", "partial", "failed"] = "skipped"
+    audit_counts: dict[str, int] = {}
+    improvement: Literal["ready", "failed", "skipped"] = "skipped"
+    corpus: str | None = None
+    issues: list[ReviewIssue] = []
+    journey_evaluation: Literal["skipped", "ready", "partial", "failed"] = "skipped"
+    journeys: list[JourneyFinding] = []
+    journey_counts: dict[str, int] = {}
+    insights: list[ReviewInsight] = []
+    synthesis: Literal["skipped", "ready", "failed"] = "skipped"
+
+
 class RunMetaOut(BaseModel):
     """
     이 실행이 어떤 조건으로 돌았는지. 회차 비교가 같은 조건인지 판단하고, 호출량을 보여 주는 데
@@ -84,6 +192,8 @@ class RunMetaOut(BaseModel):
     prompt_rev: str | None = None
     usage: dict | None = None  # {calls, input_tokens, output_tokens}. 규칙 기반이면 None
     failed_personas: int = 0
+    review: UXReview | None = None
+    review_error: bool = False
 
 
 class HeuristicCriterionInfo(BaseModel):
@@ -164,6 +274,31 @@ class HeuristicOut(BaseModel):
     failed_personas: int = 0  # 평가 호출이 끝내 실패한 사람 수(탐색 결과와는 무관)
 
 
+class RagGuidelineRef(BaseModel):
+    """4대 한국형 UI·UX 표준(KRDS · 토스 · 당근 SEED · 라인 LDS)에서 검색된 개별 처방 근거."""
+
+    id: str
+    source: str
+    authority: str
+    title: str
+    citation: str
+    url: str = ""
+    page: int | None = None
+    domain: str = "UI·UX"
+    excerpt: str
+
+
+class RagPrescriptionOut(BaseModel):
+    """리포트 화면·문제에 매칭된 공식 디자인 표준 기반 실행 처방 카드."""
+
+    screen: str
+    code: str | None = None
+    dimension: str | None = None
+    affected_count: int = 0
+    summary: str
+    references: list[RagGuidelineRef] = []
+
+
 class ReportOut(BaseModel):
     source: Literal["live", "local-demo"] = "live"
     study_id: int
@@ -178,3 +313,5 @@ class ReportOut(BaseModel):
     meta: RunMetaOut | None = None
     # 휴리스틱 평가. 평가하지 않은 실행(규칙 기반, 예전 실행, 기능을 끈 경우)은 None
     heuristic: HeuristicOut | None = None
+    # 4대 한국형 UI·UX 공식 표준(KRDS · 토스 · 당근 · 라인) 하이브리드 RAG 처방 목록
+    prescriptions: list[RagPrescriptionOut] = []

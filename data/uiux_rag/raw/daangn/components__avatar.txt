@@ -1,0 +1,77 @@
+# Avatar
+URL: /components/avatar
+Source: https://github.com/daangn/seed-design/blob/dev/docs/content/components/avatar.mdx
+
+사용자의 프로필 이미지를 표시하는 컴포넌트입니다.
+
+## Anatomy
+
+![Avatar의 Anatomy 이미지. Image Area와 Border로 구성되며 Badge를 표시할 수 있습니다.](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/d9772253-f1f2-4e7e-950d-0b855d9b9bd8)
+
+Avatar는 이미지를 표시하는 Image Area, Border로 구성되어 있으며 필요에 따라 Badge를 표시할 수 있습니다.
+
+## Properties
+
+### Size
+
+![Avatar의 Size Property - 20부터 108까지 사이즈](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/fbe12941-69d5-4d64-a3a7-b898db8f9079)
+
+Avatar는 최소 20부터 108까지의 사이즈를 제공합니다. 이외의 사이즈를 사용하는 경우 border의 두께를 일정하게 유지하도록 유의해주세요.
+
+### Fallback Image
+
+![Avatar의 Fallback Image](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/9ef080df-0ecf-42d6-85a4-95ae493547ee)
+
+이미지 콘텐츠를 표시할 수 없는 경우 Fallback 이미지로 [Identity Placeholder](/components/identity-placeholder)를 사용합니다.
+
+### Badge
+
+![Avatar의 Badge Property - Circle, Shield, Flower 타입](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/aa6a5621-72ca-4b96-9e2a-2e3fd34e95e9)
+
+우측 하단에 Badge를 표시할 수 있습니다. Badge는 형태에 따라 Circle, Shield, Flower 세 가지 타입을 제공합니다.
+
+### Avatar Stack
+
+![Avatar Stack 컴포넌트](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/ef1069ac-5f5e-459a-b2f2-f522fe3bd7c4)
+
+여러 개의 Avatar를 표시할 때는 Avatar Stack 컴포넌트를 사용할 수 있습니다. 개수를 조정해야 하는 경우에는 앞에서부터 숨긴 후 사용합니다.
+
+## Guidelines
+
+### Size 선택하기
+
+![Avatar Size 선택 가이드 - 사용처에 따른 권장 사이즈](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/1df43911-829a-4e6b-b71d-eaf06ad34620)
+
+Avatar는 최소 20부터 108까지의 사이즈를 제공합니다. 사이즈는 상황에 맞게 사용할 수 있으며, 상황별 권장하는 사이즈는 [Specification](#specification)에서 확인할 수 있습니다.
+
+![Size 48 및 56 Avatar 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/f5073ccb-5ef2-46d6-a1aa-74fe0da8ef0a)
+
+![Size 42 및 64 Avatar 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/d074aa6a-dfac-4b61-a522-00b513d18e7c)
+
+![Size 64 및 108 Avatar 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/1d2a670a-0332-4a3f-98b4-06436415be13)
+
+### Badge 표시하기
+
+![Avatar Badge 표시 예시 - 다양한 배경에서의 Badge 표현](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/42572fef-cf15-43c9-aa39-0506e6157514)
+
+Avatar의 Badge는 마스킹 형태로 구현되어 있습니다. 이는 디폴트 레이어처럼 플랫한 배경뿐만 아니라, 이미지나 영상 콘텐츠 위에 Avatar를 표시하는 상황에서도 배지와 Avatar 사이 간격을 자연스럽게 표현해 줍니다.
+
+마스킹되는 배지의 모양은 Circle, Shield, Flower 세 가지입니다. 각각 동일한 모양의 아이콘을 배지로 넣을 수 있으며, Circle의 경우 Custom Slot으로 사용처에서 원하는 에셋을 만들어 사용할 수 있습니다.
+
+### Badge에 Custom Slot 사용하기
+
+![Badge Custom Slot 사용 예시](https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/0cea1185-c44c-4907-aab0-3e784bb3a73e)
+
+Circle 타입의 배지에는 Custom Slot을 사용하여 컴포넌트를 Detach하지 않고, 원하는 요소를 추가하여 사용할 수 있습니다.
+
+Slot을 사용하는 방법은 가이드를 참고하세요.
+
+## Specification
+
+### Avatar
+
+Component spec (JSON): /rootage/components/avatar.json
+
+### Avatar Stack
+
+Component spec (JSON): /rootage/components/avatar-stack.json

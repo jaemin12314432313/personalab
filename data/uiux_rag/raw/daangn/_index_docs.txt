@@ -1,0 +1,21 @@
+# SEED Guidelines - LLM Reference
+
+마이그레이션 등 디자인 참고 문서입니다.
+
+## Quick Access
+
+- [전체 문서 (llms-full.txt)](https://seed-design.io/docs/llms-full.txt): 모든 참고 문서를 하나의 파일로
+
+## Categories
+
+### migration
+
+마이그레이션 가이드
+
+- [Deprecations](https://seed-design.io/llms/docs/migration/deprecations.txt)
+- [Migration Reference](https://seed-design.io/llms/docs/migration/migration-reference.txt)
+
+## Related Sections
+
+- [Foundations](https://seed-design.io/foundations/llms.txt): 색상, 타이포그래피 등 디자인 파운데이션
+- [Components](https://seed-design.io/components/llms.txt): 컴포넌트 디자인 스펙

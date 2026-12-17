@@ -9,6 +9,7 @@ from app.models.workflow import BrowserEvidence, RunControl, StudyWorkflow
 
 def copied_source(value, needs_reconnect=False):
     source = deepcopy(value)
+    source.pop("run_meta", None)  # 이전 회차의 분석과 사용량은 복사하지 않는다
     # 수정 회차: 고친 화면을 다시 받아야 하므로 '다시 연결 필요' 표시를 달아 둔다(연결하면 사라진다)
     if needs_reconnect and source.get("kind") in ("web", "html"):
         source["needs_reconnect"] = True
@@ -154,17 +155,92 @@ async def evidence(session, run_id, persona_id=None):
     return list(await session.scalars(q.order_by(BrowserEvidence.id)))
 
 
+async def evidence_index(session, run_id, after):
+    result = await session.execute(
+        select(
+            BrowserEvidence.id,
+            BrowserEvidence.persona_id,
+            BrowserEvidence.turn,
+            BrowserEvidence.screen_json,
+            BrowserEvidence.action_json,
+        )
+        .where(BrowserEvidence.run_id == run_id, BrowserEvidence.id > after)
+        .order_by(BrowserEvidence.id)
+    )
+    return result.all()
+
+
+async def evidence_image(session, run_id, evidence_id):
+    return await session.scalar(
+        select(BrowserEvidence.image_data).where(
+            BrowserEvidence.run_id == run_id, BrowserEvidence.id == evidence_id
+        )
+    )
+
+
 async def evidence_rows(session, run_id, persona_id):
     """
-    한 사람이 본 화면과 행동 판단: (turn, screen_json, action_json) 목록, turn 순. 화면 캡처 이미지
-    열은 읽지 않는다(휴리스틱 평가는 텍스트만 쓴다).
+    한 사람이 본 화면과 행동 판단: (turn, screen_json, action_json) 목록, turn 순.
+    새로 등장한 화면 라벨의 첫 관찰에는 시각 UI 평가를 위해 image_data 를 screen 사전에 함께 담는다.
     """
     rows = await session.execute(
-        select(BrowserEvidence.turn, BrowserEvidence.screen_json, BrowserEvidence.action_json)
+        select(
+            BrowserEvidence.turn,
+            BrowserEvidence.screen_json,
+            BrowserEvidence.action_json,
+            BrowserEvidence.image_data,
+        )
         .where(BrowserEvidence.run_id == run_id, BrowserEvidence.persona_id == persona_id)
         .order_by(BrowserEvidence.turn)
     )
-    return [(turn, screen or {}, action or {}) for turn, screen, action in rows]
+    out = []
+    seen_labels: set[str] = set()
+    for turn, screen, action, image_data in rows:
+        s = dict(screen or {})
+        label = str(s.get("label") or "")
+        if image_data and label not in seen_labels:
+            s["image"] = image_data
+            seen_labels.add(label)
+        out.append((turn, s, action or {}))
+    return out
+
+
+async def observed_screens_meta(session, run_id: int) -> list[dict]:
+    """실행 중 관찰된 화면들의 id·label·elements 구조만 가볍게 읽는다(image_data 열 제외)."""
+    rows = await session.execute(
+        select(BrowserEvidence.screen_json)
+        .where(BrowserEvidence.run_id == run_id)
+        .order_by(BrowserEvidence.id)
+    )
+    by_id: dict[str, dict] = {}
+    for (screen,) in rows:
+        if not isinstance(screen, dict):
+            continue
+        sid = str(screen.get("id") or "")
+        if sid and sid not in by_id:
+            by_id[sid] = {
+                "id": sid,
+                "label": screen.get("label") or sid,
+                "url": screen.get("url"),
+                "description": screen.get("description"),
+                "elements": screen.get("elements") or [],
+            }
+    return list(by_id.values())
+
+
+async def review_images(session, run_id, turns):
+    """분석 대상이 된 정확한 페르소나·턴의 캡처만 읽는다."""
+    from sqlalchemy import tuple_
+
+    if not turns:
+        return {}
+    rows = await session.execute(
+        select(BrowserEvidence.persona_id, BrowserEvidence.turn, BrowserEvidence.image_data).where(
+            BrowserEvidence.run_id == run_id,
+            tuple_(BrowserEvidence.persona_id, BrowserEvidence.turn).in_(turns),
+        )
+    )
+    return {(p, t): image for p, t, image in rows if image}
 
 
 async def annotations(session, run_id):
@@ -207,6 +283,7 @@ async def annotations(session, run_id):
                     "polarity": o["polarity"],
                     "severity": severity,
                     "note": str(o["note"]).strip(),
+                    **({"element": o["element"]} if isinstance(o.get("element"), str) else {}),
                 }
             )
         if concern or obs:
