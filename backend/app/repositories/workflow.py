@@ -286,8 +286,11 @@ async def annotations(session, run_id):
                     **({"element": o["element"]} if isinstance(o.get("element"), str) else {}),
                 }
             )
-        if concern or obs:
+        progress = a.get("task_progress")
+        if concern or obs or progress:
             out[(persona_id, turn)] = {"concern": concern, "observations": obs}
+            if isinstance(progress, str) and progress:
+                out[(persona_id, turn)]["task_progress"] = progress
     return out
 
 

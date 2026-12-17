@@ -31,6 +31,7 @@ from app.core.config import (
     BROWSER_LOCAL_PORTS,
     BROWSER_LOGIN_SETTLE_MS,
     BROWSER_MAX_ELEMENTS,
+    BROWSER_MAX_SELECT_OPTIONS,
     BROWSER_MAX_TEXT,
     BROWSER_MAX_VISITS_PER_SCREEN,
     BROWSER_PREVIEW_FONT_MS,
@@ -56,6 +57,7 @@ from app.services.llm import (
     image_part,
     require_persona_transmission,
 )
+from app.services.seller_visit import SellerVisit
 
 
 class BrowserError(RuntimeError):
@@ -570,7 +572,7 @@ DOM_VISIBILITY = r"""const visible=e=>{
  return true;
 };"""  # noqa: E501
 
-OBSERVE = r"""({max,textLimit,snapshot,readMessages}) => {
+OBSERVE = r"""({max,textLimit,snapshot,readMessages,optionLimit=20}) => {
  document.querySelectorAll('[data-personalab-element]').forEach(e=>e.removeAttribute('data-personalab-element'));
  const selector='a[href],button,input,textarea,select,summary,[role="button"],[role="tab"],[role="menuitem"],[role="link"],[onclick],[draggable="true"],[ondrop],[aria-dropeffect]';
  const navSelector='nav,[role="navigation"],[role="tablist"],[role="menu"],.tabs,.tabbar,.tab-bar,.tab-nav,.nav,.bottom-nav,.bottom-tabs,.navbar,.navigation,[data-navigation]';
@@ -625,7 +627,7 @@ OBSERVE = r"""({max,textLimit,snapshot,readMessages}) => {
   const named=(e.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.innerText||'').join(' ').trim();
   const label=mapSurfaces.has(e)?'지도 중앙 지점':(e.getAttribute('aria-label')||named||e.labels?.[0]?.innerText||e.innerText||e.getAttribute('title')||e.querySelector('img[alt]')?.alt||e.getAttribute('placeholder')||e.getAttribute('name')||e.type||e.tagName).trim().slice(0,200);
   const r=e.getBoundingClientRect();
-  return {id,order:index,text:label,title:e.getAttribute('title'),rect:{x:r.x,y:r.y,width:r.width,height:r.height},checked:!!e.checked,required:!!e.required||e.getAttribute('aria-required')==='true',controls:e.getAttribute('aria-controls'),expanded:e.getAttribute('aria-expanded'),popup:e.getAttribute('aria-haspopup'),pressed:e.getAttribute('aria-pressed'),form_submit:!!e.form&&e.type==='submit',selected_options:e.tagName==='SELECT'?[...e.selectedOptions].map(o=>o.value):[],kind:e.tagName.toLowerCase(),type:e.type||'',href:e.tagName==='A'?e.href:null,filled:['checkbox','radio'].includes(e.type)?!!e.checked:!!e.value,options:e.tagName==='SELECT'?[...e.options].map(o=>({value:o.value,text:o.text})).slice(0,20):[],...m};
+  return {id,order:index,text:label,title:e.getAttribute('title'),rect:{x:r.x,y:r.y,width:r.width,height:r.height},checked:!!e.checked,required:!!e.required||e.getAttribute('aria-required')==='true',controls:e.getAttribute('aria-controls'),expanded:e.getAttribute('aria-expanded'),popup:e.getAttribute('aria-haspopup'),pressed:e.getAttribute('aria-pressed'),form_submit:!!e.form&&e.type==='submit',selected_options:e.tagName==='SELECT'?[...e.selectedOptions].map(o=>o.value):[],kind:e.tagName.toLowerCase(),type:e.type||'',href:e.tagName==='A'?e.href:null,filled:['checkbox','radio'].includes(e.type)?!!e.checked:!!e.value,options:e.tagName==='SELECT'?[...e.options].map(o=>({value:o.value,text:o.text})).slice(0,optionLimit):[],...m};
  });
  const dialog=[...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].filter(visible).at(-1);
  // 실제 휠이 닿는 중첩 스크롤 영역과 문서의 남은 길이를 확인한다.
@@ -661,7 +663,8 @@ OBSERVE = r"""({max,textLimit,snapshot,readMessages}) => {
   }
  }
  const busy=readMessages && Array.from(document.querySelectorAll('[aria-busy="true"],progress:not([value])')).some(e=>visible(e) && e.getBoundingClientRect().bottom>0 && e.getBoundingClientRect().top<innerHeight);
- return {busy,label:document.title||location.hostname,description:document.body?.innerText.slice(0,textLimit)||'',dialog_description:dialog?.innerText.slice(0,textLimit)||'',url:location.href,elements,viewport:{width:innerWidth,height:innerHeight},scroll:Math.round(scrollY),inner_scroll,can_scroll_down,can_scroll_up,visible_messages};
+ const dialogLabel=readMessages && dialog?.getAttribute('aria-label');
+ return {...(dialogLabel?{dialog_label:dialogLabel.slice(0,200)}:{}),busy,label:document.title||location.hostname,description:document.body?.innerText.slice(0,textLimit)||'',dialog_description:dialog?.innerText.slice(0,textLimit)||'',url:location.href,elements,viewport:{width:innerWidth,height:innerHeight},scroll:Math.round(scrollY),inner_scroll,can_scroll_down,can_scroll_up,visible_messages};
 }"""  # noqa: E501
 
 OBSERVE = OBSERVE.replace("__VISIBILITY__", DOM_VISIBILITY)
@@ -678,7 +681,12 @@ def state_fingerprint(screen):
 async def observe_structure(page, *, read_messages=False):
     screen = await page.evaluate(
         OBSERVE,
-        {"max": BROWSER_MAX_ELEMENTS, "textLimit": BROWSER_MAX_TEXT, "readMessages": read_messages},
+        {
+            "max": BROWSER_MAX_ELEMENTS,
+            "textLimit": BROWSER_MAX_TEXT,
+            "readMessages": read_messages,
+            "optionLimit": BROWSER_MAX_SELECT_OPTIONS if read_messages else 20,
+        },
     )
     if not screen.get("busy"):
         screen.pop("busy", None)
@@ -935,6 +943,9 @@ def decide_browser(persona, task, screen, image, history):
     visible = [e for e in screen["elements"] if e.get("in_view")]
     if not visible and not screen.get("viewport"):
         visible = screen["elements"]  # 크기를 측정하지 못한 이전 화면만 호환
+    constraints = screen.get("scenario_progress") or {}
+    blocked = constraints.get("상황과 불일치해 확정할 수 없는 요소", [])
+    visible = [e for e in visible if e["id"] not in blocked]
     by_id = {element["id"]: element for element in visible}
     fill_targets = {
         element["id"]
@@ -1142,6 +1153,19 @@ def decide_browser(persona, task, screen, image, history):
         "시각·인상은 이미지에서 보이는 구체적 요소와 연결할 수 있을 때만 "
         "쓴다. 요소를 조작할 때만 target에 해당 id를 쓴다."
     )
+    if constraints:
+        system += (
+            "scenario_progress는 관찰한 상태다. 과제의 점포 위치를 거주지보다 우선한다. "
+            "지정 시장이 속한 지역을 찾을 때는 통합된 지역명도 살핀다. "
+            "화면에서 본 미등록 항목은 과거 안내다. 수정 결과를 확인한 뒤 계속 진행한다. "
+            "선택 메뉴의 첫 항목은 기본값일 수 있다. 지역을 바꾸면 다음 메뉴의 실제 선택값을 "
+            "지정 시장과 대조한다. 다른 지역이나 검색을 살피고 다른 시장을 확정하지 않는다. "
+            "가입 연락처와 점포 연락처는 별개다. 선행 조건 안내를 봤다면 미등록으로 표시된 항목과 "
+            "시작·종료 시간처럼 쌍으로 입력하는 값을 확인한다. 미지정 값은 가상으로 채운다. "
+            "사진 첨부, 분석 결과, 입력 폼, 등록 요청, 실제 저장 결과는 각각 다르다. "
+            "등록을 확인한 뒤에는 중복 등록하지 않는다. 상세 확인이 필요하면 방금 저장한 상품을 "
+            "목록에서 찾아 열고 내용까지 대조한다. 진행이 막혀 그만두면 막힌 단계와 원인을 남긴다. "
+        )
     if ACT_LIMITED in actions:
         system += (
             "observed_limit는 실행 환경에 관한 단서다. 이 제약 때문에 필요한 행동이 실제로 "
@@ -1485,6 +1509,7 @@ async def explore(
     general = site_mode(scope)
     progress = exploration_outcome.VisitProgress()
     authorized = is_authorized_test_source(source)
+    seller = SellerVisit(scope if allow_revisit and authorized else {})
     signup_values = {}
     account_state = "new"
     photo = None
@@ -1550,6 +1575,8 @@ async def explore(
                     "mode": "site",
                     "entry": "assigned" if start_url else "original",
                 }
+            progress_info = seller.observe(screen, visible_messages, history)
+            checkpoint = {"task_progress": seller.summary()} if progress_info else {}
             end = None
             actual = {**screen, "url": page.url}
             if not general and turn > 0 and goal_reached(actual, scope, base):
@@ -1569,7 +1596,13 @@ async def explore(
                     "drop_reason": end[1],
                     "reason": None,
                 }
-                await save(turn, screen, image, {"action": end[0], "drop_reason": end[1]}, row)
+                await save(
+                    turn,
+                    screen,
+                    image,
+                    {"action": end[0], "drop_reason": end[1], **checkpoint},
+                    row,
+                )
                 rows.append(row)
                 break
             visited.add(screen["id"])
@@ -1584,8 +1617,16 @@ async def explore(
                 {**choices, "visible_messages": visible_messages}
             ):
                 choices["observed_limit"] = limit
-            if general and progress.observe(
-                {**choices, "visible_messages": visible_messages}, history
+            if progress_info:
+                choices["scenario_progress"] = progress_info
+            if (
+                general
+                and progress.observe(
+                    {**choices, "visible_messages": visible_messages},
+                    history,
+                    detail_checked=seller.detail,
+                )
+                and not seller.pending
             ):
                 choices["can_finish_visit"] = True
             try:
@@ -1630,7 +1671,9 @@ async def explore(
                         reason=detail,
                         drop_reason=None,
                     )
-                    await save(turn, screen, image, {"action": ending, "reason": detail}, row)
+                    await save(
+                        turn, screen, image, {"action": ending, "reason": detail, **checkpoint}, row
+                    )
                     rows.append(row)
                     break
             target = None
@@ -1736,6 +1779,7 @@ async def explore(
                         None,
                     )
                     raise BrowserError(reason) from exc
+            decision.update(checkpoint)
             memory.after(decision, turn)
             if decision.get("browser_alerts"):
                 message = " · ".join(decision["browser_alerts"])

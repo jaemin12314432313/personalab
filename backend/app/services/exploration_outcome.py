@@ -48,9 +48,10 @@ class VisitProgress:
 
     def __init__(self):
         self.previous = None
+        self.was_dialog = False
         self.transitions = set()
 
-    def observe(self, screen, history):
+    def observe(self, screen, history, *, detail_checked=False):
         controls = screen.get("elements", [])
         # 한 주소에서 메뉴가 바뀌는 앱도 구별한다. 스크롤 위치와 입력값은 사용하지 않는다.
         menu = frozenset(
@@ -72,12 +73,17 @@ class VisitProgress:
             for e in controls
             if e.get("in_view", True)
         )
+        dialog = bool(screen.get("dialog_label")) or any(
+            e.get("dialog") for e in controls if e.get("in_view", True)
+        )
+        closed_detail = detail_checked and self.was_dialog and not dialog
+        self.was_dialog = dialog
         waiting = (
             not screen.get("capture_ready", True)
             or screen.get("busy")
             or WAITING.search(status)
             or NETWORK_FAILURE.search(status)
-            or any(e.get("dialog") for e in controls if e.get("in_view", True))
+            or dialog
         )
         changed = False
         if self.previous and history and not (auth or waiting):
@@ -93,6 +99,6 @@ class VisitProgress:
         return bool(
             len(self.transitions) >= SITE_MIN_DISTINCT_TRANSITIONS
             and not (auth or waiting or pending_fields)
-            and changed
+            and (changed or (closed_detail and history and history[-1]["action"] == "click"))
             and not history[-1].get("browser_alerts")
         )

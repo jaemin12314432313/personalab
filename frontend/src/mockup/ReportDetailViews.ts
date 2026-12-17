@@ -440,7 +440,7 @@ export function personaDetail(s:Study,r:UXReview,f:Feedback){
         <small>${person?.attributes.profile.age?esc(person.attributes.profile.age)+'세':''}</small><span>${esc(job||'—')}${act?` · 행동 ${act.events.length}회`:''}</span></div></th>
       <td class="feedback negative">${act?reactionsFor(id,'issue'):'기록 없음'}</td>
       <td class="feedback positive">${act?reactionsFor(id,'good'):'기록 없음'}</td>
-      <td class="ending"><span class="${drop?'drop':complete?'complete':'normal'}">${esc(state)}</span>${last?`<b>${visitName(f,last)}</b>`:''}${drop?`<small>${esc(dropLabel(reason))}</small>`:result?.act?.end.reason?`<small>${esc(result.act.end.reason)}</small>`:''}</td>
+      <td class="ending"><span class="${drop?'drop':complete?'complete':'normal'}">${esc(state)}</span>${last?`<b>${visitName(f,last)}</b>`:''}${drop?`<small>${esc(dropLabel(reason))}</small>`:result?.act?.end.reason?`<small>${esc(result.act.end.reason)}</small>`:''}${act?.end.task_progress?`<small>${esc(act.end.task_progress)}</small>`:''}</td>
       <td>${interviewLink(s,id,label)}</td>
     </tr>`;
   }).join('');

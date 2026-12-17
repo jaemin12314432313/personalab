@@ -57,6 +57,7 @@ class ActEventOut(BaseModel):
 
 
 class ActEndOut(BaseModel):
+    task_progress: str | None = None
     result: Literal["complete", "drop", "explored", "limited"]
     reason: str | None = None
     screen: str | None = None

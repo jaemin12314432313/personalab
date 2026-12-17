@@ -170,7 +170,7 @@ function personaChapter(s:Study,r:UXReview,f:Feedback){
     const age=person?.attributes.profile.age,drop=outcome(record)==='drop';
     return `<tr><th>${esc(record?.persona_id||(person?personaId(person):id))}<small>${age?esc(age)+'세　':''}${act?act.events.length+'회':''}</small></th>
       ${cell('issue')}${cell('good')}<td class="${drop?'loss':''}">${esc(state(record))}<small>${act?label(f,act.end.screen||act.events.at(-1)?.screen):''}</small>
-      ${drop?esc(dropLabel(act?.end.drop_reason)):esc(act?.end.reason)}</td></tr>`;
+      ${drop?esc(dropLabel(act?.end.drop_reason)):esc(act?.end.reason)}${act?.end.task_progress?`<small>${esc(act.end.task_progress)}</small>`:''}</td></tr>`;
   }).join('');
   return `${comparisonsTable?`<h3>특성별 탐색 종료 결과 <small>불편 언급 인원 / 해당 화면 분석 인원</small></h3>
     ${table(['비교 기준','분석','평균 행동','자발적 이탈',...problems.map(p=>esc(p.issue.title))],comparisonsTable,'bands')}

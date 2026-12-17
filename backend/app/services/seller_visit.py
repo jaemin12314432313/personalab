@@ -1,0 +1,235 @@
+"""판매자 과제에서 실제 선택값과 등록 뒤의 화면 근거를 한 방문 안에서 대조한다."""
+
+import re
+
+MARKET = re.compile(r"([가-힣0-9]+시장)(?=에|에서|의|을|으로|인|[ ,.·\n]|$)")
+REGISTER = re.compile(r"상품(?:을\s*사진으로|을)?\s*(?:등록|올리|올려|올릴)")
+SUBMIT = re.compile(r"(?:상품\s*(?:등록|저장)\s*(?:완료|하기|확정)|등록\s*완료)$")
+SUCCESS = re.compile(r"상품(?:이|을)?\s*(?:등록|저장)(?:이)?\s*(?:되었|됐|했|완료[!.])")
+DETAIL = re.compile(r"(.+?)\s+상품\s*상세$")
+COUNT = re.compile(r"등록\s*상품\s*\((\d+)\)")
+SCAN = re.compile(r"""['‘“"](.+?)['’”"]\s*AI\s*스캔\s*완료""")
+MISSING = re.compile(
+    r"(영업\s*시간|전화\s*번호|연락처|점포\s*위치)\s*(?:미등록|미입력|미설정|없음)"
+)
+CONFIRM = re.compile(r"선택\s*(?:완료|확정)|변경\s*완료|시장\s*설정")
+REGION = re.compile(r"([가-힣]+?)(?:특별시|광역시|특별자치시|특별자치도)\s")
+
+
+def compact(text):
+    return "".join(text.split())
+
+
+def requested_market(context):
+    names = set(MARKET.findall(context)) - {"전통시장", "소속시장", "재래시장"}
+    return names.pop() if len(names) == 1 else ""
+
+
+def selected_market(controls):
+    for e in controls:
+        options = e.get("options") or []
+        if e.get("kind") != "select" or not any("시장" in o["text"] for o in options):
+            continue
+        return next((o["text"] for o in options if o["value"] in e.get("selected_options", [])), "")
+    return None
+
+
+class SellerVisit:
+    """시연 앱의 데이터나 URL에 접근하지 않고 현재 보이는 정보와 행동 결과만 사용한다."""
+
+    def __init__(self, scope):
+        context = " ".join(
+            [
+                (scope.get("audience") or {}).get("context") or "",
+                scope.get("scenario") or "",
+                scope.get("focus") or "",
+            ]
+        )
+        priorities = " ".join(scope.get("priorities") or [])
+        self.product = bool(
+            REGISTER.search(context)
+            or (
+                REGISTER.search(priorities)
+                and re.search(r"등록(?:된)?\s*상품.{0,10}(?:확인|관리|상세|미리보기)", priorities)
+            )
+        )
+        self.require_detail = bool(
+            re.search(
+                r"결과\s*확인|등록(?:된)?\s*상품.{0,8}(?:확인|관리|상세|미리보기)|상세\s*확인|등록\s*후.{0,10}확인",
+                context + " " + priorities,
+            )
+        )
+        self.market = requested_market(context) if self.product or "점포" in context else ""
+        self.confirming = False
+        self.market_ok = False
+        self.region = ""
+        self.missing = set()
+        self.submitted = False
+        self.saved = False
+        self.name = ""
+        self.opened = False
+        self.detail = False
+        self.store_detail = False
+        self.attached = False
+        self.form_seen = False
+        self.prerequisite = False
+        self.list_seen = False
+        self.before_count = None
+        self.existing = set()
+        self.scanned_name = ""
+
+    @property
+    def pending(self):
+        return (self.product and not (self.detail if self.require_detail else self.saved)) or (
+            bool(self.market) and not self.market_ok
+        )
+
+    def observe(self, screen, messages, history):
+        if not self.product and not self.market:
+            return {}
+        controls = [e for e in screen["elements"] if e.get("in_view", True)]
+        labels = [e.get("text") or "" for e in controls if e.get("kind") != "select"]
+        text = "\n".join(messages + labels)
+        last = history[-1] if history else {}
+        clicked = last.get("target") or "" if last.get("action") == "click" else ""
+        blocked = []
+        info = {}
+        if self.market:
+            current = selected_market(controls)
+            if current is not None:
+                self.market_ok = False
+                self.confirming = False
+                info["선택된 시장"] = current
+                if not compact(current).endswith(self.market):
+                    blocked.extend(
+                        e["id"]
+                        for e in controls
+                        if e.get("kind") != "select" and CONFIRM.search(e.get("text", ""))
+                    )
+                else:
+                    self.confirming = True
+                    self.region = current.split()[0] if " " in current else ""
+            elif (
+                self.confirming and CONFIRM.search(clicked) and not last.get("browser_alerts")
+            ) or any(compact(m).endswith(self.market) for m in messages):
+                self.market_ok = True
+            if current is None:
+                self.confirming = False
+            if any(e.get("map_surface") for e in controls):
+                region = REGION.search(text)
+                if not self.market_ok or (self.region and region and self.region not in region[1]):
+                    blocked.extend(
+                        e["id"]
+                        for e in controls
+                        if re.search(r"위치(?:로)?\s*(?:등록|저장|확정)", e.get("text", ""))
+                    )
+            info.update({"지정 시장": self.market, "시장 일치 확인": self.market_ok})
+        if self.product:
+            self._observe_product(screen, messages, labels, last, clicked, text)
+            info["진행 상황"] = self.summary()
+            info["등록 후 상세 확인 필요"] = self.require_detail
+            if self.saved and self.name:
+                info["등록 확인 상품명"] = self.name
+            if self.missing:
+                info["화면에서 본 미등록 항목"] = sorted(self.missing)
+        if blocked:
+            info["상황과 불일치해 확정할 수 없는 요소"] = blocked
+        return info
+
+    def _observe_product(self, screen, messages, labels, last, clicked, text):
+        self.attached |= bool(last.get("test_photo_attached"))
+        if last.get("test_photo_attached"):
+            self.scanned_name = ""
+        if self.attached and (scan := SCAN.search(text)):
+            self.scanned_name = scan[1].strip()
+        count = COUNT.search(text)
+        titles = {m[1].strip() for label in labels if (m := DETAIL.fullmatch(label.strip()))}
+        self.form_seen |= bool(re.search(r"상품\s*상세\s*정보\s*입력|상품명\s*\*|스캔 사진", text))
+        if re.search(r"상품을?\s*등록할 수 없|먼저 등록해", text):
+            self.prerequisite = True
+        elif self.form_seen and "상품명" in text:
+            self.prerequisite = False
+        for field in ("영업시간", "전화번호", "연락처", "점포위치"):
+            if re.search(field + r"(?:\d{2}[:\-]|\d{3}[-\d])", compact(text)):
+                self.missing.discard(field)
+        self.missing.update(compact(f) for f in MISSING.findall(text))
+        if SUBMIT.search(clicked.strip()) and (
+            "상품" in clicked or self.form_seen and clicked.strip() == "등록 완료"
+        ):
+            self.submitted = True
+        if not self.submitted:
+            if count:
+                self.before_count = int(count[1])
+            self.existing.update(titles)
+            return
+        if not self.saved:
+            for message in [*messages, *last.get("browser_alerts", [])]:
+                if not SUCCESS.search(message):
+                    continue
+                self.saved = True
+                match = re.search(r"""['‘“"](.+?)['’”"]\s*상품""", message)
+                if match:
+                    self.name = match[1].strip()
+                break
+        # 비동기 저장 후 일시적인 알림이 사라져도, 이전 목록과 새 항목을 대조할 수 있다.
+        if count and self.before_count is not None and int(count[1]) == self.before_count + 1:
+            added = titles - self.existing
+            if self.scanned_name in added:
+                self.name = self.scanned_name
+                self.saved = True
+            elif (
+                self.before_count == 0
+                and len(added) == 1
+                and not self.scanned_name
+                and not self.name
+            ):
+                self.name = next(iter(added))
+                self.saved = True
+        if self.saved:
+            self.missing.clear()
+            self.prerequisite = False
+        if not self.saved or not self.name:
+            return
+        if self.name in titles:
+            self.list_seen = True
+        selected = DETAIL.fullmatch(clicked.strip())
+        if self.list_seen and selected and compact(selected[1]) == compact(self.name):
+            self.opened = True
+        if self.opened and compact(screen.get("dialog_label") or "") == compact(
+            self.name + " 상품 상세"
+        ):
+            # 빈 대화상자나 로딩 중인 틀만으로 상세 내용을 확인했다고 보지 않는다.
+            body = compact(" ".join(messages))
+            if compact(self.name) in body and re.search(r"판매가|판매가격|[0-9]원", body):
+                self.detail = True
+            if "영업시간" in body and ("상호명" in body or "점포" in body):
+                self.store_detail = True
+
+    def summary(self):
+        if not self.product and not self.market:
+            return ""
+        facts = []
+        if self.market:
+            facts.append("시장 일치" if self.market_ok else "지정 시장 미확인")
+        if self.product:
+            if self.detail:
+                facts.append("상품 등록 후 동일 상품 상세 확인")
+                if self.store_detail:
+                    facts.append("가게 정보 확인")
+            elif self.saved:
+                facts.append("상품 등록 확인")
+                if self.require_detail:
+                    facts.append("동일 상품 상세 미확인")
+            elif self.submitted:
+                facts.append("등록 시도 · 저장 결과 미확인")
+            else:
+                facts.append("상품 등록 미확인")
+                if self.missing:
+                    facts.append("미등록 표시 확인 " + ", ".join(sorted(self.missing)))
+                elif self.prerequisite:
+                    facts.append("선행 조건 안내 확인")
+                elif not self.form_seen:
+                    facts.append("입력 화면 미확인")
+            if self.attached:
+                facts.append("사진 첨부")
+        return " · ".join(facts)
