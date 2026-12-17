@@ -88,7 +88,6 @@
 #v-panel .ab-compose-heading{margin-bottom:8px}
 #v-panel .ab-compose-heading h2{font-size:20px;line-height:1.5;margin:0}
 #v-panel .ab-compose .ab-source-label{margin:0;font-size:11px;padding:4px 7px}
-#v-panel .ab-compose .ab-context{font-size:14px;line-height:1.7;overflow-wrap:anywhere}
 #v-panel .ab-compose .ab-note{margin:7px 0 0!important;font-size:12px!important;line-height:1.65!important}
 #audienceBuilder .ab-compose .ab-conditions{margin:16px 0 0;padding:0;border:0}
 #v-panel .ab-conditions>legend.sr-only{float:none;width:1px}
@@ -128,11 +127,6 @@
 #v-panel .ab-selection{position:static;top:auto;border:0;border-bottom:1px solid #e6e0d6;border-radius:0;padding:0 0 14px;margin-bottom:14px;background:transparent;display:grid;grid-template-columns:1fr auto;gap:8px 14px}
 #v-panel .ab-group-count{font-size:13px;line-height:1.8;color:#887969}
 #v-panel .ab-group-count b{font-size:16px;font-weight:600;color:#2c2721;margin:0 3px}
-#v-panel #audienceComposition{grid-column:1/-1;grid-row:2}
-#v-panel .ab-composition-stats{display:flex;gap:18px;border:0;margin:0;padding:0}
-#v-panel .ab-composition-stats>div{display:flex;align-items:baseline;gap:7px;padding:0;border:0}
-#v-panel .ab-composition-stats dt{font-size:12px}
-#v-panel .ab-composition-stats dd{font-size:14px;margin:0}
 #v-panel .ab-digital-breakdown{display:flex;flex-wrap:wrap;gap:7px 12px;padding:8px 0 0;border:0;align-items:center}
 #v-panel .ab-digital-breakdown>span{font-size:12px}
 #v-panel .ab-digital-breakdown p{display:flex;gap:5px;margin:0;font-size:12px}
@@ -169,10 +163,6 @@
 #v-panel #workflowScope{max-width:none}
 #v-panel #workflowScope>.wf-section-heading{margin-bottom:14px}
 #v-panel #workflowScope .wf-section-heading h2{font-size:20px}
-#v-panel #workflowScope .site-mode-options{gap:12px;margin-bottom:16px}
-#v-panel #workflowScope .site-mode-options label{padding:14px 16px;gap:10px}
-#v-panel #workflowScope .site-mode-options strong{font-size:14px}
-#v-panel #workflowScope .site-mode-options small{margin-top:4px}
 #v-panel #workflowScope .site-coverage{margin:14px 0;padding:16px}
 #v-panel #workflowScope .site-coverage h3{font-size:18px;margin:5px 0 12px}
 #v-panel #workflowScope .site-coverage-counts{padding:10px 0}

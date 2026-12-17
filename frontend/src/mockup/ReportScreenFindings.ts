@@ -168,19 +168,41 @@ function goalClickBaseline(study: Study, model: Model, signal: ButtonSignal, url
 function nextImprovements(study: Study, model: Model, signals: ButtonSignal[]) {
   const urls = new Map((study.evidence ?? []).map(({ screen }) => [screen.id, screen.url ?? '']));
   const location = (id: string) => [screenTitle(study, id), urls.get(id)?.replace(/^https?:\/\/[^/]+/i, '')].filter(Boolean).join(' · ');
-  const stop = model.findings.slice(0, 3).map(({ screen, code, records }) => ({
-    title: checkHypothesis(code), where: location(screen), detail: `${dropLabel(code)}로 ${records.length}명이 이탈했어요.`,
-    ...adviceForDrop(code),
-    evidence: { record: records[0], turn: records[0].act.events.at(-1)?.turn },
-  }));
+  const findRx = (scr: string, code?: string | null, dim?: string | null) =>
+    study.prescriptions?.find(p => p.screen === scr && ((code && p.code === code) || (dim && p.dimension === dim)));
+  const rxCitationMarkup = (rx?: NonNullable<Study['prescriptions']>[number]) =>
+    rx?.references?.length
+      ? `<ul class="rc-rag-refs">${rx.references.map(ref => `<li><b>[${esc(ref.id)}] ${esc(ref.citation)}</b> — ${esc(ref.excerpt)}</li>`).join('')}</ul>`
+      : '';
+  const stop = model.findings.slice(0, 3).map(({ screen, code, records }) => {
+    const rx = findRx(screen, code, null);
+    const adv = adviceForDrop(code);
+    return {
+      title: rx ? rx.summary : checkHypothesis(code),
+      where: location(screen),
+      detail: `${dropLabel(code)}로 ${records.length}명이 이탈했어요.`,
+      change: rx ? rx.summary : adv.change,
+      verify: adv.verify,
+      ragHtml: rxCitationMarkup(rx),
+      evidence: { record: records[0], turn: records[0].act.events.at(-1)?.turn },
+    };
+  });
   const seen = new Set<string>();
   const observations = model.evaluation.filter(item => item.polarity === 'issue').flatMap(item => {
     const key = JSON.stringify([item.screen, item.dimension]);
     if (seen.has(key)) return [];
     seen.add(key);
-    return [{ title: byDimension[item.dimension] ?? '관찰 원문에서 지적한 화면 요소를 먼저 검토해 보세요.',
-      where: location(item.screen), detail: `${item.dimension} 관련 불편을 ${item.people.length}명이 남겼어요. “${item.people[0].note}”`,
-      ...adviceForObservation(item.dimension), evidence: item.people[0] }];
+    const rx = findRx(item.screen, null, item.dimension);
+    const adv = adviceForObservation(item.dimension);
+    return [{
+      title: rx ? rx.summary : (byDimension[item.dimension] ?? '관찰 원문에서 지적한 화면 요소를 먼저 검토해 보세요.'),
+      where: location(item.screen),
+      detail: `${item.dimension} 관련 불편을 ${item.people.length}명이 남겼어요. “${item.people[0].note}”`,
+      change: rx ? rx.summary : adv.change,
+      verify: adv.verify,
+      ragHtml: rxCitationMarkup(rx),
+      evidence: item.people[0],
+    }];
   });
   const labels = [...signals].sort((a, b) => b.people.size - a.people.size || b.count - a.count).map(signal => {
     const generic = /^(?:자세히\s*보기|더\s*보기|보기|more|read\s*more)$/i.test(signal.label);
@@ -196,17 +218,18 @@ function nextImprovements(study: Study, model: Model, signals: ButtonSignal[]) {
         ? '같은 과제와 참여 구성으로 다시 실행해 첫 클릭 직후 목표에 도달한 인원을 비교하세요. 엉뚱한 페이지로 들어갔다가 돌아온 경로가 줄었는지도 확인하세요.'
         : '같은 시작 화면에서 원하는 목적지를 찾는 과제를 다시 실행하세요. 목적지에 바로 이어진 첫 클릭과 다른 페이지를 거쳐 돌아온 경로를 비교하세요.',
       baseline,
+      ragHtml: '',
       evidence: signalEvidence(model, signal),
     };
   });
   const items = [...stop, ...observations, ...labels].slice(0, 3);
   return `<section class="rc-card rc-wide rc-finding-next" aria-label="다음 수정 제안">
-    <h3>다음 수정 제안</h3><p class="rc-sub">이탈 이유, 불편 관찰, 클릭 근거 순으로 정리했어요. 다음 회차는 같은 과제와 조건으로 비교하면 변경 효과를 살펴보기 쉬워요.</p>
+    <h3>다음 수정 제안</h3><p class="rc-sub">이탈 이유, 불편 관찰, 클릭 근거 순으로 정리했어요. 한국형 4대 UI·UX 표준(KRDS · 토스 · 당근 SEED · 라인 LDS) 근거를 함께 매칭합니다.</p>
     ${items.length ? `<ol>${items.map(item => `<li>
       <header><div><h4>${esc(item.title)}</h4><p>${esc(item.where)}</p></div>${item.evidence ? recordButton(item.evidence) : ''}</header>
       <dl class="rc-advice-details">
         <div><dt>확인된 근거</dt><dd>${esc(item.detail)}</dd></div>
-        <div><dt>수정 방법</dt><dd>${esc(item.change)}</dd></div>
+        <div><dt>수정 방법</dt><dd>${esc(item.change)}${item.ragHtml || ''}</dd></div>
         <div><dt>다음 회차에서 확인</dt><dd>${esc(item.verify)}${'baseline' in item && item.baseline ? `<p class="rc-advice-baseline">${esc(item.baseline)}</p>` : ''}</dd></div>
       </dl></li>`).join('')}</ol>`
       : '<p class="rc-none">수정 우선순위를 정할 수 있는 기록이 아직 없어요.</p>'}

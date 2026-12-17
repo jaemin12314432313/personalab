@@ -96,21 +96,30 @@
 
 <section class="view studio-view" id="v-overview" aria-label="테스트 개요"><div class="page" id="workflowOverview"></div></section>
 <section class="view studio-view" id="v-product" aria-label="대상 연결">
-<div class="page"><div class="qhead"><div><div class="qno">01 / CONNECT YOUR PRODUCT</div><h1 class="qtitle">살펴볼 화면을 연결하세요.</h1><p class="qdesc">화면을 연결하고, 제대로 읽혔는지 확인한 뒤 다음으로 넘어가세요.</p></div></div>
-<div class="wf-setup-layout"><section class="wf-source-panel"><div class="wf-test-details"><label class="label" for="pname">앱·웹 이름</label><input class="input" id="pname" maxlength="120" placeholder="예: 일정메이트"><label class="label" for="pdesc">어떤 앱·웹인가요? <span class="hint">선택</span></label><textarea class="textarea" id="pdesc" rows="3" maxlength="6000" placeholder="예: 대학생이 일정과 과제를 한곳에서 정리하는 앱. 가입 뒤 첫 화면에서 오늘 할 일을 보여줘요."></textarea><p class="hint wf-desc-hint">테스트 개요에 표시돼요. 직접 쓰거나 소개 파일(.txt·.md)을 올려 주세요. <button type="button" class="btn sm wf-desc-file" data-text-file="pdesc">소개 파일 올리기</button></p><input type="hidden" id="roundNote"><details class="wf-optional-context" hidden><summary>주요 기능·기존 소개 붙여넣기 <span>선택</span></summary><label class="label" for="pfeat">주요 기능</label><textarea class="textarea" id="pfeat" rows="2" placeholder="추가로 알려줄 기능이 있다면 적어주세요"></textarea><input type="hidden" id="pprice" value=""><label class="label" for="plan">기존 소개</label><textarea class="textarea" id="plan" rows="3" placeholder="작성해 둔 소개를 붙여넣으세요"></textarea><button type="button" class="btn sm" data-import-context="text">내용 가져오기</button><button type="button" class="btn sm" data-import-context="file">소개 파일</button></details></div>{{WORKFLOW_SOURCE}}</section><aside class="wf-recognition-panel" id="sourceRecognition" aria-label="연결한 시작 화면"><div id="sourcePreview" aria-live="polite" aria-atomic="false"></div></aside></div>
+<div class="page"><div class="qhead"><div><div class="qno">01 / CONNECT YOUR PRODUCT</div><h1 class="qtitle">살펴볼 화면을 연결하세요.</h1><p class="qdesc">연결하면 시작 화면을 미리 볼 수 있어요.</p></div></div>
+<div class="wf-setup-layout"><section class="wf-source-panel"><div class="wf-test-details"><label class="label" for="pname">앱·웹 이름</label><input class="input" id="pname" maxlength="120" placeholder="예: 일정메이트"><label class="label" for="pdesc">어떤 앱·웹인가요? <span class="hint">선택</span></label><textarea class="textarea" id="pdesc" rows="3" maxlength="6000" placeholder="예: 대학생이 일정과 과제를 한곳에서 정리하는 앱. 가입 뒤 첫 화면에서 오늘 할 일을 보여줘요."></textarea><input type="hidden" id="roundNote"><details class="wf-optional-context" hidden><summary>주요 기능·기존 소개 붙여넣기 <span>선택</span></summary><label class="label" for="pfeat">주요 기능</label><textarea class="textarea" id="pfeat" rows="2" placeholder="추가로 알려줄 기능이 있다면 적어주세요"></textarea><input type="hidden" id="pprice" value=""><label class="label" for="plan">기존 소개</label><textarea class="textarea" id="plan" rows="3" placeholder="작성해 둔 소개를 붙여넣으세요"></textarea><button type="button" class="btn sm" data-import-context="text">내용 가져오기</button><button type="button" class="btn sm" data-import-context="file">소개 파일</button></details></div>{{WORKFLOW_SOURCE}}</section><aside class="wf-recognition-panel" id="sourceRecognition" aria-label="연결한 시작 화면"><div id="sourcePreview" aria-live="polite" aria-atomic="false"></div></aside></div>
 <nav class="nextrow wf-step-actions" aria-label="대상 연결 단계 이동"><a class="btn" href="#workspace" data-step-back>← 이전 · 내 테스트</a><div class="wf-action-status"><strong>1 화면 연결</strong><span class="hint" id="sourceContinueHint">화면을 연결하면 다음 단계로 이동할 수 있어요.</span></div><a class="btn solid" href="#source-review" data-step-next aria-describedby="sourceContinueHint">다음 단계로 →</a></nav></div></section>
 <section class="view studio-view" id="v-source-review" aria-labelledby="sourceReviewTitle"><div class="page">
- <div class="qhead"><div><div class="qno">02 / REVIEW SCREENS</div><h1 class="qtitle" id="sourceReviewTitle" tabindex="-1">수집한 화면을 확인하세요.</h1><p class="qdesc">연결된 페이지의 이미지와 구조를 확인한 뒤 대상 사용자를 정하세요.</p></div></div>
+ <div class="qhead"><div><h1 class="qtitle" id="sourceReviewTitle" tabindex="-1">테스트할 기능을 확인하세요.</h1><p class="qdesc">화면을 수집한 뒤 주요 기능을 정리해요. AI가 연결돼 있으면 분석에 토큰을 사용해요.</p></div></div>
  <section id="sourceDetails" class="sr-review" aria-label="연결 범위와 확인할 부분" hidden></section>
- <nav class="nextrow wf-step-actions" aria-label="화면 확인 단계 이동"><a class="btn" href="#product" data-step-back>← 이전 · 화면 연결</a><div class="wf-action-status"><strong>2 화면 확인</strong><span id="sourceReviewContinueHint">수집한 이미지와 연결 범위를 확인하세요.</span></div><a class="btn solid" href="#panel" id="sourceReviewContinue" data-step-next aria-describedby="sourceReviewContinueHint">다음 · 대상 사용자 →</a></nav>
+ <nav class="nextrow wf-step-actions" aria-label="화면 확인 단계 이동"><a class="btn" href="#product" data-step-back>← 이전 · 화면 연결</a><div class="wf-action-status"><strong>2 화면 확인</strong><span id="sourceReviewContinueHint"></span></div><a class="btn solid" href="#panel" id="sourceReviewContinue" data-step-next aria-describedby="sourceReviewContinueHint">다음 · 대상 사용자 →</a></nav>
 </div></section>
-<dialog id="sourceCaptureDialog" class="ri-capture-dialog" aria-labelledby="sourceCaptureTitle"><header><h2 id="sourceCaptureTitle">연결한 화면 캡처</h2><button type="button" class="btn" id="closeSourceCapture" aria-label="캡처 닫기">닫기 ×</button></header><img id="sourceCaptureImage" alt="연결 시점의 원본 캡처"></dialog>
+<dialog id="sourceCaptureDialog" class="ri-capture-dialog" aria-labelledby="sourceCaptureTitle"><header><h2 id="sourceCaptureTitle">연결한 화면 캡처</h2><button type="button" class="btn" id="closeSourceCapture" aria-label="캡처 닫기">닫기 ×</button></header><nav id="captureFrames" aria-label="같은 화면의 캡처" hidden>
+ <button type="button" id="previousCapture" class="btn">← 이전</button>
+ <span id="capturePosition" aria-live="polite"></span>
+ <button type="button" id="nextCapture" class="btn">다음 →</button>
+</nav><img id="sourceCaptureImage" alt="연결 시점의 원본 캡처"></dialog>
 <section class="view studio-view" id="v-compare" aria-label="회차 비교"><div class="page"><div class="wf-heading"><div><span class="wf-eyebrow">COMPARE ITERATIONS</span><h1>수정 뒤, 무엇이 달라졌나요?</h1><p>같은 테스트의 실행 기록과 조건을 나란히 살펴보세요.</p></div><a class="btn" href="#overview">개요로 돌아가기</a></div><div id="comparisonControls" class="wf-comparison-controls"></div><div id="comparisonResult" aria-live="polite"></div></div></section>
 
 <section class="view studio-view" id="v-proto" aria-label="2. 프로토타입">
   <div class="page">
     <div class="qhead"><div><div class="qno">02 / PROTOTYPE</div><h1 class="qtitle">화면과 흐름을 연결하세요.</h1><p class="qdesc">화면과 버튼을 추가하고 이동할 화면을 연결하세요. 첫 번째 화면에서 탐색을 시작합니다.</p></div></div>
-    <div class="figma-row"><input class="input" aria-label="피그마 링크" placeholder="https://www.figma.com/design/…" value=""><button class="btn solid" type="button">피그마에서 불러오기</button></div><p class="hint">Figma에서는 화면 텍스트와 클릭 연결을 가져옵니다. 화면 이미지를 직접 추가할 수도 있어요. 설치 앱의 OS 동작이나 조건 분기는 재현하지 않습니다.</p>
+    <div class="figma-row">
+      <input id="editorFigmaUrl" class="input" type="url" aria-label="Figma 파일 링크" placeholder="https://www.figma.com/design/…" aria-describedby="editorFigmaHint editorFigmaStatus" autocomplete="url">
+      <button class="btn solid" type="button" data-figma-import disabled>Figma에서 불러오기</button>
+    </div>
+    <p class="hint" id="editorFigmaHint">화면 텍스트와 클릭 연결을 가져와요. 화면 이미지는 아래에서 추가할 수 있어요.</p>
+    <p class="hint" id="editorFigmaStatus" data-figma-status role="status" hidden></p>
     <div class="ok-line" style="margin-top:14px" role="status"><svg class="i"><use href="#i-check"/></svg>화면을 선택해 문구와 버튼 연결을 편집할 수 있습니다.</div>
     <details class="studio-screen-map"><summary>전체 화면 연결 한눈에 보기</summary><p id="prototypeSourceNote" class="hint" hidden></p><div class="screens" id="screens"></div></details><section id="screenEditor" class="card screen-editor" aria-label="화면과 버튼 편집"></section><details class="card" style="margin-top:20px"><summary>화면 JSON 편집</summary><textarea id="screenJson" class="textarea" rows="14" aria-label="화면 JSON"></textarea><button id="applyScreens" class="btn sm" type="button">화면에 적용</button></details>
     <div class="studio-section-label"><span>탐색 범위</span><h2>이번에 확인할 흐름</h2><p>이 실행은 시작 화면부터 선택한 목표까지 살펴봅니다. 목적을 자연스럽게 적어주세요.</p></div><div class="task-row">
@@ -123,7 +132,7 @@
 
 <section class="view studio-view" id="v-panel" aria-labelledby="panelPageTitle">
   <div class="page">
-    <div class="qhead"><div><div class="qno" id="panelPageEyebrow">03 / YOUR AUDIENCE</div><h1 class="qtitle" id="panelPageTitle" tabindex="-1">어떤 사용자의 경험을 살펴볼까요?</h1><p class="qdesc" id="panelPageDescription">제품을 사용할 사람과 사용 상황을 알려주세요. 다음 화면에서 참여 조건과 구성을 정합니다.</p></div></div>
+    <div class="qhead"><div><div class="qno" id="panelPageEyebrow">03 / YOUR AUDIENCE</div><h1 class="qtitle" id="panelPageTitle" tabindex="-1">어떤 사용자의 경험을 살펴볼까요?</h1><p class="qdesc" id="panelPageDescription">누가 어떤 상황에서 서비스를 쓰는지 적어 주세요.</p></div></div>
 
     <div id="carryOffer" class="wf-carry-offer" hidden></div>
     <div id="audienceBuilder" hidden></div>
@@ -147,8 +156,8 @@
 
 <section class="view studio-view" id="v-run" aria-label="4. 실행">
   <div class="page">
-    <div class="qhead"><div><div class="qno">06 / REVIEW &amp; RUN</div><h1 class="qtitle" id="runTitle">탐색할 준비가 됐나요?</h1><p class="qdesc" id="runDescription">대상 화면, 페르소나와 범위를 확인하세요. 실행하면 관찰한 화면과 선택의 이유가 기록됩니다.</p></div><div id="runHeaderActions" style="display:flex;gap:8px"><button class="btn" type="button" id="cancelRun" hidden>실행 취소</button><button class="btn" type="button" id="pauseBtn">화면 일시정지</button></div></div>
-    <div id="runStateChip" class="run-state" role="status" hidden></div><section id="runPreparation" class="studio-run-preparation" aria-label="실행 전 확인"></section><p id="transmissionStatus" class="live-notice" role="status" hidden></p><label id="llmNotice" class="live-notice engine-notice llm-notice" hidden><input type="checkbox" id="llmConsent"> <span>이번 실행은 AI(LLM)를 사용해요. <b>페르소나 카드와 화면 캡처가 OpenAI로 전송</b>되고 토큰이 사용돼요. 이 점을 확인했어요.</span></label><p id="engineNotice" class="live-notice engine-notice" role="note" hidden>이번 탐색은 AI 호출 없이 규칙으로 진행해요. 비용이 들지 않고, 결과는 &ldquo;규칙 기반 체험 기록&rdquo;으로 표시돼요. 실제 AI 페르소나의 판단이 아닙니다.</p>
+    <div class="qhead"><div><div class="qno">06 / REVIEW &amp; RUN</div><h1 class="qtitle" id="runTitle">실행 전 확인</h1><p class="qdesc" id="runDescription">지금까지 설정한 내용을 확인하고 탐색을 시작하세요.</p></div><div id="runHeaderActions" style="display:flex;gap:8px"><button class="btn" type="button" id="cancelRun" hidden>실행 취소</button><button class="btn" type="button" id="pauseBtn">화면 일시정지</button></div></div>
+    <div id="runStateChip" class="run-state" role="status" hidden></div><section id="runPreparation" class="studio-run-preparation" aria-label="실행 전 확인"></section><p id="transmissionStatus" class="live-notice" role="status" hidden></p><p id="engineNotice" class="live-notice engine-notice" role="note" hidden>이번 탐색은 AI 호출 없이 규칙으로 진행해요. 비용이 들지 않고, 결과는 &ldquo;규칙 기반 체험 기록&rdquo;으로 표시돼요. 실제 AI 페르소나의 판단이 아닙니다.</p>
     <section id="browserExecution" class="wf-browser-execution" hidden><div class="wf-browser-toolbar"><span id="browserEvidenceLabel">관찰된 화면</span><span>실제 브라우저 캡처</span></div><img id="browserEvidenceImage" alt="선택한 페르소나가 관찰한 화면"><div id="browserEvidenceSteps" class="wf-evidence-steps"></div></section>
     <div class="run">
       <div>
@@ -194,7 +203,7 @@
         <ol class="log" id="log"></ol>
       </div>
     </div>
-    <nav class="nextrow wf-step-actions" aria-label="실행 단계 이동"><a class="btn" href="#scope" id="runBackLink" data-step-back>← 이전 · 탐색 범위</a><div class="wf-action-status"><strong id="runActionTitle">6 실행</strong><span id="runActionState" role="status">설정을 확인하고 탐색을 시작하세요.</span></div><div class="wf-action-buttons"><button class="btn" type="button" id="previewRun">예시 결과 미리보기</button><button class="btn solid" type="button" id="startRun" aria-describedby="runActionState">실행하기 →</button><a class="btn solid" href="#report" id="runResultLink" data-step-next hidden>리포트 열기 →</a></div></nav>
+    <nav class="nextrow wf-step-actions" aria-label="실행 단계 이동"><a class="btn" href="#scope" id="runBackLink" data-step-back>← 이전 · 탐색 범위</a><div class="wf-action-status"><strong id="runActionTitle" hidden></strong><span id="runActionState" role="status" hidden></span><span id="llmNotice" hidden></span></div><div class="wf-action-buttons"><button class="btn solid" type="button" id="startRun" aria-describedby="runActionState llmNotice">실행하기 →</button><a class="btn solid" href="#report" id="runResultLink" data-step-next hidden>리포트 보기 →</a></div></nav>
   </div>
 </section>
 
@@ -209,7 +218,7 @@
   <h2 id="workflowGuideTitle">화면 연결부터, 선택의 이유까지.</h2>
   <p>지금 작성하는 내용은 그대로 두고 이용 흐름을 확인하세요.</p>
   <ol><li><strong>화면 연결</strong><p>웹 링크·HTML 파일 또는 Figma·시안을 등록하고, 인식한 화면과 버튼을 확인해요.</p></li>
-  <li><strong>화면 확인</strong><p>연결 결과 페이지에서 탐색 진행·페이지·화면 전환을 확인해요. 탐색 완료 또는 확인한 범위 선택 후 다음으로 이동하세요.</p></li><li><strong>대상 사용자</strong><p>제품을 사용할 사람과 사용 상황을 설명하세요.</p></li><li><strong>참여 구성</strong><p>조건과 인원으로 추천받고 필요한 사람을 교체하거나 제외하세요.</p></li><li><strong>탐색 범위</strong><p>사이트 전반을 살펴보거나 특정 흐름을 정하고 핵심 확인 항목을 추가하세요.</p></li>
+  <li><strong>화면 확인</strong><p>연결 결과 페이지에서 탐색 진행·페이지·화면 전환을 확인해요. 탐색 완료 또는 확인한 범위 선택 후 다음으로 이동하세요.</p></li><li><strong>대상 사용자</strong><p>제품을 사용할 사람과 사용 상황을 설명하세요.</p></li><li><strong>참여 구성</strong><p>조건과 인원으로 추천받고 필요한 사람을 교체하세요.</p></li><li><strong>탐색 범위</strong><p>사이트 전반을 살펴보거나 특정 흐름을 정하고 핵심 확인 항목을 추가하세요.</p></li>
   <li><strong>실행</strong><p>화면과 선택 인원, 실행 가능 상태를 확인하고 탐색을 시작해요. 화면을 닫아도 서버 실행은 계속됩니다.</p></li>
   <li><strong>보고서와 인터뷰</strong><p>탐색 기록이 쌓이면 문제 지점과 원문을 살펴보고, 기록을 남긴 페르소나에게 질문할 수 있어요.</p></li>
   <li><strong>수정 회차</strong><p>실행한 설정은 보관됩니다. 수정 회차에서 화면을 바꾸고 다시 실행한 뒤, 완료된 회차끼리 비교하세요.</p></li></ol>

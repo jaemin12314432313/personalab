@@ -1,3 +1,4 @@
+import {reviewLines} from './ReviewExport';
 import {executionState} from './ExecutionState';
 import { siteCoverage, siteMode } from './SiteCoverage';
 import { productKindLabel } from './WorkflowView';
@@ -9,7 +10,7 @@ import { analyzeReport, browserReport, observationBasis, checkHypothesis, dropLa
 export function reportPayload(study: Study) {
   const model=analyzeReport(study);
   return {
-    completion:executionState(study),site_coverage:siteCoverage(study),format:'personalab-ux-report-v1',exported_at:new Date().toISOString(),source:reportSource(study),
+    review:study.runMeta?.review,completion:executionState(study),site_coverage:siteCoverage(study),format:'personalab-ux-report-v1',exported_at:new Date().toISOString(),source:reportSource(study),
     response_label:study.reportSource==='local-demo'?'Local Connection Check':study.reportSource==='ui-mock'?'UI Mock Data':'Synthetic User Response',
     name:study.name,product:{name:study.product.name,description:study.product.description},task:study.task,goal:study.goal,screens:study.screens,
     workflow:study.workflow?{revision:study.workflow.revision,root_study_id:study.workflow.root_study_id,source_kind:study.workflow.source.kind,scope:study.workflow.scope}:undefined,
@@ -30,7 +31,7 @@ export function reportMarkdown(study: Study) {
     browserReport(study)?`- 관찰된 화면 상태: ${model.coverage.filter(c=>c.arrived).length}개 (전체 사이트 대비 비율 아님)`:`- 확인한 화면: ${model.coverage.filter(c=>c.arrived).length}/${study.screens.length}개`,
     browserReport(study)?(siteCoverage(study)?`- 발견 ${siteCoverage(study)!.pages.length}개 · 구조 확인 ${siteCoverage(study)!.checked}개 · 페르소나 방문 ${siteCoverage(study)!.visited}개 · 미방문 ${siteCoverage(study)!.unvisited}개 (발견 목록 기준)`:'- 페이지 목록 없음: 이전 연결 자료로, 전체 범위는 집계할 수 없습니다.'): `- 미확인: ${model.coverage.filter(c=>!c.arrived).map(c=>c.screen.id+' '+c.screen.label).join(', ')||'없음'}`,'',
     ...(siteCoverage(study)?['## 사이트 확인 범위',...siteCoverage(study)!.pages.map(p=>`- ${p.label} (${p.url}): ${p.state==='loaded'?'구조 확인':p.state==='error'?'접근 실패':'구조 미확인'} / ${p.visitors.length?`${p.visitors.length}명 방문`:'페르소나 미방문'}${p.issues.length?' / 자동 확인 항목: '+p.issues.map(i=>i.label).join(', '):''}`),'']:[]),
-    '## 핵심 발견',...model.findings.flatMap(f=>['',`### ${f.screen} ${screenTitle(study,f.screen)} · ${dropLabel(f.code)}`,`- 근거: ${f.records.map(r=>r.persona_id).join(', ')} (${f.records.length}/${model.records.length}명)`,`- 다음 확인 가설: ${checkHypothesis(f.code)}`]),'',
+    ...(study.runMeta?.review?reviewLines(study):['## 핵심 발견',...model.findings.flatMap(f=>['',`### ${f.screen} ${screenTitle(study,f.screen)} · ${dropLabel(f.code)}`,`- 근거: ${f.records.map(r=>r.persona_id).join(', ')} (${f.records.length}/${model.records.length}명)`,`- 다음 확인 가설: ${checkHypothesis(f.code)}`])]),'',
     '## 페르소나별 근거',...study.personas.flatMap(p=>{const r=study.results.find(r=>r.id===p.id);return ['',`### ${personaId(p)}`,`- 종료: ${outcomeLabel(r)}${r?.act?.end.drop_reason?' · '+dropLabel(r.act.end.drop_reason):''}`,`- 경로: ${r?.act?.path.join(' → ')||'기록 없음'}`,...(r?.act?.events.filter(e=>e.reason).map(e=>`- ${e.screen}: ${e.reason}`)||[])];}),'',
     '## 해석 범위',observationBasis(study)+' 체류 시간·시선·만족도는 측정하지 않습니다. 수정 제안의 효과는 별도 테스트로 확인해야 합니다.',
   ].join('\n');

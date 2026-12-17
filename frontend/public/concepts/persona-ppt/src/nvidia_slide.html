@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<style>
+:root{--g:#3a6b4f;--gt:#2f6a4b;--gl:#e8f1ec;--ink:#1f2a24;--mute:#6b776f;--line:#d9e4dd;--blue:#2f6fed;--bl:#e8f0ff}
+*{box-sizing:border-box;margin:0}
+body{width:1280px;height:720px;background:#fff;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:var(--ink);position:relative;overflow:hidden}
+.kick{position:absolute;left:39px;top:40px;font-size:13px;font-weight:800;color:#4f7a62}
+.brand{position:absolute;right:27px;top:38px;font-size:16px;font-weight:800;color:#9a9a9a;letter-spacing:-.5px}
+h1{position:absolute;left:39px;top:78px;font-size:38px;font-weight:800;color:var(--gt);letter-spacing:-1px}
+.sub{position:absolute;left:39px;top:156px;font-size:18px}
+.sub b{font-weight:800}
+.pg{position:absolute;right:33px;bottom:46px;font-size:14px}
+.body{position:absolute;left:39px;right:27px;top:206px;height:430px;display:flex;gap:26px}
+.left{flex:0 0 390px;background:var(--gl);border-radius:20px;padding:28px 30px;display:flex;flex-direction:column;justify-content:center;gap:22px}
+.pill{align-self:flex-start;padding:4px 14px;border-radius:99px;background:var(--g);color:#fff;font-size:14px;font-weight:800}
+.num{font-size:66px;font-weight:800;color:var(--g);letter-spacing:-2px;line-height:1;white-space:nowrap}
+.num small{font-size:24px;letter-spacing:0;margin-left:6px}
+.desc{margin-top:10px;font-size:18px}
+.lim{background:#fff;border-radius:14px;padding:14px 18px;font-size:15px;color:var(--mute);line-height:1.5}
+.lim b{color:#a33;margin-right:6px}
+.right{flex:1;border:2px solid var(--line);border-radius:20px;padding:16px 28px 10px;display:flex;flex-direction:column}
+.hd{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--mute);font-weight:700}
+.leg{display:flex;gap:16px;font-weight:400}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.rows{flex:1;display:flex;flex-direction:column}
+.row{flex:1;display:flex;align-items:center;gap:16px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.chip{flex:0 0 92px;text-align:center;padding:3px 0;border-radius:99px;font-size:14px;font-weight:800}
+.c-card{background:var(--g);color:#fff}.c-both{background:linear-gradient(90deg,var(--g) 55%,#3f6fc7);color:#fff}.c-match{background:var(--bl);color:var(--blue)}.c-no{background:#eceeed;color:#8a928d}
+.k{flex:0 0 130px;font-size:18px;font-weight:700}
+.v{font-size:19px}
+.no .k,.no .v{color:#9aa39e}
+.crumb{position:absolute;right:27px;top:158px;display:flex;align-items:center;gap:5px;font-size:12.5px}.crumb span{padding:3px 10px;border-radius:99px;background:#f1f3f5;color:#9aa39e;font-weight:700}.crumb span.on{background:var(--g);color:#fff;font-weight:800}.crumb i{color:#c3cbc6;font-style:normal;font-size:12px}</style></head><body>
+<div class="kick">03 핵심 기술 - 페르소나 엔진</div>
+<div class="brand">PersonaLab</div>
+<h1>사용 데이터</h1>
+<div class="sub">NVIDIA Nemotron-Personas-Korea <b>데이터셋</b></div>
+<div class="crumb"><span class="on">사용 데이터</span><i>›</i><span class="">처리 순서</span><i>›</i><span class="">특성 점수화</span><i>›</i><span class="">매칭</span><i>›</i><span class="">카드 생성</span><i>›</i><span class="">품질 검증</span></div><div class="body">
+  <div class="left">
+    <div class="pill">합성 데이터</div>
+    <div>
+      <div class="num">1,000,000<small>명</small></div>
+      <div class="desc">한국 통계 분포를 따르는 합성 인물</div>
+    </div>
+  </div>
+  <div class="right">
+    <div class="hd"><span>실제 패널 인물 1명의 원본 필드 (이름 마스킹)</span>
+      <span class="leg"><span><i style="background:var(--g)"></i>카드</span><span><i style="background:linear-gradient(90deg,var(--g) 50%,var(--blue) 50%)"></i>카드+매칭</span><span><i style="background:var(--blue)"></i>매칭</span><span><i style="background:#b9c0bb"></i>미사용</span></span></div>
+    <div class="rows">
+      <div class="row"><span class="chip c-both">카드+매칭</span><span class="k">성별 · 나이</span><span class="v">여자 · 24세</span></div>
+      <div class="row"><span class="chip c-both">카드+매칭</span><span class="k">직업 · 학력</span><span class="v">무직 · 대졸</span></div>
+      <div class="row"><span class="chip c-both">카드+매칭</span><span class="k">지역</span><span class="v">강원</span></div>
+      <div class="row"><span class="chip c-card">카드</span><span class="k">전공</span><span class="v">교육</span></div>
+      <div class="row"><span class="chip c-card">카드</span><span class="k">인물 요약</span><span class="v">교육자라는 꿈과 임용 시험의 현실 사이에서…</span></div>
+      <div class="row"><span class="chip c-match">매칭</span><span class="k">혼인</span><span class="v">미혼</span></div>
+      <div class="row no"><span class="chip c-no">미사용</span><span class="k">그 외 14개</span><span class="v">가족 · 여행 · 진로 목표 · 병역 · 주거 등</span></div>
+    </div>
+  </div>
+</div>
+<div class="pg">39</div>
+</body></html>

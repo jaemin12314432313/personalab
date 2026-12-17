@@ -101,8 +101,7 @@
   color: #1b51c4;
 }
 
-#v-run.execution-started #browserExecution[data-running=true] [data-ls-follow][aria-pressed=true]::before,
-#v-run.execution-started #browserExecution .ls-people button[aria-pressed=true]::before {
+#v-run.execution-started #browserExecution[data-running=true] [data-ls-follow][aria-pressed=true]::before {
   content: '';
   width: 6px;
   height: 6px;
@@ -133,32 +132,18 @@
   grid-column: 1 / -1;
   grid-row: 1;
   min-width: 0;
-  padding: 12px 22px 0;
-  gap: 5px;
+  padding: 10px 22px;
+  gap: 10px;
   background: #f8fafc;
   border-bottom: 1px solid var(--ls-line);
 }
 
-#v-run.execution-started #browserExecution .ls-people button {
-  gap: 7px;
-  min-height: 32px;
-  padding: 5px 11px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px 8px 0 0;
-  color: #294769;
+#v-run.execution-started #browserExecution .ls-people select {
+  border-color: var(--ls-line);
+  color: var(--ls-person-ink);
   font-size: var(--ls-text-control);
 }
 
-#v-run.execution-started #browserExecution .ls-people button[aria-pressed=true] {
-  background: var(--ls-selection);
-  border-color: var(--ls-selection-line);
-  box-shadow: inset 0 -2px var(--ls-blue);
-}
-
-#v-run.execution-started #browserExecution .ls-people button[aria-pressed=true]::before { background: #169fe4; }
-
-#v-run.execution-started #browserExecution .ls-people button small,
 #browserExecution [data-ls-person-status] {
   padding: 2px 5px;
   border-radius: 4px;
@@ -168,7 +153,6 @@
   line-height: 1.3;
 }
 
-#v-run.execution-started #browserExecution .ls-ticks { display: none; }
 #browserExecution [data-ls-person-status][data-kind=live] { background: #ebfaf3; color: #087655; }
 #browserExecution [data-ls-person-status][data-kind=stop] { background: #fdf0ee; color: #a7383c; }
 
@@ -434,7 +418,7 @@
   box-shadow: 0 0 0 2px #dbeafe;
 }
 
-#v-run.execution-started #browserExecution :is(.ls-playback, .ls-timeline, .ls-people, .ls-log) button:hover:not(:disabled):not([aria-pressed=true]) {
+#v-run.execution-started #browserExecution :is(.ls-playback, .ls-timeline, .ls-log) button:hover:not(:disabled):not([aria-pressed=true]) {
   background: var(--ls-selection);
   border-color: var(--ls-selection-line);
 }
@@ -444,7 +428,6 @@
   outline-offset: 2px;
 }
 
-#v-run.execution-started #browserExecution .ls-people button:focus-visible { outline-offset: -3px; }
 
 #v-run.execution-started #browserExecution .ls-screen-dialog {
   background: #fff;
@@ -492,9 +475,6 @@
 
 #v-run.execution-started #browserExecution .ls-feed-head { padding-bottom: 11px; border-bottom: 1px solid var(--ls-line); }
 #v-run.execution-started #browserExecution .ls-feed-title { font-size: 16px; }
-#v-run.execution-started #browserExecution .ls-logtabs { padding: 2px; border: 0; border-radius: 7px; }
-#v-run.execution-started #browserExecution .ls-logtabs button { padding: 4px 8px; border-radius: 5px; font-size: var(--ls-text-small); }
-#v-run.execution-started #browserExecution .ls-logtabs button[aria-pressed=true] { background: #fff; color: #14253e; box-shadow: 0 1px 2px #101b3314; }
 #v-run.execution-started #browserExecution .ls-log { padding: 1px; flex: 1; max-height: none; min-height: 0; }
 #v-run.execution-started #browserExecution .ls-log li button { grid-template-columns: 30px minmax(0,1fr); padding: 9px 10px; gap: 9px; }
 #v-run.execution-started #browserExecution .ls-log li.on button { background: #f3f7fd; border-color: #a8c2ef; box-shadow: none; }

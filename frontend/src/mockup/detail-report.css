@@ -1,0 +1,102 @@
+.dt-report,.dt-paper{--dt-ink:#172c48;--dt-sub:#536986;--dt-line:#e3ebf4;--dt-link:#2557bf;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;margin:16px 0;font:500 14px/1.55 var(--sans,sans-serif);font-variant-numeric:tabular-nums;color:var(--dt-ink);text-align:left;letter-spacing:-.02em}
+.dt-report *,.dt-paper *{box-sizing:border-box}
+.dt-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:16px;min-width:0}
+.dt-box{border-radius:16px;overflow:hidden;min-width:0;background:#fff;border:1px solid var(--dt-line);margin:0;padding:0}
+.dt-box.ri-scope{padding:0;margin:0}
+#liveReport .rv-compact-coverage .dt-features{min-width:570px}
+#liveReport .rv-compact-coverage .dt-features th:first-child{width:30%}
+#liveReport .rv-compact-coverage .dt-features th:nth-child(3){width:32%}
+#liveReport .rv-compact-coverage .dt-features :is(td,th){font-size:14px}
+.dt-box>header{display:flex;flex-wrap:wrap;gap:5px 16px;align-items:center;justify-content:space-between;padding:18px 22px 14px;border-bottom:1px solid var(--dt-line)}
+.dt-box>header h3,.rv-compact-coverage .dt-subhead{margin:0;font:700 17px/1.45 var(--sans,sans-serif);color:var(--dt-ink);letter-spacing:-.04em}
+.rv-compact-coverage .dt-subhead{margin:24px 0 12px;color:#1f3656}
+.dt-box>header span,.dt-box p,.dt-box small{font:500 13px/1.55 var(--sans,sans-serif);color:var(--dt-sub);overflow-wrap:anywhere}
+.rv-root .dt-box>p,.dt-paper .dt-box>p{margin:0;padding:12px 22px 16px;border-top:1px solid var(--dt-line);font-size:13px;line-height:1.6}
+.dt-box button{display:block;text-align:inherit;color:var(--dt-link);font:inherit;font-weight:650;border:0;background:transparent;padding:5px 0;min-height:34px;width:100%;cursor:pointer;overflow-wrap:anywhere}
+.dt-box button:hover{text-decoration:underline;text-underline-offset:4px}
+.dt-box :focus-visible{outline:2px solid #285edd;outline-offset:-2px;border-radius:5px}
+.dt-dist{padding:21px 22px 20px}
+.dt-stack,.dt-bar{background:#edf2f8;display:flex;overflow:hidden;border-radius:5px;height:12px;width:100%}
+.dt-stack i+i{border-left:2px solid white}
+.dt-bar{height:7px;min-width:30px;align-self:center}
+.dt-bar i{border-radius:5px}
+.dt-blue{background:#3868dd}.dt-gray{background:#aabbd3}.dt-slate{background:#5f7690}.dt-green{background:#139474}.dt-gold{background:#efa741}.dt-red{background:#e56542}.dt-purple{background:#8260d4}
+.dt-dist dl{margin:17px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:15px}
+.dt-dist dt{display:flex;align-items:center;gap:7px;color:var(--dt-sub);font-size:13px}
+.dt-dist dt i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.dt-dist dd{margin:3px 0 0;font-size:20px;font-weight:700;line-height:1.4}
+.dt-dist dd small{font-size:13px;margin-left:3px}
+.dt-ranks{padding:9px 22px 14px;max-height:324px;overflow:auto}
+.dt-ranks>div{display:grid;grid-template-columns:minmax(90px,1fr) minmax(55px,1.6fr) 55px 52px;align-items:center;gap:10px;min-height:44px;padding:4px 0}
+.dt-ranks>div+div{border-top:1px solid #f0f4f8}
+.dt-ranks b{font-weight:550}.dt-ranks strong,.dt-ranks small{text-align:right}
+.dt-scroll{max-height:560px;overflow:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;scrollbar-color:#cfdaec transparent}
+.dt-table{table-layout:fixed;border-spacing:0;border-collapse:separate;width:100%;min-width:835px;font-size:14px;line-height:1.6;letter-spacing:-.02em;color:var(--dt-ink);text-align:left}
+.dt-table :is(th,td){vertical-align:middle;padding:12px 15px;border:0;border-bottom:1px solid #eaf0f7;overflow-wrap:anywhere;white-space:normal;font-weight:500;background:#fff;text-align:left}
+.dt-table th:first-child{width:22%;padding-left:22px}
+.dt-table td:last-child{padding-right:22px}
+.dt-table thead th{font-size:13px;background:#f6f8fc;color:#425878;font-weight:650;position:sticky;top:0;z-index:2;padding-block:10px}
+.dt-table tbody th{position:sticky;left:0;z-index:1}
+.dt-table thead th:first-child{z-index:3;left:0}
+.dt-table tbody tr:last-child>*{border-bottom:none}
+.dt-table tbody tr:hover>*{background:#f7faff}
+.dt-table .dt-on>*{background:#f1f6ff}
+.dt-table .dt-on th{box-shadow:inset 3px 0 #3868dd}
+.dt-table small{display:block;margin-bottom:3px}
+.dt-table .dt-count{font-weight:650;white-space:nowrap}
+.dt-count .dt-bar{margin-top:7px}
+.dt-tag{display:inline-block;white-space:nowrap;font-size:12px;padding:4px 9px;border-radius:6px;background:#eff3f8;color:#475e7b;font-weight:650}
+.dt-table .dt-warn{color:#b44121}.dt-table .dt-good{color:#007557}
+.dt-tag[data-end=drop]{background:#fff0e9;color:#b44121}.dt-tag[data-end=complete]{background:#e5f6f0;color:#007557}
+.dt-fixes th:first-child{width:24%}.dt-fixes th:nth-child(2){width:120px}.dt-fixes th:last-child{width:118px}
+.dt-grid{table-layout:auto}
+.dt-grid :is(th,td):not(:first-child){text-align:center;min-width:77px;padding:7px 6px}
+.dt-grid th:nth-child(6){min-width:104px}
+.dt-grid th:first-child{min-width:175px}
+.dt-grid .dt-heat{color:#17325f;display:block;font-weight:650;border-radius:6px;padding:8px 5px}
+.dt-visits .dt-heat{background:color-mix(in srgb,#7bafff var(--level),#f5f8fc)}
+.dt-visits td button{padding:0;text-align:center}
+.dt-visits td button:hover .dt-heat{box-shadow:inset 0 0 0 2px #2659c9}
+.dt-grid:not(.dt-visits) .dt-heat{background:color-mix(in srgb,#ffa587 var(--level),#f7f8fb);color:#5b3229}
+.dt-people th:first-child{width:15%}.dt-people th:nth-child(3){width:24%}.dt-people th:nth-child(6){width:18%}.dt-people th:last-child{width:155px}
+.dt-volume{display:flex;gap:9px;align-items:center}
+.dt-volume b{min-width:40px;text-align:right}
+.dt-turns{min-width:530px}.dt-turns th:first-child{width:72px}.dt-turns th:nth-child(3){width:91px}.dt-turns th:last-child{width:94px}
+.dt-log .dt-scroll{max-height:380px}
+#liveReport .rv-compact-coverage .dt-visits{min-width:100%;table-layout:auto}
+#liveReport .rv-compact-coverage .dt-visits :is(th,td){padding:8px;font-size:14px;min-width:76px}
+#liveReport .rv-compact-coverage .dt-visits th:first-child{min-width:170px;width:22%;padding-left:20px}
+#liveReport .rv-compact-coverage .dt-visits thead th{font-size:13px}
+#liveReport .rv-compact-coverage .rv-record-table{min-width:0;overflow-x:auto;position:relative}
+#liveReport .rv-compact-coverage .rv-record-table table{min-width:690px}
+#liveReport .rv-compact-coverage .rv-record-table th:first-child{width:48%}
+.rv-root .dt-log{align-items:start}
+@media(min-width:1100px){.dt-log{grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr)}}
+@media(max-width:720px){
+  #liveReport .rv-compact-coverage .dt-visits th:first-child{min-width:118px;padding-left:12px}
+  #liveReport .rv-compact-coverage .dt-visits :is(th,td){min-width:68px;padding:6px}
+  #liveReport .rv-compact-coverage .dt-visits button .dt-heat{padding-block:11px}
+  .dt-box>header,.dt-dist,.dt-ranks{padding:14px}
+  .dt-box button{min-height:42px}
+  .dt-ranks>div{grid-template-columns:minmax(80px,1.5fr) minmax(38px,1fr) 38px 44px;gap:6px}
+  .dt-table th:first-child{max-width:145px;min-width:118px;width:132px;padding-left:12px}
+  .dt-turns th:first-child{min-width:60px;width:60px}
+  .dt-grid :is(th,td):not(:first-child){min-width:66px}
+  .dt-box>header h3{font-size:16px}
+}
+@media print{
+  #personalabPrintReport :is(.dt-paper,.dt-report,.dt-pair,.dt-box,.dt-scroll){display:block;max-height:none;overflow:visible;margin:8pt 0;break-inside:auto;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  #personalabPrintReport .dt-box{border:none;border-radius:0}
+  #personalabPrintReport .dt-box>header{padding:6pt 0;break-after:avoid}
+  #personalabPrintReport .dt-box>header h3{font-size:11pt;margin:0}
+  #personalabPrintReport .dt-box :is(small,p,header span,dt){font-size:8pt}
+  #personalabPrintReport .dt-table{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse}
+  #personalabPrintReport .dt-table :is(td,th){position:static;width:auto;min-width:0;max-width:none;font-size:8pt;padding:4pt;word-break:break-word;white-space:normal}
+  #personalabPrintReport .dt-table tr,#personalabPrintReport .dt-dist{break-inside:avoid}
+  #personalabPrintReport .dt-table th:first-child{width:17%}
+  #personalabPrintReport .dt-fixes th:nth-child(2),#personalabPrintReport .dt-fixes th:last-child{width:13%}
+  #personalabPrintReport .dt-tag{white-space:normal;padding:1pt;font-size:8pt}
+  #personalabPrintReport .dt-dist{padding:6pt 0}
+  #personalabPrintReport .dt-dist dd{font-size:11pt}
+  #personalabPrintReport .dt-volume{display:block}
+}

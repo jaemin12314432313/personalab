@@ -20,7 +20,7 @@ test('progress uses discovered work and never reports global completion while st
 });
 
 test('cached drafts preserve editable values but omit server images and old internal persona data',()=>{
- const s=fixture();s.product.description='Unsaved product notes';s.personas=[{id:1,attributes:{profile:{age:35,sex:'여',job_group:'사무·관리',region:'서울',income:'PRIVATE'},card_text:'PRIVATE_RAW_CARD',traits:{digital:'높음',raw_score:'PRIVATE'},source:{persona_id:'P1',donor_pid:'PRIVATE',nvidia_uuid:'PRIVATE',library_entry_id:2}}}];
+ const s=fixture();s.product.description='Unsaved product notes';s.personas=[{id:1,attributes:{profile:{age:35,sex:'여',job_group:'사무·관리',region:'서울',income:'PRIVATE'},card_text:'PRIVATE_RAW_CARD',behavior_lines:['PRIVATE_BEHAVIOR_LINE'],traits:{digital:'높음',raw_score:'PRIVATE'},source:{persona_id:'P1',donor_pid:'PRIVATE',nvidia_uuid:'PRIVATE',library_entry_id:2}}}];
  const copy=browserSnapshot(s),json=JSON.stringify(copy);assert.equal(copy.product.description,'Unsaved product notes');assert.ok(!json.includes('PRIVATE'));assert.ok(!json.includes('data:image'));assert.ok(json.length<3000);assert.ok(s.workflow.source.preview.startsWith('data:'));
 });
 

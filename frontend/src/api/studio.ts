@@ -1,17 +1,18 @@
-import type { Heuristic, AudienceDefinition, AudienceFilters, Persona, Result, RunMeta, Study, WorkspaceState, Workflow, WorkflowScope, BrowserEvidence, Revision } from "../studio/model";
+import type { Heuristic, RagPrescription, AudienceDefinition, AudienceFilters, Persona, Result, RunMeta, Study, TestPhoto, WorkspaceState, Workflow, WorkflowScope, BrowserEvidence, Revision } from "../studio/model";
 
-export interface Capabilities { audience_builder_ready?:boolean; workspace_management_ready?:boolean; workflow_ready?:boolean; browser_ready?:boolean; persona_ready: boolean; llm_ready: boolean; provider: string; missing: string[]; max_turns?: number; library_ready?: boolean; library_count?: number; model?: string; persona_transmission_allowed?: boolean; figma_ready?: boolean; local_tools_enabled?: boolean; interview_records_ready?: boolean; interview_llm_ready?: boolean; agent_engine?: 'rule'|'llm' }
+export interface Capabilities { audience_builder_ready?:boolean; workspace_management_ready?:boolean; workflow_ready?:boolean; browser_ready?:boolean; persona_ready: boolean; llm_ready: boolean; provider: string; missing: string[]; max_turns?: number; library_ready?: boolean; library_count?: number; model?: string; persona_transmission_allowed?: boolean; figma_ready?: boolean; local_tools_enabled?: boolean; interview_records_ready?: boolean; interview_llm_ready?: boolean; agent_engine?: 'rule'|'llm'; uiux_rag_ready?: boolean; uiux_rag_chunks?: number }
 export interface Run { id: number; status: string; progress: number; mode: "ask" | "act" }
-export interface Report { source?: "live"|"local-demo"; study_id: number; ask_run_id: number | null; act_run_id: number | null; results: Result[]; engine?: "rule"|"llm"|null; meta?: RunMeta | null; heuristic?: Heuristic | null }
+export interface Report { source?: "live"|"local-demo"; study_id: number; ask_run_id: number | null; act_run_id: number | null; results: Result[]; engine?: "rule"|"llm"|null; meta?: RunMeta | null; heuristic?: Heuristic | null; prescriptions?: RagPrescription[] }
 export interface AuthUser { id: number; email: string }
 export class ApiError extends Error { constructor(message: string, public status: number) { super(message); this.name = 'ApiError'; } }
 
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const timeout = AbortSignal.timeout(path.includes("/interview") ? 120000 : path.includes("/sources/") ? 120000 : path.endsWith("/panel/generate") ? 180000 : 20000);
+  const timeout = AbortSignal.timeout(path.includes("/interview") ? 120000 : path.includes("/sources/") ? 120000 : path.endsWith("/panel/generate") || path.endsWith("/exploration/features") ? 180000 : 20000);
   let response: Response;
   try {
     response = await fetch(`/api${path}`, { method: body === undefined ? "GET" : "POST", credentials: "same-origin", headers: body === undefined ? undefined : { "Content-Type": "application/json", "X-Requested-With": "PersonaLab" }, body: body === undefined ? undefined : JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch (error) { if (signal?.aborted) throw error; throw new Error("실행 서버에 연결할 수 없습니다. 연결 상태를 확인해 주세요."); }
+  if (response.status === 204) return undefined as T;
   const text = await response.text();
   let data: unknown;
   try { data = JSON.parse(text); } catch { throw new Error("실행 서버가 올바른 응답을 보내지 않았습니다."); }
@@ -93,8 +94,12 @@ export const createDraft = (name:string) => request<{id:number}>('/studies',{nam
 // images=false: 설정값만 필요한 호출은 화면 캡처 이미지를 빼고 받는다(응답이 수백 KB 줄어든다).
 export const getWorkflow = (id:number, images = true) => request<Workflow>(`/studies/${id}/workflow${images ? '' : '?images=0'}`);
 export const saveWorkflow = (id:number,scope:WorkflowScope) => request<Workflow>(`/studies/${id}/workflow`,{scope});
+export const setTestPhoto = (id:number,source_url:string,image:string|null) => request<{test_photo:TestPhoto|null}>(`/studies/${id}/sources/test-photo`,{source_url,image});
 // login은 로그인에 한 번만 쓰이고 서버에 저장되지 않는다. 호출하는 쪽도 상태·저장소에 남기지 않는다
 export const connectWeb = (id:number,url:string,viewport:string,product_kind:'web'|'ios'|'android'='web',login?:{username:string;password:string}) => request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/web`,{url,viewport,product_kind,...(login?{login}:{})});
+export const restoreSourceSession = (
+  id:number, sourceUrl:string, jobId:string|undefined, login:{username:string;password:string}
+) => request<void>(`/studies/${id}/sources/session`,{source_url:sourceUrl,job_id:jobId,login});
 export const connectHtml = (id:number,files:{path:string;data:string}[],entry:string,viewport:string,product_kind:'web'|'ios'|'android'='web') => request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/html`,{files,entry,viewport,product_kind});
 export const getRevisions = (id:number) => request<Revision[]>(`/studies/${id}/revisions`);
 // carry=false: 대상 사용자·참여 구성·탐색 범위를 비운 채 새 앱·웹처럼 시작한다(이전 내용은 화면의 '가져오기'로)
@@ -115,8 +120,11 @@ export const selectAudience=(id:number,audience:AudienceDefinition)=>request<Per
 
 export interface ExplorationUpdate {job:import('../studio/model').ExplorationJob|null;source:Pick<import('../studio/model').WorkflowSource,'site_map'|'preflight'>|null}
 export const getExploration=(id:number,version=-1)=>request<ExplorationUpdate>(`/studies/${id}/exploration?after_version=${version}`);
-export const controlExploration=(id:number,action:'start'|'pause'|'resume',job_id?:string)=>request<ExplorationUpdate>(`/studies/${id}/exploration`,{action,job_id});
+export type ExplorationAction='begin'|'start'|'pause'|'resume';
+export const reviewFeatures=(id:number,job_id:string,version:number,message:string,selected?:string[])=>
+  request<Workflow>(`/studies/${id}/exploration/features`,{job_id,version,message,selected});
+export const controlExploration=(id:number,action:ExplorationAction,job_id?:string)=>request<ExplorationUpdate>(`/studies/${id}/exploration`,{action,job_id});
 
 export const recaptureSource=(id:number)=>request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/recapture`,{});
-export const refreshSourceCapture=(id:number,job_id?:string)=>request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/preview`,{job_id});
+export const refreshSourceCapture=(id:number,job_id?:string,entry_only=false)=>request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/preview`,{job_id,entry_only});
 export const reviewExploration=(id:number,job_id:string)=>request<Workflow>(`/studies/${id}/exploration/review`,{job_id});
