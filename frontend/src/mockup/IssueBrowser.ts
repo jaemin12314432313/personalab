@@ -2,7 +2,7 @@ import type {Study,UXReview,ReviewIssue} from '../studio/model';
 import {issueFollowup,issueDropCount,type Feedback} from './ReportAnalysis';
 import {observedBox,magnifiedControl,evidenceRect} from './ReportDashboard';
 import {controlLabel} from './ElementAnalysis';
-import {esc,icon,heading,hint,visitor,visitName,shortLabel,reviewAudit,visibleIssue} from './ReportDetailUI';
+import {esc,icon,heading,hint,visitor,visitName,shortLabel,reviewAudit,visibleIssue,proposalStatus} from './ReportDetailUI';
 import {DECISIONS,getDecision,setDecision} from './ReportDecision';
 import './issue-browser.css';
 
@@ -54,7 +54,7 @@ function improvement(q:ReviewIssue,principle?:string){
   const steps=[...new Set(fix?.steps?.map(step=>step.trim()).filter(Boolean))];
   const lead=fix?.change?.trim();
   const actions=steps.length?`${lead&&!steps.includes(lead)?`<p>${esc(lead)}</p>`:''}<ul>${steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ul>`:
-    `<p>${esc(fix?.change||'저장된 개선안 없음')}</p>`;
+    `<p>${esc(fix?.change||proposalStatus(q))}</p>`;
   const ref=fix?.reference;
   const citations=[ref,guideline].map((source,i)=>{
     if(!source||!(source.excerpt||source.citation||source.title))return '';

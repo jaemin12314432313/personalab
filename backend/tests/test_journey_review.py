@@ -115,6 +115,9 @@ async def test_run_preserves_screen_issues_and_passes_verified_links_to_improvem
     )
     monkeypatch.setattr(runner.workflow_repo, "review_images", AsyncMock(return_value={}))
     monkeypatch.setattr(runner.review_audit, "apply", lambda *_: None)
+    monkeypatch.setattr(
+        runner.review_audit, "check_fixes", lambda items, _: {i.key: "accept" for i in items}
+    )
     monkeypatch.setattr(review_guides, "for_evaluation", lambda _: ({}, {}))
     monkeypatch.setattr(
         ux_review,

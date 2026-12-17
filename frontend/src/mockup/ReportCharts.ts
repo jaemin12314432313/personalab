@@ -35,7 +35,7 @@ export function attributeTableGroups(study: Study) {
     for (const person of study.personas) {
       const key = keyOf(person);
       if (!key) continue;
-      const group = groupsByKey.get(key) ?? { key, n: 0, complete: 0, drop: 0, system: 0, pending: 0 };
+      const group = groupsByKey.get(key) ?? { key, n: 0, complete: 0, explored: 0, limited: 0, drop: 0, system: 0, pending: 0 };
       group.n++;
       group[outcomes.get(person.id) ?? 'pending']++;
       groupsByKey.set(key, group);
@@ -98,7 +98,7 @@ export function tables(study: Study, model: Model) {
   const paths = journeyRows(study, model);
   const table = (head: string[], rows: (string | number)[][]) => `<table><thead><tr>${head.map(h => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${esc(c)}</td>` : `<th scope="row">${esc(c)}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
   const a = screens.length ? `<h4>화면별</h4>${table(['화면', '도착', '멈춤', '횟수까지'], screens)}` : '';
-  const b = attrs.map(({ dim, groups }) => `<h4>${esc(dim)}</h4>${table(['그룹', '인원', '목표 도달', '탐색 중단', '횟수까지', '결과 없음'], groups.map(g => [g.key+(study.runMeta?.review&&g.n<5?' · 소수 사례':''), g.n, g.complete, g.drop, g.system, g.pending]))}`).join('');
+  const b = attrs.map(({ dim, groups }) => `<h4>${esc(dim)}</h4>${table(['그룹', '인원', '목표 도달', ...(model.explored.length?['탐색 마침']:[]), ...(model.limited.length?['실행 제약']:[]), '탐색 중단', '시스템 종료', '결과 없음'], groups.map(g => [g.key+(study.runMeta?.review&&g.n<5?' · 소수 사례':''), g.n, g.complete, ...(model.explored.length?[g.explored]:[]), ...(model.limited.length?[g.limited]:[]), g.drop, g.system, g.pending]))}`).join('');
   const c = paths.length ? `<h4>사람별 경로</h4>${table(['사람', '지나간 화면', '끝난 모습'], paths)}` : '';
   return a || b || c ? `<details class="rc-table"><summary>${study.runMeta?.review?'화면별 경로와 페르소나 특성별 결과':'표로 보기'}</summary>${a}${c}${b}</details>` : '';
 }

@@ -10,7 +10,7 @@ export interface WorkspaceRound {
   findings?: WorkspaceFinding[];
   studyId?: number;        // 이 회차의 테스트 번호(열기·비교에 쓴다)
   note?: string;           // 이 회차에서 바꾼 점
-  stats?: { total: number; complete: number; drop: number; system: number; visited: number; problems: number; llm?: boolean }; // 종료 기록 기준 결과
+  stats?: { total: number; complete: number; drop: number; system: number; explored?:number; limited?:number; visited: number; problems: number; llm?: boolean }; // 종료 기록 기준 결과
   site?: boolean;          // 사이트 전반 탐색(목표 화면이 없는 회차)인지
 }
 export interface WorkspacePerson {
@@ -21,7 +21,7 @@ export interface WorkspacePerson {
   studyId?: number; // 이 사람이 속한 회차의 테스트 번호
   pid?: number;     // 서버의 페르소나 번호(1대1 인터뷰를 그 사람으로 열 때 쓴다)
   code?: string;    // 멈춘 이유 코드
-  state?: 'complete' | 'drop' | 'system' | 'pending';
+  state?: 'complete' | 'explored' | 'limited' | 'drop' | 'system' | 'pending';
   asked?: number;   // 서버에 저장된 인터뷰 대화 개수
 }
 export interface WorkspaceEntry {
@@ -232,7 +232,7 @@ function delta(now: number, before: number | undefined, mode: 'up' | 'down' | 'n
 function roundCard(r: WorkspaceRound, prev: WorkspaceRound | undefined, latest: boolean, trashed = false, deletable = false) {
   const st = r.stats, pst = prev?.stats;
   const noise = st && pst && (st.llm || pst.llm) ? Math.max(2, Math.round(Math.max(st.total, pst.total) * 0.1)) : 0;
-  const bar = st && st.total ? `<div class="ws-rbar" role="img" aria-label="목표 도달 ${st.complete}명, 중단 ${st.drop}명, 횟수까지 ${st.system}명"><span style="flex:${st.complete}" data-k="complete"></span><span style="flex:${st.drop}" data-k="drop"></span><span style="flex:${st.system}" data-k="system"></span></div>` : '<div class="ws-rbar empty"></div>';
+  const bar = st && st.total ? `<div class="ws-rbar" role="img" aria-label="목표 도달 ${st.complete}명, 중단 ${st.drop}명, 시스템 종료 ${st.system}명, 탐색 마침 ${st.explored||0}명, 실행 제약 ${st.limited||0}명">${st.explored?`<span style="flex:${st.explored};background:#167fa2"></span>`:''}${st.limited?`<span style="flex:${st.limited};background:#9061bf"></span>`:''}<span style="flex:${st.complete}" data-k="complete"></span><span style="flex:${st.drop}" data-k="drop"></span><span style="flex:${st.system}" data-k="system"></span></div>` : '<div class="ws-rbar empty"></div>';
   // 전반 탐색에는 목표 화면이 없으므로 '목표 도달'이 아니라 방문 페이지와 발견한 문제를 보여 준다
   const nums = st ? (r.site
     ? `<dl class="ws-rnums"><div><dt>방문 페이지</dt><dd>${st.visited}<small>개</small>${delta(st.visited, pst?.visited, 'neutral')}</dd></div><div><dt>발견한 문제</dt><dd>${st.problems}<small>곳</small>${delta(st.problems, pst?.problems, 'down', noise)}</dd></div><div><dt>참여</dt><dd>${st.total}<small>명</small></dd></div></dl>`
@@ -273,8 +273,8 @@ function overviewView(entry: WorkspaceEntry) {
   const canAsk = entry.server && !entry.trashed;
   const interviewCard = (p: WorkspacePerson) => {
     const ok = canAsk && p.pid && p.state && p.state !== 'pending';
-    const tag = p.state === 'drop' ? '<span class="ws-itag drop">중단</span>' : p.state === 'complete' ? '<span class="ws-itag good">도착</span>' : p.state === 'system' ? `<span class="ws-itag">${p.code === 'NAVIGATION_LOST' ? '마침' : '횟수까지'}</span>` : '<span class="ws-itag">기록 없음</span>';
-    const why = p.state === 'drop' ? (p.code ? (DROP_TEXT[p.code] || '이유 미기록') : '이유 미기록') : p.state === 'system' ? (p.code === 'NAVIGATION_LOST' ? '더 갈 곳이 없어 탐색을 마쳤어요' : '정해 둔 횟수까지 살펴봤어요') : p.state === 'complete' ? '끝까지 도착했어요' : '아직 종료 기록이 없어요';
+    const tag = p.state==='explored'?'<span class="ws-itag good">탐색 마침</span>':p.state==='limited'?'<span class="ws-itag">실행 제약</span>':p.state === 'drop'  ? '<span class="ws-itag drop">중단</span>' : p.state === 'complete' ? '<span class="ws-itag good">도착</span>' : p.state === 'system' ? `<span class="ws-itag">${p.code === 'NAVIGATION_LOST' ? '마침' : '횟수까지'}</span>` : '<span class="ws-itag">기록 없음</span>';
+    const why = p.state==='explored'?'필요한 확인을 마쳤어요':p.state==='limited'?'실행 환경이나 도구의 제한이 있었어요':p.state === 'drop'  ? (p.code ? (DROP_TEXT[p.code] || '이유 미기록') : '이유 미기록') : p.state === 'system' ? (p.code === 'NAVIGATION_LOST' ? '더 갈 곳이 없어 탐색을 마쳤어요' : '정해 둔 횟수까지 살펴봤어요') : p.state === 'complete' ? '끝까지 도착했어요' : '아직 종료 기록이 없어요';
     const attrs = ok ? `data-open-server="${p.studyId || entry.server}" data-then-hash="interview" data-then-persona="${p.pid}"` : 'disabled';
     return `<button type="button" class="ws-ask" ${attrs}><span class="ws-pc-face">${p.face}</span><span class="ws-ask-body"><b>${escape(p.id)} · ${escape(p.age)}세 ${escape(p.job)}</b><span class="ws-ask-why">${why}${p.screen ? ` · ${escape(p.screen)}` : ''}</span>${p.asked ? `<span class="ws-ask-saved">대화 ${p.asked}개 저장됨</span>` : ''}</span>${tag}<span class="ws-ask-go" aria-hidden="true">물어보기 →</span></button>`;
   };

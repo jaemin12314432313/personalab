@@ -57,7 +57,8 @@ class ActEventOut(BaseModel):
 
 
 class ActEndOut(BaseModel):
-    result: Literal["complete", "drop"]
+    result: Literal["complete", "drop", "explored", "limited"]
+    reason: str | None = None
     screen: str | None = None
     drop_reason: str | None = None  # 8개 카테고리 또는 MAX_TURNS
 
@@ -115,11 +116,14 @@ class ReviewIssue(BaseModel):
     guideline: "RagGuidelineRef | None" = None
     guideline_note: str = ""
     fix: ReviewFix | None = None
+    fix_status: Literal["accepted", "withheld", "unchecked", "evidence_pending"] | None = None
 
 
 class ReviewMetrics(BaseModel):
     participants: int = 0
     reached: int = 0
+    explored: int = 0
+    limited: int = 0
     abandoned: int = 0
     stopped: int = 0
     missing: int = 0

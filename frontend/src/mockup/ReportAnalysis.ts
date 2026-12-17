@@ -133,7 +133,7 @@ export function analyzePaths(s:Study,f:Feedback){
     if(!path.length)continue;
     const seen=new Set<number>();
     const state=outcome(r);
-    const end=state==='drop'?'자발적 이탈':state==='complete'?'목표 도달':
+    const end=state==='explored'?'탐색 마침':state==='limited'?'실행 제약':state==='drop'?'자발적 이탈':state==='complete'?'목표 도달':
       r.act.end.drop_reason==='MAX_TURNS'?'행동 한도 종료':'탐색 종료';
     for(let j=0;j<path.length;j++){
       const curr=stats[path[j]],prev=stats[path[j-1]],next=stats[path[j+1]];

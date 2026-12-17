@@ -3,8 +3,6 @@
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from hashlib import sha256
-from urllib.parse import urlsplit
 
 from app.core.config import (
     REVIEW_MAX_ELEMENTS,
@@ -14,20 +12,10 @@ from app.core.config import (
     RULE_REASON_PREFIX,
 )
 from app.schemas.report import PersonaResultOut, ReviewEvidence, ReviewMetrics, UXReview
+from app.services.exploration_outcome import TOOL_LIMIT, interruption
+from app.services.review_views import fingerprint as fingerprint
+from app.services.review_views import page_key as page_key
 from app.services.review_views import view_shape
-
-
-def fingerprint(*fields):
-    return sha256("\0".join(fields).encode()).hexdigest()[:20]
-
-
-def page_key(screen):
-    # 입력·스크롤마다 달라지는 상태 ID는 캡처를 찾을 때만 사용한다.
-    if not screen.get("url"):
-        return fingerprint("prototype", screen["id"])
-    url = urlsplit(screen["url"])
-    _, shape = view_shape(screen)
-    return fingerprint(url.path, url.fragment, screen.get("label") or "", shape)
 
 
 @dataclass
@@ -86,13 +74,7 @@ def view_label(s):
 
 
 def execution_limit(note):
-    return bool(
-        re.search(
-            r"실행기|샌드박스|조작 가능한 요소|행동 (한도|횟수)|토큰 (부족|제한)|"
-            r"허용 범위 밖 요청|브라우저 보안 정책",
-            note,
-        )
-    )
+    return bool(TOOL_LIMIT.search(note))
 
 
 def collect(results: list[PersonaResultOut], screens: dict):
@@ -112,6 +94,11 @@ def collect(results: list[PersonaResultOut], screens: dict):
         metrics.participants += 1
         if act.end.result == "complete":
             metrics.reached += 1
+        elif act.end.result == "explored":
+            metrics.explored += 1
+        elif act.end.result == "limited":
+            metrics.limited += 1
+            limits["EXECUTION_LIMIT"] += 1
         elif (
             act.events
             and act.events[-1].action == "abandon"
@@ -134,7 +121,10 @@ def collect(results: list[PersonaResultOut], screens: dict):
         metrics.fills += counts["fill"]
         metrics.scrolls += counts["scroll"]
         reactions = {
-            o.polarity for e in act.events for o in e.observations if not execution_limit(o.note)
+            o.polarity
+            for e in act.events
+            for o in e.observations
+            if not interruption(screens.get(e.screen, {}) or {}, o.note)
         }
         metrics.positive_people += int("good" in reactions)
         if "issue" in reactions:
@@ -213,7 +203,9 @@ def collect(results: list[PersonaResultOut], screens: dict):
                 special = flag
                 if (e.reason or "").startswith(RULE_REASON_PREFIX) and e.action == "abandon":
                     special = "limited"
-                if o and execution_limit(o.note):
+                if interruption(screen, e.reason or "") and not o:
+                    special = "limited"
+                if o and interruption(screen, o.note):
                     special = "limited"
                     excluded.append(f"{person.id}:{e.turn}:{index}")
                 signals[signal_id(ref)] = Signal(

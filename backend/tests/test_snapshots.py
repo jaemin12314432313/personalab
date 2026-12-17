@@ -82,13 +82,25 @@ async def test_deadline_keeps_uncollected_urls_pending_instead_of_marking_them_d
     @asynccontextmanager
     async def delayed(*args, **kwargs):
         async with original(*args, **kwargs) as value:
+            pending = set()
 
             async def route(request):
-                await asyncio.sleep(10)
-                await request.fallback()
+                task = asyncio.current_task()
+                pending.add(task)
+                try:
+                    await asyncio.sleep(10)
+                    await request.fallback()
+                finally:
+                    pending.discard(task)
 
             await value[0].context.route("**/p*.html", route)
-            yield value
+            try:
+                yield value
+            finally:
+                # 수집 기한이 끝난 뒤 모의 응답이 다음 테스트까지 남지 않게 정리한다.
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
 
     monkeypatch.setattr(browser, "open_page", delayed)
     saved = []

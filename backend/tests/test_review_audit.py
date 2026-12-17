@@ -73,7 +73,7 @@ def test_audit_removes_only_existing_refs_then_recounts_people(monkeypatch):
     def check(system, content, schema, validate, **kwargs):
         assert "original_row" not in content[0] and "person_id" not in content[0]
         assert len(json.loads(content[0])) == 2
-        row = dict(keep=[1, 1], earlier="", assessment_ok=False, proposal_ok=False)
+        row = dict(keep=[1, 1], earlier="", assessment_ok=False)
         answer = {"I1": row, "I2": dict(row, keep=[])}
         assert validate(answer) is None
         assert validate({"I1": row})
@@ -93,7 +93,7 @@ def test_merge_cannot_move_evidence_across_pages():
     review, signals = fixture()
     one, two = review.issues
     items = {"I1": one, "I2": two}
-    row = dict(keep=[1, 2], earlier="", assessment_ok=False, proposal_ok=False)
+    row = dict(keep=[1, 2], earlier="", assessment_ok=False)
     answer = {"I1": row, "I2": dict(row, earlier="I1")}
     (merged,) = review_audit.select(items, answer, signals, Counter())
     assert len(merged.evidence) == 4 and merged.affected == 2
