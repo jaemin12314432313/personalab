@@ -198,6 +198,7 @@ async def review_run(
             workflow.source_json or {}, workflow.scope_json or {}, results, screen_map
         )
     if not signals:
+        review_audit.record_warnings(review, results)
         return review
     drafts = []
     fatal = False
@@ -292,6 +293,7 @@ async def review_run(
         and (fatal or review.evaluation not in ("ready", "partial"))
     ):
         review_audit.defer(review)
+    review_audit.record_warnings(review, results)
     if enabled and not fatal and meta is not None:
         if await cancelled():
             raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")

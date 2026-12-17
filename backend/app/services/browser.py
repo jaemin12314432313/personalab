@@ -47,9 +47,10 @@ from app.core.config import (
     OBS_DIMENSIONS,
     OBS_POLARITIES,
     OBS_SEVERITIES,
+    REPEATED_ALERT_LIMIT,
     settings,
 )
-from app.services import browser_journey, exploration_outcome, test_photo
+from app.services import browser_journey, evidence_rules, exploration_outcome, test_photo
 from app.services.llm import (
     FatalLLMError,
     LLMError,
@@ -936,6 +937,28 @@ def signup_view(screen, state):
     }
 
 
+def repeated_alert(screen, history):
+    """상태와 경고가 모두 같은 연속 실패만 감지한다. 한 번이라도 다른 행동을 하면 해제된다."""
+    previous = history[-REPEATED_ALERT_LIMIT:]
+    if len(previous) < REPEATED_ALERT_LIMIT:
+        return ""
+    last = previous[-1]
+    alerts = last.get("browser_alerts")
+    if not alerts or not last.get("target") or not screen.get("id"):
+        return ""
+    if not evidence_rules.WARNING.search(" ".join(alerts)):
+        return ""
+    if all(
+        row.get("screen_id") == screen["id"]
+        and row.get("action") == "click"
+        and row.get("target") == last["target"]
+        and row.get("browser_alerts") == alerts
+        for row in previous
+    ):
+        return last["target"]
+    return ""
+
+
 def decide_browser(persona, task, screen, image, history):
     require_persona_transmission()
     # 사람은 화면에 보이는 것만 누를 수 있다. 화면 밖 요소는 이름이 보여도 후보로 주지 않고 개수만
@@ -945,6 +968,10 @@ def decide_browser(persona, task, screen, image, history):
         visible = screen["elements"]  # 크기를 측정하지 못한 이전 화면만 호환
     constraints = screen.get("scenario_progress") or {}
     blocked = constraints.get("상황과 불일치해 확정할 수 없는 요소", [])
+    repeated = repeated_alert(screen, history)
+    if repeated:
+        screen = {**screen, "repeated_warning": history[-1]["browser_alerts"]}
+        visible = [e for e in visible if e.get("text") != repeated]
     visible = [e for e in visible if e["id"] not in blocked]
     by_id = {element["id"]: element for element in visible}
     fill_targets = {
@@ -1044,8 +1071,8 @@ def decide_browser(persona, task, screen, image, history):
         if out.get("action") in (ACT_EXPLORED, ACT_LIMITED):
             if any(out.get(k) is not None for k in ("target", "value", "drop_reason")):
                 return "탐색 마침에는 대상, 값, 이탈 사유가 없습니다."
-            if observations or not str(out.get("reason") or "").strip():
-                return "마침은 관찰 없이 이미 확인한 내용을 이유에 남겨야 합니다."
+            if not str(out.get("reason") or "").strip():
+                return "마치는 이유와 실제 확인한 내용을 적어 주세요."
             return None
         if out.get("action") == "abandon":
             return None if out.get("drop_reason") in DROP_REASONS else "이탈 코드 확인"
@@ -1117,6 +1144,10 @@ def decide_browser(persona, task, screen, image, history):
         "행동 결과의 browser_alerts는 직전 조작 뒤 사이트가 실제로 표시한 안내다. "
         "버튼 이름은 실행할 동작이다. 버튼 문구나 기존 목록만 보고 작업이 끝났다고 "
         "말하지 않는다. 실제로 한 행동과 그 뒤 새로 보인 결과를 구분한다. "
+        "같은 경고가 반복되면 남은 조건을 다시 보거나 다른 경로를 택한다. "
+        "repeated_warning은 같은 경고가 두 번 나온 경우다. 버튼이 없다고 해석하지 않는다. "
+        "등록할 의도가 남아 있다면 목록이나 입력 화면을 보기만 한 상태로 마치지 않는다. "
+        "그만두기 전에 현재 화면의 미입력 표시나 돌아갈 수 있는 경로를 고려한다. "
         "직전 행동으로 화면에 변화가 없었다면 같은 행동을 무작정 반복하지 않는다. "
         "tried_here는 이 화면에서 이미 해 본 행동이다. 같은 화면에 돌아왔다면 "
         "무엇을 바꿀지 생각하고, 새 단서 없이 열기와 닫기만 되풀이하지 않는다. "
@@ -1143,6 +1174,7 @@ def decide_browser(persona, task, screen, image, history):
         "지금 누르는 target과 달라도 된다. 화면 전체, 누락된 요소, 일반 문구는 null이다. "
         "입력값만 바뀐 동안 이미 적은 반응은 새 증거가 생겨야 다시 쓴다. "
         "reason에는 지금 하려는 일과 기대하는 결과를 적고, 결과는 다음 화면에서만 판단한다. "
+        "안내 덕분에 순서를 알았거나 상태를 바로 확인했다면 good 또는 빈 목록으로 둔다. "
         "빈 칸, 확인 입력, 선행 조건, 기본값 자체를 불편으로 만들지 않는다. "
         "실제로 잘못 선택했거나 멈칫한 이유, 읽기 어려운 부분이 있을 때 그 차이만 말한다. "
         "순조로운 입력·이동은 observations를 빈 배열로 둔다(최대 3개). "
@@ -1159,6 +1191,9 @@ def decide_browser(persona, task, screen, image, history):
     if constraints:
         system += (
             "scenario_progress는 관찰한 상태다. 과제의 점포 위치를 거주지보다 우선한다. "
+            "거주지는 점포의 지역 근거가 아니다. 점포 소재지를 모르면 지정 시장명이나 "
+            "화면의 지역 단서로 찾고, 다른 지역에 동명 시장을 임의로 만들지 않는다. "
+            "핀과 주소를 대조하고, 위치가 불분명하면 지도 중앙을 임의로 저장하지 않는다. "
             "기본 선택값이 점포와 맞는지 살핀다. 지정한 곳과 다른 시장을 확정하지 않는다. "
             "실행기가 확정을 제한한 것은 앱의 불편으로 기록하지 않는다. "
             "진행 상황은 완료해야 할 목록이 아니다. 이 사람이 할 행동만 고른다. "
@@ -1223,9 +1258,14 @@ def decide_browser(persona, task, screen, image, history):
     if part is not None:
         contents.append(part)
     out = call_llm(system, contents, schema, check, feedback_on_retry=True)
+    # 유효한 종료 판단에 딸려 온 관찰은 행동 근거로 인용하지 않는다.
+    if out.get("action") in (ACT_EXPLORED, ACT_LIMITED):
+        out["observations"] = []
     # 잘 된 점은 최대 1개만 남긴다. 모델이 더 내도 그 사람의 실행을 버리지 않고 초과분만 자른다.
     kept, has_good = [], False
     for o in out.get("observations") or []:
+        if o["polarity"] == "issue" and evidence_rules.positive_only(o["note"]):
+            continue
         if o["polarity"] == "good":
             if has_good:
                 continue
@@ -1478,7 +1518,13 @@ async def settle(page):
         pass
     try:
         await page.wait_for_function(
-            "(s) => document.querySelector(s) !== null",
+            """(s) => document.querySelector(s) !== null &&
+              !Array.from(document.querySelectorAll('[aria-busy="true"]')).some(el => {
+                const r = el.getBoundingClientRect();
+                return r.width && r.height && r.top < innerHeight && r.bottom > 0 &&
+                       r.left < innerWidth && r.right > 0 &&
+                       getComputedStyle(el).visibility === 'visible';
+              })""",
             arg=BROWSER_INTERACTIVE_SELECTOR,
             timeout=BROWSER_SETTLE_MS,
         )
@@ -1588,6 +1634,9 @@ async def explore(
                     browser_journey.public_notice(m, memory.private)
                     for m in visible_messages
                     if browser_journey.NOTICE.search(m)
+                    or re.search(
+                        r"예시|추천.{0,8}(?:문구|설명)|등록된 .{0,10}없|입력.{0,8}예|직접 입력", m
+                    )
                 )
             )
             if notices:

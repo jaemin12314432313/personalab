@@ -1,11 +1,13 @@
 """방문 로그를 근거로 한 후속 질문. 기록 조회와 모델 생성을 명시적으로 구분한다."""
 
 import json
+import re
 
 from pydantic import ValidationError
 
 from app.core.config import INTERVIEW_CONTEXT_LIMIT
 from app.schemas.interview import ModelAnswer
+from app.services.evidence_rules import repeated_warnings
 from app.services.llm import call_llm, require_persona_transmission
 from app.services.report import build_act
 
@@ -98,6 +100,16 @@ def records_answer(context, question):
     if act.end.drop_reason == "NAVIGATION_LOST" and not any(
         r.action == "abandon" and r.reason for r in context["logs"]
     ):
+        for (_, target, alert), rows in repeated_warnings(context["logs"]):
+            if rows[-1] != context["logs"][-2]:
+                continue
+            ids = {r.id for r in rows}
+            button = next((s for s in target.splitlines() if re.search("[가-힣]", s)), target)
+            return (
+                f"‘{button}’을 {len(rows)}번 연속 눌렀고 매번 “{alert}” 안내가 나왔습니다. "
+                "같은 화면이 반복되어 탐색이 자동 종료됐습니다.",
+                [r for r in refs if r["log_id"] in ids] + refs[-1:],
+            )
         return (
             (
                 "더 이동할 곳이 없거나 이미 본 화면으로 돌아와 탐색이 끝났습니다. 사용자가 "
