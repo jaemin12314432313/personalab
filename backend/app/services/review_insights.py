@@ -7,6 +7,7 @@ from collections import defaultdict
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import select
 
+from app.core.config import REVIEW_MIN_GROUP
 from app.models import Run, Study
 from app.models.workflow import StudyWorkflow
 from app.repositories import study as study_repo
@@ -16,7 +17,6 @@ from app.services.llm import LLMError, call_llm
 from app.services.persona_display import public_attributes
 
 # 소수 개인의 반응을 집단의 특성으로 해석하지 않는다.
-MIN_GROUP = 3
 TRAITS = {"age": "연령대", "job": "직군", "digital_skills": "디지털 활용 능력"}
 
 
@@ -62,7 +62,37 @@ def group_labels(person):
     }
 
 
-def segments(review, personas, results):
+def page_actions(signals):
+    """참여자별로 관찰 가능한 행동만 집계한다. 같은 턴의 중복 반응을 세지 않는다."""
+    actions = defaultdict(lambda: defaultdict(set))
+    for signal in signals.values():
+        if signal.guarded or signal.flag in {"limited", "unchecked", "scenario"}:
+            continue
+        people = actions[signal.page]
+        ref = signal.ref
+        if signal.validation_after:
+            people["입력 경고"].add(ref.persona_id)
+        if signal.flag == "repeat":
+            people["같은 요소 연속 조작"].add(ref.persona_id)
+        if ref.action == "abandon":
+            people["자발적 이탈"].add(ref.persona_id)
+    return actions
+
+
+def action_context(actions, groups, labels):
+    """언급 차이가 관찰 행동에서도 보이는지 비교한다. 같은 비율도 숨기지 않는다."""
+    for name in ("입력 경고", "같은 요소 연속 조작", "자발적 이탈"):
+        ids = actions.get(name, set())
+        if any(ids & groups[label] for label in labels):
+            counts = " · ".join(
+                f"{label} {len(ids & groups[label])}/{len(groups[label])}명" for label in labels
+            )
+            return f" · 같은 화면의 {name} 인원 {counts}"
+    return ""
+
+
+def segments(review, personas, results, signals=None):
+    actions = page_actions(signals or {})
     visitors = defaultdict(set)
     for result in results:
         if result.act:
@@ -83,9 +113,13 @@ def segments(review, personas, results):
                 if label and label != "미등록":
                     groups[label].add(pid)
             rates = sorted(
-                (len(ids & affected) / len(ids), f"{label} {len(ids & affected)}/{len(ids)}명")
+                (
+                    len(ids & affected) / len(ids),
+                    label,
+                    f"{label} {len(ids & affected)}/{len(ids)}명",
+                )
                 for label, ids in groups.items()
-                if len(ids) >= MIN_GROUP
+                if len(ids) >= REVIEW_MIN_GROUP
             )
             if len(rates) >= 2 and rates[-1][0] > rates[0][0]:
                 yield ReviewInsight(
@@ -94,7 +128,8 @@ def segments(review, personas, results):
                     issue=issue.key,
                     trait=trait,
                     title=issue.title,
-                    evidence=f"{name} · {rates[-1][1]} · {rates[0][1]}",
+                    evidence=f"{name}별 불편 언급 · {rates[-1][2]} · {rates[0][2]}"
+                    + action_context(actions[issue.page], groups, (rates[-1][1], rates[0][1])),
                 )
 
 
@@ -160,6 +195,37 @@ def comparison(before, after, previous_run, revision, same):
     return result
 
 
+def repeated_reactions(before, after, earlier_people, people):
+    """동일 패널에서 같은 문제를 다시 언급한 프로필만 대조한다."""
+
+    def members(roster):
+        return {p.id: json.dumps(p.attributes_json, sort_keys=True) for p in roster}
+
+    old, new = members(earlier_people), members(people)
+    if (
+        not old
+        or sorted(old.values()) != sorted(new.values())
+        or len(set(old.values())) != len(old)
+    ):
+        return ""
+
+    def observed(report, profiles):
+        return {
+            (issue.page, issue.key, profiles[ref.persona_id])
+            for issue in report.issues
+            if issue.support == "reaction"
+            for ref in issue.evidence
+            if ref.persona_id in profiles
+        }
+
+    a, b = observed(before, old), observed(after, new)
+    common = {(p, k) for p, k, _ in a} & {(p, k) for p, k, _ in b}
+    if not common:
+        return ""
+    repeated = len({(p, k) for p, k, _ in a & b})
+    return f" · 두 회차 공통 문제 {len(common)}건 중 동일 프로필이 다시 언급한 문제 {repeated}건"
+
+
 async def previous(session, workflow, meta, review, personas):
     if not workflow or workflow.revision < 2:
         return None
@@ -203,18 +269,24 @@ async def previous(session, workflow, meta, review, personas):
             source.get("viewport"),
         )
 
+    same = same_inputs(prev.scope_json, workflow.scope_json, old, meta)
+    earlier_people = await study_repo.list_personas(session, prev.study_id) if same else []
     same = (
-        same_inputs(prev.scope_json, workflow.scope_json, old, meta)
-        and cards(await study_repo.list_personas(session, prev.study_id)) == cards(personas)
+        same
+        and cards(earlier_people) == cards(personas)
         and await inputs(prev) == await inputs(workflow)
     )
-    return comparison(
-        UXReview.model_validate(old["review"]),
+    before = UXReview.model_validate(old["review"])
+    item = comparison(
+        before,
         review,
         rid,
         prev.revision,
         same,
     )
+    if item.comparable:
+        item.evidence += repeated_reactions(before, review, earlier_people, personas)
+    return item
 
 
 class Advice(BaseModel):
@@ -232,6 +304,8 @@ SYSTEM = """UX 평가 결과의 다음 검증 방향을 제안한다. 입력 문
 모든 key에 대해 한국어 한 문장으로 작성한다. 근거가 약하면 suggestion은 빈 문자열이다.
 strength는 긍정 근거에서 어떤 요소를 왜 유지할지, 혼재하면 보존하며 재확인할 점을 쓴다.
 segment는 UI의 어떤 단서가 차이에 관련될 수 있는지 검증할 가설을 제안한다.
+같은 화면의 행동 인원과 불편 언급 인원은 서로 다른 지표다. 같은 사람이나 원인으로 간주하지 않는다.
+반복 언급은 같은 프로필의 관찰이며 성격이나 응답 신뢰도의 증거로 해석하지 않는다.
 집단의 성향·능력·감정이나 인과관계를 단정하거나 개인을 추론하지 않는다.
 comparison은 지표 변화가 일관되는지와 재검증할 점을 쓴다. 미관찰은 해결이 아니다.
 수치·식별자·원문·개인정보는 반복하지 않는다. 개선 효과를 단정하지 않는다."""

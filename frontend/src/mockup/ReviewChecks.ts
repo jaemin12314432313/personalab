@@ -11,7 +11,7 @@ export function verificationLine(r:UXReview){
   return `<div class="pl-verification">
     <strong>근거 확인 ${r.issues.length}건</strong><span>추가 확인 ${r.pending_checks?.length||0}건</span>
     <span>제외 ${audit.excluded||0}건</span>${audit.merged?`<span>중복 통합 ${audit.merged}건</span>`:''}
-    <small>근거가 확인된 문제만 개선 후보에 포함</small></div>`;
+    ${audit.pictured_issues!=null&&r.issues.length?`<small>검토에 실제 화면 첨부 ${audit.pictured_issues}/${r.issues.length}건</small>`:'<small>근거가 확인된 문제만 개선 후보에 포함</small>'}</div>`;
 }
 
 export function qualityDetails(s:Study,r:UXReview,paper=false){
@@ -65,6 +65,6 @@ export function qualityDetails(s:Study,r:UXReview,paper=false){
         <td>${esc(c.status)}</td></tr>`).join('')}</tbody></table>`:''}
     ${controls?`<h3>선택한 기능별 기록</h3>
       <table><thead><tr><th>테스트 기능</th><th>사전 수집</th><th>대조한 요소</th><th>요소 표시</th><th>요소 조작</th></tr></thead>
-      <tbody>${controls}</tbody></table><p>표시와 조작은 같은 이름의 요소를 기준으로 한 인원입니다. 기능 완료 여부는 별도로 확인해 주세요. — 는 대조할 요소가 없는 경우입니다.</p>`:''}
+      <tbody>${controls}</tbody></table><p>요소 조작은 표에 적힌 버튼이나 입력칸을 사용한 인원입니다. 다른 경로로 완료한 사람은 이 수치에 포함되지 않을 수 있어요. ${milestones?'완료 인원은 위의 과제 진행에서 확인하세요. ':''}— 는 대조할 요소가 없는 경우입니다.</p>`:''}
     </div>`;
 }

@@ -29,6 +29,7 @@ from app.services import (
     heuristic,
     journey_review,
     review_audit,
+    review_frames,
     review_insights,
     review_signals,
     rule_agent,
@@ -268,7 +269,11 @@ async def review_run(
             if await cancelled():
                 raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
             try:
-                await asyncio.to_thread(review_audit.apply, review, signals)
+                targets = review_frames.targets(review.issues, signals)
+                frames = (
+                    await workflow_repo.audit_frames(session, run.id, targets) if targets else {}
+                )
+                await asyncio.to_thread(review_audit.apply, review, signals, frames)
             except Exception as error:
                 fatal = isinstance(error, FatalLLMError)
                 review.audit = "failed"
@@ -335,7 +340,9 @@ async def review_run(
             raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
         try:
             review.insights = list(review_insights.strengths(signals, review))[:3]
-            review.insights.extend(list(review_insights.segments(review, personas, results))[:3])
+            review.insights.extend(
+                list(review_insights.segments(review, personas, results, signals))[:3]
+            )
             prev = await review_insights.previous(session, workflow, meta, review, personas)
             candidates = review.insights.copy()
             if prev:

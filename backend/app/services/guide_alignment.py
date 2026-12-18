@@ -69,6 +69,37 @@ def supported_terms(doc, steps):
     )
 
 
+FOCUS = re.compile(r"초점|포커스")
+FOCUS_DESTINATION = re.compile(
+    r"(?:누락(?:된)?|빠진|비어\s*있(?:는)?|빈|채우지 않은|유효하지 않은|잘못(?:된| 입력한)|"
+    r"오류(?:가)?(?: 발생한| 있는| 난|가 난)?|에러(?:가 난)?)\s*"
+    r"(?:첫(?: 번째)?\s*)?(?:필수\s*)?(?:입력\s*)?(?:항목|칸|필드|요소|란|위치|지점|컨트롤)"
+    r"(?:으로|로|에)(?!서|서부터)"
+)
+FOCUS_MOVE = re.compile(r"이동|옮겨|옮기|두어|둔다|보내|맞춰|맞추|가도록|돌려|지정")
+OTHER_DESTINATION = re.compile(
+    r"(?:버튼|상단|하단|배너|제목|메뉴|알림창|팝업|링크)(?:으로|로|에)(?!서)"
+)
+
+
+def error_focus_matches(steps):
+    """오류 필드로 이동하는 동작만 인정한다. 단순 스크롤과 다른 목적지는 제외한다."""
+    found = False
+    for step in steps:
+        for clause in re.split(r"[.!?;\n]", step):
+            # “알림만 띄우지 말고 빠진 칸으로 초점을 옮겨”에서 금지한 것은 알림이다.
+            if "말고" in clause and not FOCUS.search(clause.partition("말고")[0]):
+                clause = clause.partition("말고")[2]
+            if not FOCUS.search(clause) or not FOCUS_MOVE.search(clause):
+                continue
+            if re.search(r"이동하지|옮기지|두지 않|보내지|이동을 막|대신|말고", clause):
+                return False
+            if OTHER_DESTINATION.search(clause) or not FOCUS_DESTINATION.search(clause):
+                return False
+            found = True
+    return found
+
+
 def contradicts(name, steps):
     """한 단계에서 찬성하고 다른 단계에서 금지해도 출처를 되살리지 않는다."""
     remove_label = (

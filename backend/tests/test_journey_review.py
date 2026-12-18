@@ -117,6 +117,7 @@ async def test_run_preserves_screen_issues_and_passes_verified_links_to_improvem
         AsyncMock(return_value=list(SCREENS.values())),
     )
     monkeypatch.setattr(runner.workflow_repo, "review_images", AsyncMock(return_value={}))
+    monkeypatch.setattr(runner.workflow_repo, "audit_frames", AsyncMock(return_value={}))
     monkeypatch.setattr(runner.review_audit, "apply", lambda *_: None)
     monkeypatch.setattr(
         runner.review_audit,

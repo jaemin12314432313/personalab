@@ -54,15 +54,15 @@ RULES = (
         "오류 위치",
         MISSING,
         r"오류가 발생한 요소로 초점이 자동으로 이동",
-        r"초점|포커스|(?:누락|오류|해당|비어|빠진|입력칸).{0,25}(?:이동|스크롤)",
+        r"초점|포커스",
     ),
     Rule(
         "오류 설명",
         MISSING,
         r"오류 메시지는 입력 필드 근처에 배치",
-        r"(?:옆|밑|아래|근처|인라인|바로 위).{0,30}(?:표시|안내|알려|오류|설명|메시지|"
-        r"문구)|오류.{0,20}(?:옆|밑|아래|근처|인라인)|"
-        r"빠진 입력칸.{0,8}(?:아래|옆|근처).{0,36}항목명.{0,6}(?:넣|추가|적어)",
+        r"(?:입력\s*(?:칸|필드|란|항목)|(?:해당|빠진|누락된|빈|오류가 난)\s*(?:항목|칸|필드))"
+        r"(?:의)?\s*(?:바로\s*)?(?:옆|밑|아래|근처|가까이|위|인라인).{0,38}"
+        r"(?:오류|경고|수정 방법|해결 방법|누락|입력해|필수|항목명|빠진|항목이 비었)",
     ),
     Rule(
         "오류 항목 명시",
@@ -570,6 +570,8 @@ def verified(ref, note: str, element: str = "", steps=()) -> bool:
             return False
         if not steps:
             return True
+        if rule.name == "오류 위치":
+            return guide_alignment.error_focus_matches(steps)
         for step in steps:
             change = re.search(rule.change, step, re.I)
             if not change:

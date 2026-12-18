@@ -243,6 +243,30 @@ async def review_images(session, run_id, turns):
     return {(p, t): image for p, t, image in rows if image}
 
 
+async def audit_frames(session, run_id, turns):
+    """같은 화면 ID가 여러 번 등장해도 이미지와 요소 위치는 동일 시점에서 읽는다."""
+    from sqlalchemy import tuple_
+
+    if not turns:
+        return {}
+    rows = await session.execute(
+        select(
+            BrowserEvidence.persona_id,
+            BrowserEvidence.turn,
+            BrowserEvidence.screen_json,
+            BrowserEvidence.image_data,
+        ).where(
+            BrowserEvidence.run_id == run_id,
+            tuple_(BrowserEvidence.persona_id, BrowserEvidence.turn).in_(turns),
+        )
+    )
+    return {
+        (p, t): (screen, image)
+        for p, t, screen, image in rows
+        if image and isinstance(screen, dict)
+    }
+
+
 async def annotations(session, run_id):
     """
     행동 기록에 같이 남은 걱정(예전 기록)과 UX 관찰(observations)만 가볍게 읽는다. 이미지 열은 읽지
