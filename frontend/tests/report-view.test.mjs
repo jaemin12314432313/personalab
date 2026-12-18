@@ -1194,6 +1194,22 @@ test('pending evidence stays out of the actionable list and survives empty web a
   assert.ok(paper.includes('&lt;확정&gt;'));
 }));
 
+test('voluntary exit reason remains visible without an attributed issue',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
+  const s=webSampleStudy(),r=s.runMeta.review;
+  const person=s.results.find(p=>p.act?.events.length);
+  const event=person.act.events.at(-1);
+  Object.assign(event,{action:'abandon',reason:'스캔 <시작점> 확인 어려움'});
+  Object.assign(person.act.end,{result:'drop',drop_reason:'UNCLEAR_PURPOSE'});
+  r.issues=[];
+  const root=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  view.showTab('issues');
+  const table=root.querySelector('.pl-checks');
+  assert.ok(table.textContent.includes(event.reason));
+  assert.ok(table.textContent.includes('연결된 문제 없음'));
+  assert.ok(table.querySelector(`[data-rv-record="${person.id}"][data-rv-record-turn="${event.turn}"]`));
+  assert.ok(printer.printableReport(s).includes('스캔 &lt;시작점&gt; 확인 어려움'));
+}));
+
 test('web and PDF share evidence, audit units and only verified journey links',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
   const s=webSampleStudy(),r=s.runMeta.review,q=r.issues[0];
   const person=s.results.find(p=>p.act?.events.length>=2),[a,b]=person.act.events;

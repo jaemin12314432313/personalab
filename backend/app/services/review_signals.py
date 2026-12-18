@@ -41,14 +41,19 @@ class Signal:
     saved_before: bool | None = None
     component: str = ""
     previous_validation: str = ""
+    unfinished_submission: bool = False
 
     def context(self):
         return {
+            "exit_reason": self.ref.note[:REVIEW_TEXT_LIMIT]
+            if self.ref.action == "abandon"
+            else "",
             "icon_only": self.icon_only,
             "component": self.component,
             "saved_before": self.saved_before,
             "previous_validation": self.previous_validation,
             "submitted_before": self.submitted_before,
+            "unfinished_submission": self.unfinished_submission,
             "validation_after": self.validation_after,
             "visible_notices": self.ref.visible_notices,
             "selected_labels": self.selected,
@@ -226,6 +231,7 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
             if act.end.result == "complete":
                 metrics.reached_with_friction += 1
         previous = None
+        final_checks = latest.get(person.id, (None, {}))[1]
         for pos, e in enumerate(act.events):
             facts = annotations.get((person.id, e.turn - TURN_NUMBER_OFFSET), {})
             following = act.events[pos + 1] if pos + 1 < len(act.events) else None
@@ -345,6 +351,11 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                     ),
                     component=component_for(controls, ref.element),
                     submitted_before=(facts.get("task_checks") or {}).get("등록 요청"),
+                    unfinished_submission=(
+                        final_checks.get("상품 저장") is False
+                        and final_checks.get("등록 요청") is True
+                        and (facts.get("task_checks") or {}).get("등록 요청") is True
+                    ),
                     saved_before=(facts.get("task_checks") or {}).get("상품 저장"),
                     previous_validation=prior,
                     validation_after=bool(validation_message(e.reason))

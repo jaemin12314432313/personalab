@@ -1,5 +1,6 @@
 import type {Study,UXReview} from '../studio/model';
 import {esc} from './ReportDetailUI';
+import {outcome} from './ReportModel';
 import './review-checks.css';
 
 const status={screen:'화면 확인',control:'버튼 확인',related:'관련 화면',unknown:'미확인'};
@@ -17,7 +18,18 @@ export function qualityDetails(s:Study,r:UXReview,paper=false){
   const pending=r.pending_checks||[],features=r.feature_checks||[];
   const tasks=Object.entries(r.task_checks||{}),guard=r.limitations?.SCENARIO_GUARD;
   const follow=r.followup_checks||[];
-  if(!pending.length&&!features.length&&!tasks.length&&!guard&&!follow.length)return '';
+  const exits=s.results.flatMap(person=>{
+    const last=person.act?.events.at(-1);
+    if(outcome(person)!=='drop'||last?.action!=='abandon')return [];
+    const linked=r.issues.filter(issue=>issue.evidence.some(ref=>
+      ref.persona_id===person.id&&ref.turn===last.turn));
+    const name=esc(person.persona_id||person.id);
+    const label=`${name} · ${last.turn}번째`;
+    const record=paper?label:`<button type="button" data-rv-record="${person.id}" data-rv-record-turn="${last.turn}">${label} ↗</button>`;
+    return [`<tr><td>${record}</td><td>${esc(last.reason||'이탈 사유 미기록')}</td>
+      <td>${linked.length?linked.map(i=>esc(i.title)).join('<br>'):'연결된 문제 없음'}</td></tr>`];
+  });
+  if(!pending.length&&!features.length&&!tasks.length&&!guard&&!follow.length&&!exits.length)return '';
   const people=r.metrics.participants;
   const milestones=tasks.map(([title,n])=>`<div><span>${esc(title)}</span>
     <b>${n}<small> / ${people}명</small></b>
@@ -38,6 +50,10 @@ export function qualityDetails(s:Study,r:UXReview,paper=false){
     ${rows?`<h3>추가 확인 <small>${pending.length}건</small></h3>
       <table><thead><tr><th>화면</th><th>검토할 관찰</th><th>보류 사유</th><th>행동 기록</th></tr></thead>
       <tbody>${rows}</tbody></table>`:''}
+    ${exits.length?`<h3>자발적 이탈 시점 <small>${exits.length}명</small></h3>
+      <p>같은 행동에서 확인한 문제와 페르소나가 밝힌 이탈 이유는 다를 수 있습니다.</p>
+      <table><thead><tr><th>행동 기록</th><th>AI 페르소나의 이탈 이유</th><th>같은 행동에서 확인한 문제</th></tr></thead>
+      <tbody>${exits.join('')}</tbody></table>`:''}
     ${milestones?`<h3>과제 진행 <small>종료 기록 ${people}명 기준</small></h3>
       <div class="pl-milestones">${milestones}</div><p>각 단계가 확인된 인원입니다. 기록이 없는 단계는 성공 여부를 판단할 수 없어요.</p>`:''}
     ${guard?`<p class="pl-guard">실행기 제한 · ${guard}명　선택값과 지정한 상황이 달라 실행기가 확정을 제한한 기록입니다. 제한 자체는 앱 불편에서 제외했어요.</p>`:''}

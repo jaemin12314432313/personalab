@@ -44,6 +44,27 @@ def neutral_state(note):
 def evidence_gap(issue, signal, note):
     """관찰은 남기되 확인되지 않은 범위와 인과관계는 개선 후보에서 보류한다."""
     title = issue.title
+    if (
+        re.search(r"(?:확인\s*칸|재입력).{0,12}비어", note)
+        and re.search(r"아직.{0,14}(?:가입|완료|끝내|다음).{0,12}못", note)
+        and not re.search(r"헷갈|모르|불편|어려|번거|불명|혼동|무엇|왜", note)
+    ):
+        return "미입력 상태만 확인됨"
+    if re.search(r"떠오를 수|실수할 수|잘못 누를 수도", note) and not re.search(
+        r"잘못 눌렀|되돌아|헷갈렸|다시 찾았", note
+    ):
+        return "실제 조작 혼동 미확인"
+    if re.search(r"비밀번호.{0,16}(?:표시|전환|보기|숨기|마스킹|가림)", title) and not re.search(
+        r"가려|마스킹|보이지|안 보|숨기|숨겨|표시.{0,5}전환|보기 버튼|입력값.{0,8}확인", note
+    ):
+        return "비밀번호 표시 전환 불편 미확인"
+    if (
+        getattr(signal, "submitted_before", None) is False
+        and re.search(r"등록|저장|반영", title)
+        and re.search(r"목록|등록 상품이 없|등록된 상품이 없|0개", note)
+        and re.search(r"저장됐|저장되었|올린|등록됐|반영됐", note)
+    ):
+        return "최초 등록 요청 전 관찰"
     # 제출이 거절된 뒤의 빈 목록은 저장 후 반영 지연의 근거가 아니다.
     if (
         getattr(signal, "saved_before", None) is False
@@ -153,6 +174,11 @@ def copy_only(fix, visible):
 def risky_suggestion(fix, notes):
     """관찰과 모순되는 변경은 검토 대상으로 남긴다."""
     proposal = " ".join([fix.change, *fix.steps])
+    if re.search(r"먼저|전에|선행|순서|아직.{0,12}없", " ".join(notes)) and re.search(
+        r"(?:안내|조건|필수|경고).{0,40}(?:보조 문구|뒤로 미|나중에 표시|먼저 읽히지 않|숨겨|숨기)",
+        proposal,
+    ):
+        return True
     if re.search(
         r"(?:중복|같은 이름|동일한? 이름).{0,18}(?:숨기|숨겨|감추|제거|접고|없애)", proposal
     ):

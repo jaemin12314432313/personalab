@@ -33,7 +33,10 @@ pending_reason은 pending이 없으면 빈 문자열, 있으면 부족한 근거
 근거가 없으면 keep은 빈 배열이다. 나이·직업·다수 의견으로 불편을 추측하지 않는다.
 같은 화면에서 같은 원인과 같은 해결책으로 설명되는 중복만 earlier에 앞선 진단의 키를 쓴다.
 표현과 평가 원칙이 달라도 같은 현상은 통합한다. 구분되는 문제는 빈 문자열로 둔다.
-assessment_ok는 남은 관찰과 평가 가이드가 직접 연결될 때만 true다.
+assessment는 원문, source는 해당 문서 정보, application은 평가자의 해석이다.
+assessment_ok는 keep에 남긴 반응 중 compatible_reactions에 포함된 반응이 있고
+관찰된 현상과 지침의 대상 및 적용 조건이 직접 일치할 때만 true다.
+설계 지침은 해석 기준이다. 사용자가 그 지침이나 해결책을 직접 말할 필요는 없다.
 단어만 비슷하거나 적용 조건이 다르거나 출처가 없으면 false다."""
 
 
@@ -51,6 +54,15 @@ def payload(items, signals):
             "element": issue.element,
             "hypothesis": issue.hypothesis,
             "assessment": issue.guideline.excerpt if issue.guideline else "",
+            "source": review_guides.prompt_ref(issue.guideline) if issue.guideline else None,
+            "compatible_reactions": [
+                n
+                for n, ref in enumerate(issue.evidence, 1)
+                if issue.guideline
+                and review_guides.applies(
+                    issue.model_copy(update={"evidence": [ref]}), issue.guideline
+                )
+            ],
             "application": issue.guideline_note,
             "reactions": [
                 {
@@ -264,7 +276,9 @@ def select(items, answer, signals, stats, used=None, pending=None):
             continue
         issue = original.model_copy(deep=True)
         issue.evidence = [original.evidence[n - 1] for n in selected]
-        if issue.guideline and not row["assessment_ok"]:
+        if issue.guideline and (
+            not row["assessment_ok"] or not review_guides.applies(issue, issue.guideline)
+        ):
             issue.guideline = None
             issue.guideline_note = ""
             stats["removed_guides"] += 1
@@ -272,6 +286,9 @@ def select(items, answer, signals, stats, used=None, pending=None):
         parent = roots.get(row["earlier"]) or states.get(state)
         if parent:
             existing = kept[parent]
+            if not existing.guideline and issue.guideline and existing.title == issue.title:
+                existing.guideline = issue.guideline
+                existing.guideline_note = issue.guideline_note
             # 한 턴 안에서도 관찰 순번이 다르면 별개 발언이다.
             seen = {signal_id(e) for e in existing.evidence}
             existing.evidence.extend(e for e in issue.evidence if signal_id(e) not in seen)
@@ -385,6 +402,8 @@ observed는 당시 보인 안내·요소와 같은 사람의 다음 행동이다
 citation_scope의 컴포넌트와 적용 조건을 확인한다.
 citation의 지시 내용과 steps의 실제 변경이 연결되는지 확인한다.
 단어만 유사하거나 다른 화면·조작의 규칙이면 연결하지 않는다.
+다음 화면 예측에 대한 지침으로 현재 화면의 배치나 입력 검사를 정당화하지 않는다.
+선행 조건의 안내를 늦추거나 흐리게 하면 reject다. 미완료의 원인은 단정하지 않는다.
 제안은 적합하지만 인용한 출처가 내용을 뒷받침하지 못하면 remove_source를 선택한다."""
 
 
@@ -454,6 +473,16 @@ def repeats_existing_notice(issue, fix):
         quoted
         and re.search(r"추가|표시|넣어", changes)
         and all("".join(q.split()).rstrip(".!") in notices for q in quoted)
+    )
+
+
+def needs_recheck(issue, signals):
+    """제출 후 미완료는 재검토 사유이지, 해당 반응이 원인이라는 판단은 아니다."""
+    return issue.fix_status == "withheld" and any(
+        e.action == "abandon"
+        or e.severity == "blocking"
+        or signals[signal_id(e)].unfinished_submission
+        for e in issue.evidence
     )
 
 

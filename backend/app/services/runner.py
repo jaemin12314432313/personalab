@@ -180,6 +180,22 @@ async def evaluate_paths(review, signals, task, cancelled, run_id):
     return fatal
 
 
+def recheck_fixes(review, issues, signals):
+    """한 번만 재검토한다. 초안과 재검토 오류는 확정된 결과에 섞지 않는다."""
+    copies = [i.model_copy(deep=True) for i in issues]
+    draft = review.model_copy(update={"audit_counts": {}})
+    fixes = ux_improve.improve(copies, signals, journeys=review.journeys, recheck=True)
+    review_audit.attach_fixes(draft, copies, fixes, True, signals)
+    counts = review.audit_counts
+    counts["fix_rechecked"] = counts.get("fix_rechecked", 0) + len(copies)
+    for original, item in zip(issues, copies, strict=True):
+        if item.fix_status == "accepted":
+            original.fix, original.fix_status = item.fix, item.fix_status
+            counts["fix_withheld"] -= 1
+            if item.fix.reference:
+                review.corpus = uiux_rag.get_index().version
+
+
 async def review_run(
     session, run, personas, screens, task, enabled, cancelled, *, workflow=None, meta=None
 ):
@@ -276,6 +292,23 @@ async def review_run(
                 )
                 if any(i.fix and i.fix.reference for i in issues):
                     review.corpus = uiux_rag.get_index().version
+                if observed and (
+                    retry := [i for i in issues if review_audit.needs_recheck(i, signals)]
+                ):
+                    if await cancelled():
+                        raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+                    try:
+                        await asyncio.to_thread(recheck_fixes, review, retry, signals)
+                    except FatalLLMError:
+                        fatal = True
+                        review.improvement = "failed"
+                        break
+                    except Exception as error:
+                        log.warning(
+                            "보류된 개선안 재검토 실패 run_id=%s type=%s",
+                            run.id,
+                            type(error).__name__,
+                        )
             except browser.BrowserCancelled:
                 raise
             except Exception as error:

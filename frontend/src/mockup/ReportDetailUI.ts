@@ -44,7 +44,7 @@ export function reviewAudit(r:UXReview){
   const line=(keys:Record<string,string>)=>Object.entries(keys)
     .filter(([key])=>c[key]>0).map(([key,label])=>`${label} ${c[key]}건`).join(' · ');
   return [line({candidates:'평가 후보',checked:'대조',unchecked:'대조 못 함',merged:'중복 통합',excluded:'후보 제외'}),
-    line({removed_refs:'관찰 근거 제외',unrelated_quotes:'무관한 인용 제외',removed_guides:'평가 가이드 제외',removed_fix_guides:'제안 가이드 제외'}),line({fix_checked:'개선안 대조',fix_withheld:'개선안 보류'})].filter(Boolean);
+    line({removed_refs:'관찰 근거 제외',unrelated_quotes:'무관한 인용 제외',removed_guides:'평가 가이드 제외',removed_fix_guides:'제안 가이드 제외'}),line({fix_checked:'개선안 대조',fix_rechecked:'보류 후 재검토',fix_withheld:'개선안 보류'})].filter(Boolean);
 }
 
 export function proposalStatus(q:ReviewIssue){

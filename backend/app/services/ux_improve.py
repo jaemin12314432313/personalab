@@ -43,6 +43,12 @@ retest “발송 직후 재전송을 누르지 않고 받은 번호를 입력하
 근거의 note와 next_action을 함께 검토한다. 필수 항목 경고 뒤 수정한 입력칸이 있으면
 그 칸을 찾기 쉬운지와 경고에서 누락 항목을 알려 주는지 우선 검토한다. 성공 알림과 구분한다.
 제안의 변경 동작을 직접 뒷받침하는 후보가 없으면 인용은 비워 둔다.
+unfinished_submission은 요청 뒤 저장을 확인하지 못한 세션의 관찰이다. 원인을 단정하지 말고
+해당 입력 상태에서 누락 항목을 찾고 수정·저장한 뒤 실제 반영까지 확인하는 방법을 제안한다.
+필수 조건은 시작 전에 드러낸다. 선행 안내를 뒤로 미루거나 단순히 반복하지 않는다.
+exit_reason이 있으면 이탈 이유와 관찰을 대조한다. 사용자가 어떤 순서로 작업해야 하는지
+판단하지 못했다면 시작 위치와 다음 단계가 드러나는지 재검증한다. 원인이 다른 불편과 구분한다.
+다음 화면 예고 지침은 이동 목적지를 밝히는 변경에만 인용한다. 다른 칸의 값을 예시로 들지 않는다.
 카메라 사용 불가 자체를 설계 결함으로 판단하지 않는다. 대체 경로 안내의 문제만 관찰과 대조한다.
 선택 기본값과 실제 입력값을 구분한다. 빈 목록만으로 저장 성공이나 반영 지연을 단정하지 않는다.
 각 문제의 candidates에서 원문이 변경 방향을 직접 뒷받침하고 적용 맥락도 맞는 경우에만
@@ -111,7 +117,7 @@ def _later_actions(context, signals):
     return evidence
 
 
-def improve(issues, signals, journeys=()):
+def improve(issues, signals, journeys=(), *, recheck=False):
     candidates = {}
     prompts = []
     keys = {f"F{n}": issue.key for n, issue in enumerate(issues, 1)}
@@ -165,7 +171,13 @@ def improve(issues, signals, journeys=()):
     schema = Plan.model_json_schema()
     schema["$defs"]["Proposal"]["properties"]["key"]["enum"] = list(keys)
     data = call_llm(
-        SYSTEM,
+        SYSTEM
+        + (
+            "첫 제안은 검증에서 보류됐다. 원인 추측과 기능 추가를 피하고 현재 화면에서 "
+            "직접 관찰된 장애 한 가지를 수정한 뒤 재시도 결과를 확인하는 대안을 작성한다."
+            if recheck
+            else ""
+        ),
         [json.dumps(prompts, ensure_ascii=False)],
         schema,
         lambda d: validate(resolve(d), candidates),

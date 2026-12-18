@@ -39,7 +39,11 @@ def _query_note(signal, note):
     invalid = getattr(signal, "validation_after", False) or getattr(
         signal, "previous_validation", ""
     )
-    if invalid and "처리 결과" in guide_scope.intents(note):
+    if (
+        invalid
+        or getattr(signal, "submitted_before", None) is False
+        and re.search(r"상품|등록 상품|올린|판매", note)
+    ) and "처리 결과" in guide_scope.intents(note):
         return ""
     return note
 

@@ -979,6 +979,18 @@ def repeated_alert(screen, history):
     return ""
 
 
+def scroll_return(screen, history):
+    """다른 조작 없이 같은 화면으로 돌아온 경우에만 직전 탐색 방향을 알려 준다."""
+    if not screen.get("id"):
+        return ""
+    for row in reversed(history):
+        if row.get("action") != "scroll":
+            break
+        if row.get("screen_id") == screen["id"]:
+            return row.get("direction") or "down"
+    return ""
+
+
 def decide_browser(persona, task, screen, image, history):
     require_persona_transmission()
     # 사람은 화면에 보이는 것만 누를 수 있다. 화면 밖 요소는 이름이 보여도 후보로 주지 않고 개수만
@@ -1386,6 +1398,24 @@ def decide_browser(persona, task, screen, image, history):
             "이 사람이 누를 버튼과 이유를 고른다. 취소는 이 확인창에서의 선택이며 "
             "전체 탐색을 그만두는 행동과 구별한다."
         )
+    if not confirmation:
+        if direction := scroll_return(screen, history):
+            shown["returned_after_scroll"] = direction
+            system += (
+                "returned_after_scroll은 같은 화면에서 이미 시도하고 돌아온 스크롤 방향이다. "
+                "다시 왕복하기 전에 현재 보이는 조작이나 아직 안 본 방향을 우선 살핀다. "
+            )
+        empty = [
+            e["id"]
+            for e in visible
+            if e["id"] in fill_targets and e.get("filled") is False and e["kind"] != "select"
+        ]
+        if empty:
+            shown["empty_inputs"] = empty
+            system += (
+                "empty_inputs는 빈 칸의 id다. 예시 숫자나 글자는 입력값이 아니다. "
+                "저장 전에 이번 작업에 필요한 칸인지 확인한다. 선택 항목은 억지로 채우지 않는다. "
+            )
     card = persona["card_text"]
     if constraints.get("지정 시장"):
         # 특정 상권을 지정한 과제에서는 카드의 집 주소를 영업 소재지로 오인하지 않도록 한다.

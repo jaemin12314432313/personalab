@@ -67,8 +67,8 @@ function improvement(q:ReviewIssue,principle?:string){
       ?`<a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${citation} ↗</a>`:citation;
     return `<div class="citation">${label} · ${link}${(i||same)&&q.guideline_note?`<strong>${esc(q.guideline_note)}</strong>`:''}<p>${esc(source.excerpt)}</p></div>`;
   }).join('');
-  return `${hypothesis?`<div class="reason"><strong>원인 가설</strong><span>${esc(hypothesis)}</span></div>`:''}
-    <div class="suggestion"><strong>개선 제안</strong><div>${actions}</div></div>
+  return `${hypothesis?`<div class="reason"><strong>AI 원인 가설</strong><span>${esc(hypothesis)}</span></div>`:''}
+    <div class="suggestion"><strong>${fix?'개선 제안':'제안 상태'}</strong><div>${actions}</div></div>
     ${fix?.retest?`<div class="retest"><strong>수정 후 확인할 점</strong><span>${esc(fix.retest)}</span></div>`:''}
     ${principle?`<div class="standard"><strong>평가 기준</strong><span>${esc(principle)}</span></div>`:''}
     ${q.basis?`<div class="basis"><strong>우선순위 근거</strong><span>${esc(q.basis)}</span></div>`:''}
@@ -137,11 +137,15 @@ export function mountIssues(root:HTMLElement,s:Study,r:UXReview,f:Feedback,start
     const observation=ref?.note?.trim()||reason;
     const level=ref?.severity;
     const severity=level==='blocking'?'진행 막힘':level==='moderate'?'중간 불편':level==='minor'?'가벼운 불편':'';
-    const source=q.support==='behavior'?'행동 근거':q.support==='check'?'점검 근거':'관찰 원문';
+    const source=q.support==='behavior'?'행동 근거':q.support==='check'?'점검 근거':'AI 페르소나 관찰 원문';
     el('.notetop>span').textContent=[source,ref?.dimension,severity].filter(Boolean).join(' · ');
     const action=event&&({click:'클릭',fill:'입력',scroll:'스크롤',drag:'드래그',hover:'가리키기',long_press:'길게 누르기',abandon:'이탈'})[event.action];
     const target=event?.target&&shot?.screen.elements?.some(c=>c.text===event.target)?shortLabel(controlLabel(event.target)):'';
-    el('.action-note').innerHTML=reason&&observation!==reason?`<strong>${esc([target,action].filter(Boolean).join(' · '))} 이유</strong> ${esc(reason)}`:'';
+    const recorded=[action,target].filter(Boolean).join(' · ');
+    el('.action-note').innerHTML=[
+      recorded?`<strong>행동 기록</strong> ${esc(recorded)}`:'',
+      reason&&observation!==reason?`<strong>AI 행동 이유</strong> ${esc(reason)}`:''
+    ].filter(Boolean).join('<br>');
     el('blockquote').textContent=observation?`“${observation}”`:'관찰 원문 없음';
     el('.by').innerHTML=ref?evidenceLink(s,f,ref):'';
     const notices=ref?.visible_notices?.map(esc).join('<br>');
