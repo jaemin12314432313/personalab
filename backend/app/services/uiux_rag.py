@@ -13,7 +13,7 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
-from app.core.config import REVIEW_CANDIDATES, REVIEW_GUIDE_EXCERPT
+from app.core.config import GUIDE_POOL_FACTOR, REVIEW_CANDIDATES, REVIEW_GUIDE_EXCERPT
 from app.schemas.report import PersonaResultOut, RagGuidelineRef, RagPrescriptionOut
 from app.services import guide_matching
 
@@ -85,8 +85,13 @@ def design_material(chunk: dict) -> bool:
         url = chunk.get("url", "")
         if "/design/" not in url and not url.endswith("/8-writing-principles-of-toss"):
             return False
+        if "/design/prepare/" in url or chunk.get("title", "").startswith(
+            ("디자인 도구", "토스 디자인 시스템 (TDS)")
+        ):
+            return False
     return not re.search(
-        r"\bSDK\b|\bAPI\b|콘솔 설정|설치 방법|개발 환경|출시 검수",
+        r"\bSDK\b|\bAPI\b|콘솔 설정|설치 방법|개발 환경|출시 검수|피그마|\bFigma\b|"
+        r"Publish 버튼|디자인 도구",
         chunk.get("title", "") + " " + chunk.get("content", ""),
         re.I,
     )
@@ -206,7 +211,7 @@ def issue_candidates(title, element, reason, limit):
         query = f"{topic[1]} {query}"
     # 평가와 개선의 반환 수가 달라도 같은 범위에서 문맥이 맞는 문서를 찾는다.
     candidates = get_index().search(
-        query, top_k=max(REVIEW_CANDIDATES, limit) * 8, diversify_sources=False
+        query, top_k=max(REVIEW_CANDIDATES, limit) * GUIDE_POOL_FACTOR, diversify_sources=False
     )
     vector = guide_matching.concepts(title, element, reason)
     # 검색 결과, 개인정보 수집 목적 등 명시된 맥락은 일반적인 '다음 단계'나

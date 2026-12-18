@@ -294,14 +294,20 @@ def filter_guides(review):
     """대조 후 남은 발언에만 적용 맥락이 있는 인용을 보존한다."""
     removed = 0
     for issue in review.issues:
-        if issue.guideline and not review_guides.applies(issue, issue.guideline):
+        if issue.guideline and (
+            not getattr(issue.guideline, "id", None)
+            or not review_guides.applies(issue, issue.guideline)
+        ):
             issue.guideline = None
             issue.guideline_note = ""
             removed += 1
         if (
             issue.fix
             and issue.fix.reference
-            and not review_guides.applies(issue, issue.fix.reference, proposal=True)
+            and (
+                not getattr(issue.fix.reference, "id", None)
+                or not review_guides.applies(issue, issue.fix.reference, proposal=True)
+            )
         ):
             issue.fix.reference = None
             removed += 1

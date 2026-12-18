@@ -40,12 +40,14 @@ class Signal:
     validation_after: bool = False
     saved_before: bool | None = None
     component: str = ""
+    previous_validation: str = ""
 
     def context(self):
         return {
             "icon_only": self.icon_only,
             "component": self.component,
             "saved_before": self.saved_before,
+            "previous_validation": self.previous_validation,
             "submitted_before": self.submitted_before,
             "validation_after": self.validation_after,
             "visible_notices": self.ref.visible_notices,
@@ -72,6 +74,9 @@ class Signal:
             "target": self.ref.target,
             "reason": intent[:REVIEW_TEXT_LIMIT],
             "submitted_before": self.submitted_before,
+            "saved_before": self.saved_before,
+            "component": self.component,
+            "previous_validation": self.previous_validation,
             "validation_after": self.validation_after,
             "alert_after_action": alert.rstrip("”")[:REVIEW_TEXT_LIMIT],
             "observations": self.observation,
@@ -97,6 +102,13 @@ class Signal:
         if self.ref.element is not None:
             return [self.ref.element] if self.ref.element in self.controls else []
         return list(dict.fromkeys(self.controls))
+
+
+def validation_message(reason):
+    alert = (reason or "").partition("화면 알림 “")[2].partition("”")[0]
+    if not re.search(r"필수|누락|입력해 주세요|선택해 주세요|형식이 올바르지", alert):
+        return ""
+    return public_notice(alert)[:REVIEW_TEXT_LIMIT]
 
 
 def component_for(controls, element):
@@ -258,6 +270,10 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                     "unchecked",
                     "필수 체크 누락 상태에서 다른 화면으로 이동 · " + ", ".join(unchecked),
                 )
+            # 같은 참여자의 바로 앞 동작에서 실제로 보인 검증 알림만 전달한다.
+            prior = ""
+            if previous and previous.to == e.screen and previous.action == "click":
+                prior = validation_message(previous.reason)
             previous = e
             base_ref = ReviewEvidence(
                 persona_id=person.id,
@@ -330,12 +346,12 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                     component=component_for(controls, ref.element),
                     submitted_before=(facts.get("task_checks") or {}).get("등록 요청"),
                     saved_before=(facts.get("task_checks") or {}).get("상품 저장"),
-                    validation_after=any(
+                    previous_validation=prior,
+                    validation_after=bool(validation_message(e.reason))
+                    or any(
                         c.get("invalid_focus")
                         for c in (screens.get(e.to) or {}).get("elements", [])
-                    )
-                    if e.to
-                    else False,
+                    ),
                 )
     participants = {p.id for p in results if p.act}
     guarded = {

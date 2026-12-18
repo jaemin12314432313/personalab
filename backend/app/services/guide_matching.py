@@ -168,7 +168,10 @@ SPECIALTIES = (
         r"비활성|활성화|잠겨|잠금|버튼.{0,16}(?:회색|안 눌|누를 수 없|막혀)",
     ),
     (r"첨부파일", r"첨부|파일"),
-    (r"오류가 발생한 요소|오류가 발생했을 때", r"오류|경고|실패|불가|사용할 수 없|잘못|수정|알림"),
+    (
+        r"오류가 발생한 요소|오류가 발생했을 때",
+        r"오류|경고|실패|불가|사용할 수 없|잘못|수정|알림|누락|필수|빠졌|빠진",
+    ),
     (r"로그아웃|로그인 만료|세션 만료", r"로그아웃|로그인.{0,8}만료|세션|자동 로그"),
     (r"로그인 정보 입력", r"로그인|아이디|비밀번호|비밀 번호|인증"),
     (
@@ -202,6 +205,18 @@ def compatible(title: str, context: str) -> bool:
         "[선택 목록]" in context
         and "[입력 필드]" not in context
         and re.search(r"텍스트 입력 필드|^Text Input", title, re.I)
+    ):
+        return False
+    if (
+        "[버튼]" in context
+        and "[링크]" not in context
+        and re.search("링크 레이블|모든 링크", title)
+    ):
+        return False
+    if (
+        "[버튼]" in context
+        and "[입력 필드]" not in context
+        and re.search("텍스트 입력 필드|텍스트 영역", title)
     ):
         return False
     if not title.strip() or title.endswith((" — 구조", " — 유형")):

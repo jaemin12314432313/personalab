@@ -40,6 +40,9 @@ retest “발송 직후 재전송을 누르지 않고 받은 번호를 입력하
 어떤 상태에서 어느 요소를 어떻게 바꿀지 정하고, 같은 상황에서 확인할 행동을 retest로 작성한다.
 예를 들어 필요한 입력란을 찾지 못했다면 문구만 바꾸기보다 오류 위치, 초점, 수정 후 상태를 검토한다.
 이미 필수 표시가 있으면 무엇이 가려졌거나 어느 세부 항목이 모호했는지 확인한다.
+근거의 note와 next_action을 함께 검토한다. 필수 항목 경고 뒤 수정한 입력칸이 있으면
+그 칸을 찾기 쉬운지와 경고에서 누락 항목을 알려 주는지 우선 검토한다. 성공 알림과 구분한다.
+제안의 변경 동작을 직접 뒷받침하는 후보가 없으면 인용은 비워 둔다.
 카메라 사용 불가 자체를 설계 결함으로 판단하지 않는다. 대체 경로 안내의 문제만 관찰과 대조한다.
 선택 기본값과 실제 입력값을 구분한다. 빈 목록만으로 저장 성공이나 반영 지연을 단정하지 않는다.
 각 문제의 candidates에서 원문이 변경 방향을 직접 뒷받침하고 적용 맥락도 맞는 경우에만
@@ -174,10 +177,14 @@ def improve(issues, signals, journeys=()):
     if error:
         raise LLMError(error)
     result = {}
+    by_key = {issue.key: issue for issue in issues}
     for f in Plan.model_validate(data).fixes:
         doc = candidates[f.key].get(f.source_id)
         reference = review_guides.citation(doc, f.quote)
-        result[f.key] = ReviewFix(
-            change=f.change, steps=f.steps, retest=f.retest, reference=reference
-        )
+        fix = ReviewFix(change=f.change, steps=f.steps, retest=f.retest, reference=reference)
+        if reference:
+            issue = by_key[f.key].model_copy(update={"fix": fix})
+            if not review_guides.applies(issue, reference, proposal=True):
+                fix.reference = None
+        result[f.key] = fix
     return result

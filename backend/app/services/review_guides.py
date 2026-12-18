@@ -13,7 +13,7 @@ from app.core.config import (
     REVIEW_MIN_QUOTE,
     REVIEW_TEXT_LIMIT,
 )
-from app.services import guide_matching, uiux_rag
+from app.services import guide_matching, guide_scope, uiux_rag
 from app.services.review_signals import signal_id
 
 log = logging.getLogger(__name__)
@@ -21,7 +21,8 @@ log = logging.getLogger(__name__)
 
 def search(title, element, notes, limit):
     try:
-        return uiux_rag.issue_candidates(title, element, notes, limit)
+        ranked = uiux_rag.issue_candidates(title, element, notes, limit)
+        return guide_scope.retrieve(uiux_rag.get_index(), ranked, element, notes, limit)
     except (OSError, ValueError, KeyError, TypeError):
         log.warning("가이드 검색 실패. 관찰 기록만 사용합니다.", exc_info=True)
         return []
@@ -32,11 +33,22 @@ def _target(text, signal):
     return f"[{component}] {text}" if component else text
 
 
+def _query_note(signal, note):
+    # 제출을 시도했다는 기록은 저장 성공의 증거가 아니다. 입력 검증에 막힌
+    # 시점의 "끝났는지 모르겠다"를 완료 알림 규칙으로 연결하지 않는다.
+    invalid = getattr(signal, "validation_after", False) or getattr(
+        signal, "previous_validation", ""
+    )
+    if invalid and "처리 결과" in guide_scope.intents(note):
+        return ""
+    return note
+
+
 def for_evaluation(signals):
     """같은 화면·행동의 발언을 묶고, 한 화면이 후보를 독점하지 않게 순환 선택한다."""
     groups = {}
     for code, s in signals.items():
-        if s.flag in {"unchecked", "limited"}:
+        if s.flag in {"unchecked", "limited", "scenario"}:
             continue
         notes = [o for o in s.observation if o["polarity"] == "issue"]
         if not s.observation and (
@@ -44,12 +56,12 @@ def for_evaluation(signals):
         ):
             notes = [{"dimension": "", "note": s.ref.note or s.detail}]
         for observation in notes:
-            note = observation["note"]
+            note = _query_note(s, observation["note"])
             if not note:
                 continue
-            topic = uiux_rag.review_topic(note)
+            topic = guide_scope.intents(note)
             target = _target(s.ref.element or "", s)
-            key = (s.page, target, observation["dimension"], topic or note)
+            key = (s.page, target, observation["dimension"], topic or (note,))
             codes, texts = groups.setdefault(key, ([], []))
             codes.append(code)
             if note not in texts and len(texts) < REVIEW_GUIDE_CONTEXTS:
@@ -58,10 +70,13 @@ def for_evaluation(signals):
     by_page = {}
     for key, value in groups.items():
         by_page.setdefault(key[0], []).append((key, value))
+    for page_groups in by_page.values():
+        # 같은 화면에 발언이 많아도 오류 복구에 관한 관찰이 검색 예산에서 밀리지 않게 한다.
+        page_groups.sort(key=lambda item: "오류 위치" not in item[0][3])
     ordered = (item for batch in zip_longest(*by_page.values()) for item in batch if item)
     results = []
     for (_, target, _, _), (codes, notes) in islice(ordered, REVIEW_GUIDE_QUERIES):
-        docs = search("", target, " ".join(notes), REVIEW_GUIDE_ALTERNATIVES)
+        docs = search("", target, "\n".join(notes), REVIEW_GUIDE_ALTERNATIVES)
         results.append([(doc, codes) for doc in docs])
     items = {}
     allowed = {}
@@ -72,6 +87,9 @@ def for_evaluation(signals):
             doc, codes = pair
             if doc.id not in items and len(items) >= REVIEW_GUIDE_LIMIT:
                 continue
+            # 한 문서 안의 다른 문장이 이미 배정된 관찰의 근거를 덮어쓰지 못하게 한다.
+            if doc.id in items and items[doc.id] != doc:
+                continue
             items[doc.id] = doc
             for code in codes:
                 allowed.setdefault(code, set()).add(doc.id)
@@ -81,6 +99,7 @@ def for_evaluation(signals):
 def for_improvement(issue, signals):
     """한 사람의 첫 행동 대신 여러 사람의 기록과 평가 근거를 함께 사용한다."""
     records = {}
+    query_notes = []
     # 같은 사람의 반복 기록보다 다른 참여자의 첫 반응을 먼저 포함한다.
     first = {}
     for e in issue.evidence:
@@ -90,6 +109,7 @@ def for_improvement(issue, signals):
         target = e.element if e.element is not None else issue.element or e.target
         key = (target, e.note)
         if key not in records:
+            query_notes.append(_query_note(signal, e.note[:REVIEW_TEXT_LIMIT]))
             records[key] = {
                 "target": target,
                 "component": getattr(signal, "component", ""),
@@ -97,6 +117,9 @@ def for_improvement(issue, signals):
                 "dimension": e.dimension,
                 "note": e.note[:REVIEW_TEXT_LIMIT],
                 "controls": signal.controls,
+                "next_action": e.next_action,
+                "validation_after": getattr(signal, "validation_after", False),
+                "saved_before": getattr(signal, "saved_before", None),
             }
         if len(records) >= REVIEW_GUIDE_CONTEXTS:
             break
@@ -106,10 +129,14 @@ def for_improvement(issue, signals):
             f"[{e['component']}] {e['target']}" if e["component"] else e["target"] for e in evidence
         )
     )
-    notes = " ".join(e["note"] for e in evidence)
+    notes = "\n".join(query_notes)
     docs = search(issue.title, targets, notes, REVIEW_CANDIDATES)
-    unique = {doc.id: doc for doc in docs}
-    if issue.guideline and applies(issue, issue.guideline):
+    unique = {doc.id: doc for doc in docs if applies(issue, doc)}
+    if (
+        issue.guideline
+        and applies(issue, issue.guideline)
+        and any(guide_scope.verified(issue.guideline, note, targets) for note in query_notes)
+    ):
         ref = issue.guideline
         unique = {ref.id: ref, **unique}
     return evidence, list(unique.values())[:REVIEW_CANDIDATES]
@@ -164,9 +191,17 @@ def applies(issue, ref, *, proposal=False):
     # 제안에 새로 쓴 단어로 원래 관찰과 무관한 지침의 적용 범위를 넓히지 않는다.
     if getattr(ref, "title", "") and not guide_matching.compatible(ref.title, context):
         return False
-    if proposal and issue.fix:
-        context += " " + " ".join([issue.fix.change, *issue.fix.steps])
-    return applies_to_text(context, ref, issue.title)
+    if not applies_to_text(context, ref, issue.title):
+        return False
+    if not getattr(ref, "id", None):
+        # 원문 검사만 하는 호출자를 지원하되 보고서의 문서 참조에는 실제 출처가 필요하다.
+        return not getattr(ref, "title", None)
+    if proposal and (not issue.fix or not issue.fix.steps):
+        return False
+    steps = issue.fix.steps if proposal else ()
+    return any(
+        guide_scope.verified(ref, e.note, e.element or e.target, steps) for e in issue.evidence
+    )
 
 
 def applies_to_text(context, ref, title=""):
