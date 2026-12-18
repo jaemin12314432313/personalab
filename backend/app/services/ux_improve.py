@@ -36,7 +36,14 @@ retest “발송 직후 재전송을 누르지 않고 받은 번호를 입력하
 필수 조건이나 중복 방지 안내를 없애면 오류가 생기는지 먼저 검토한다. 기존 보호 기능을 유지한다.
 관찰 원문에서 보인 정보가 이미 있다면 같은 정보를 추가하는 제안은 하지 않는다.
 관찰된 사실을 바꾸거나 효과를 보장하지 않는다. 원문에 없는 수치, 법적 판단, 인증 주장은 쓰지 않는다.
-각 문제에서 관찰한 장애와 대상 요소를 먼저 정한다. candidates의 원문을 대조하여
+각 문제에서 관찰한 장애와 대상 요소를 먼저 정한다. candidates는 변경 원칙별로 묶여 있다.
+먼저 evidence_rows(1부터 시작)로 원문과 해당 관찰을 대조한다. 그중 막힌 행동을 가장 직접
+해결하는 원칙 하나를 골라 실제 화면에서 실행할 steps를 설계한다. 적합하면 원문을 인용한다.
+related_sources는 같은 주제의 다른 출처다. 합의나 투표가 아니며 인용 대상은 해당 excerpt뿐이다.
+conditions는 해당 원문의 적용 조건이나 예외다. 발췌문과 함께 확인하되 quote에 덧붙이지 않는다.
+다른 회사의 고유 구성 요소 이름, 플랫폼 수치, 예외 조건을 섞지 않는다. 상충하거나 적용할
+조건이 확인되지 않으면 인용을 비운다. assessment 단독으로 인용할 수 없다.
+각 문제의 candidates 원문을 대조하여
 어떤 상태에서 어느 요소를 어떻게 바꿀지 정하고, 같은 상황에서 확인할 행동을 retest로 작성한다.
 예를 들어 필요한 입력란을 찾지 못했다면 문구만 바꾸기보다 오류 위치, 초점, 수정 후 상태를 검토한다.
 이미 필수 표시가 있으면 무엇이 가려졌거나 어느 세부 항목이 모호했는지 확인한다.
@@ -122,14 +129,14 @@ def improve(issues, signals, journeys=(), *, recheck=False):
     prompts = []
     keys = {f"F{n}": issue.key for n, issue in enumerate(issues, 1)}
     for code, issue in zip(keys, issues, strict=True):
-        evidence, docs = review_guides.for_improvement(issue, signals)
+        evidence, plan = review_guides.for_improvement(issue, signals, with_plan=True)
         related = {(e.persona_id, e.turn, e.observation_index) for e in issue.evidence}
         context = [
             j
             for j in journeys
             if j.polarity == "issue" and (j.persona_id, j.turn, j.observation_index) in related
         ]
-        candidates[issue.key] = {ref.id: ref for ref in docs}
+        candidates[issue.key] = {key: row[0] for key, row in plan.items()}
         prompts.append(
             {
                 "key": code,
@@ -149,9 +156,11 @@ def improve(issues, signals, journeys=(), *, recheck=False):
                         "application": issue.guideline_note,
                     }
                     if issue.guideline
+                    and issue.guideline.id in plan
+                    and issue.guideline == plan[issue.guideline.id][0]
                     else None
                 ),
-                "candidates": [review_guides.prompt_ref(d) for d in docs],
+                "candidates": [review_guides.prompt_choice(*row) for row in plan.values()],
             }
         )
 

@@ -188,6 +188,8 @@ def recheck_fixes(review, issues, signals):
     review_audit.attach_fixes(draft, copies, fixes, True, signals)
     counts = review.audit_counts
     counts["fix_rechecked"] = counts.get("fix_rechecked", 0) + len(copies)
+    if recovered := draft.audit_counts.get("recovered_fix_guides"):
+        counts["recovered_fix_guides"] = counts.get("recovered_fix_guides", 0) + recovered
     for original, item in zip(issues, copies, strict=True):
         if item.fix_status == "accepted":
             original.fix, original.fix_status = item.fix, item.fix_status

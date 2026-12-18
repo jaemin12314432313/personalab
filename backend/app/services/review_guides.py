@@ -19,10 +19,17 @@ from app.services.review_signals import signal_id
 log = logging.getLogger(__name__)
 
 
-def search(title, element, notes, limit):
+def search(title, element, notes, limit, *, include_alternatives=False):
     try:
         ranked = uiux_rag.issue_candidates(title, element, notes, limit)
-        return guide_scope.retrieve(uiux_rag.get_index(), ranked, element, notes, limit)
+        return guide_scope.retrieve(
+            uiux_rag.get_index(),
+            ranked,
+            element,
+            notes,
+            limit,
+            include_alternatives=include_alternatives,
+        )
     except (OSError, ValueError, KeyError, TypeError):
         log.warning("가이드 검색 실패. 관찰 기록만 사용합니다.", exc_info=True)
         return []
@@ -100,7 +107,7 @@ def for_evaluation(signals):
     return items, allowed
 
 
-def for_improvement(issue, signals):
+def for_improvement(issue, signals, *, with_plan=False):
     """한 사람의 첫 행동 대신 여러 사람의 기록과 평가 근거를 함께 사용한다."""
     records = {}
     query_notes = []
@@ -128,22 +135,94 @@ def for_improvement(issue, signals):
         if len(records) >= REVIEW_GUIDE_CONTEXTS:
             break
     evidence = list(records.values())
-    targets = " ".join(
-        dict.fromkeys(
-            f"[{e['component']}] {e['target']}" if e["component"] else e["target"] for e in evidence
-        )
+    # 단서·조작·반응은 반드시 같은 관찰에서 와야 한다. 평가 인용도 예외가 아니다.
+    targets = [
+        f"[{e['component']}] {e['target']}" if e["component"] else e["target"] or ""
+        for e in evidence
+    ]
+    pool = search(
+        issue.title,
+        " ".join(dict.fromkeys(targets)),
+        "\n".join(query_notes),
+        REVIEW_CANDIDATES,
+        include_alternatives=True,
     )
-    notes = "\n".join(query_notes)
-    docs = search(issue.title, targets, notes, REVIEW_CANDIDATES)
-    unique = {doc.id: doc for doc in docs if applies(issue, doc)}
-    if (
-        issue.guideline
-        and applies(issue, issue.guideline)
-        and any(guide_scope.verified(issue.guideline, note, targets) for note in query_notes)
-    ):
-        ref = issue.guideline
-        unique = {ref.id: ref, **unique}
-    return evidence, list(unique.values())[:REVIEW_CANDIDATES]
+    if issue.guideline:
+        pool.insert(0, issue.guideline)
+    bound = {}
+    for doc in pool:
+        key = (doc.id, doc.excerpt)
+        if key in bound or not applies(issue, doc):
+            continue
+        paired = [
+            pos
+            for pos, (note, target) in enumerate(zip(query_notes, targets, strict=True), 1)
+            if note and guide_scope.verified(doc, note, target)
+        ]
+        if paired:
+            bound[key] = (doc, paired)
+    directions = guide_scope.align([d for d, _ in bound.values()])
+    choices = {}
+    for group in directions:
+        if group.conflict:
+            continue
+        # 원문은 문서당 한 문장만 전달한다. 다른 회사의 원문을 이어 붙이지 않는다.
+        doc = next((d for d in group.sources if d.id not in choices), None)
+        if doc is None:
+            continue
+        choices[doc.id] = (doc, group, bound[doc.id, doc.excerpt][1])
+        if len(choices) >= REVIEW_CANDIDATES:
+            break
+    if with_plan:
+        return evidence, choices
+    return evidence, [d for d, _, _ in choices.values()]
+
+
+def proposal_sources(issue, fix, signals):
+    """검증자가 선택할 수 있는 근거만 재검색한다. 자동으로 출처를 붙이지 않는다."""
+    draft = issue.model_copy(update={"fix": fix})
+    _, choices = for_improvement(issue, signals, with_plan=True)
+    result = {}
+    for _, group, _ in choices.values():
+        for doc in group.sources:
+            if applies(draft, doc, proposal=True) and citation(doc, doc.excerpt):
+                result.setdefault(doc.id, doc)
+                break
+    return list(result.values())
+
+
+def conditions(doc):
+    """인용문 뒤의 적용 조건·예외는 모델이 확인하되 인용문에는 합치지 않는다."""
+    if not doc:
+        return []
+    try:
+        originals, _ = guide_scope.catalogue(uiux_rag.get_index())
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    original = originals.get(doc.id)
+    if not original or not doc.excerpt or doc.excerpt not in original.excerpt:
+        return []
+    rest = original.excerpt.partition(doc.excerpt)[2].strip()
+    return [
+        line
+        for line in re.split(r"(?<=[.!?])\s+", rest)
+        if line.endswith(".")
+        and len(line) <= REVIEW_TEXT_LIMIT
+        and re.search(r"경우|때는|단,|제외|하지 않|할 수 없|해서는 안|되지 않|다만", line)
+        and not re.search(r"㏂|^[-•#]|피해야 할 사례", line)
+    ][:REVIEW_GUIDE_ALTERNATIVES]
+
+
+def prompt_choice(doc, group, positions):
+    return {
+        **prompt_ref(doc),
+        "principle": group.name,
+        "evidence_rows": positions,
+        "conditions": conditions(doc),
+        "related_sources": list(
+            dict.fromkeys(x.authority for x in group.sources if x.source != doc.source)
+        ),
+    }
 
 
 def prompt_ref(doc):

@@ -413,7 +413,12 @@ citation의 지시 내용과 steps의 실제 변경이 연결되는지 확인한
 기존 안내와 주제가 같다는 사실만으로 거절하지 않는다. 인용이 없어도 관찰 근거로 판정한다.
 다음 화면 예측에 대한 지침으로 현재 화면의 배치나 입력 검사를 정당화하지 않는다.
 선행 조건의 안내를 늦추거나 흐리게 하면 reject다. 미완료의 원인은 단정하지 않는다.
-제안은 적합하지만 인용한 출처가 내용을 뒷받침하지 못하면 remove_source를 선택한다."""
+제안은 적합하지만 인용한 출처가 내용을 뒷받침하지 못하면 remove_source를 선택한다.
+conditions는 같은 문서에 있는 적용 조건과 예외다. 인용문과 함께 대조한다.
+출처가 비어 있으면 source_options의 각 원문과 관찰, 실제 변경 단계를 독립적으로 검토한다.
+구체적인 변경 동작을 직접 뒷받침하는 원문 하나가 명확하면 그에 해당하는 accept:G번호를
+선택한다. 회사별 동작·수치·적용 조건이 다르거나 원문보다 범위가 넓으면 accept만 선택한다.
+accept는 기존 제안을 그대로 채택한다. 근거가 부족한 제안 자체는 reject한다."""
 
 
 def check_fixes(issues, fixes, signals):
@@ -421,8 +426,17 @@ def check_fixes(issues, fixes, signals):
     items = {f"F{n}": issue for n, issue in enumerate(issues, 1)}
     records = {}
     verdicts = {}
+    options = {}
     for key, issue in items.items():
         fix = fixes[issue.key]
+        options[key] = (
+            {}
+            if fix.reference
+            else {
+                f"accept:G{n}": ref
+                for n, ref in enumerate(review_guides.proposal_sources(issue, fix, signals), 1)
+            }
+        )
         records[key] = {
             "page": issue.label,
             "problem": issue.title,
@@ -437,8 +451,14 @@ def check_fixes(issues, fixes, signals):
             "retest": fix.retest,
             "citation": fix.reference.excerpt if fix.reference else "",
             "citation_scope": fix.reference.title if fix.reference else "",
+            "conditions": review_guides.conditions(fix.reference),
+            "source_options": {
+                code: {**review_guides.prompt_ref(ref), "conditions": review_guides.conditions(ref)}
+                for code, ref in options[key].items()
+            },
         }
         verdicts[key] = ["accept", "reject"] + (["remove_source"] if fix.reference else [])
+        verdicts[key].extend(options[key])
     schema = {
         "type": "object",
         "properties": {k: {"type": "string", "enum": v} for k, v in verdicts.items()},
@@ -464,6 +484,11 @@ def check_fixes(issues, fixes, signals):
     )
     if error := validate_verdicts(answer):
         raise LLMError(error)
+    for key, issue in items.items():
+        ref = options[key].get(answer[key])
+        if ref:
+            fixes[issue.key].reference = ref
+            answer[key] = "accept"
     return {issue.key: answer[k] for k, issue in items.items()}
 
 
@@ -503,6 +528,7 @@ def attach_fixes(review, issues, fixes, observed, signals):
     # 미검증 초안은 외부에 노출하지 않는다. 중간 실패도 이미 검증한 다른 묶음을 지우지 않는다.
     counts = Counter(review.audit_counts)
     if observed:
+        initially_cited = {key for key, fix in fixes.items() if fix.reference}
         verdicts = check_fixes(issues, fixes, signals)
     for issue in issues:
         fix = fixes[issue.key]
@@ -535,6 +561,8 @@ def attach_fixes(review, issues, fixes, observed, signals):
             if verdict == "remove_source":
                 fix.reference = None
                 counts["removed_fix_guides"] += 1
+            elif fix.reference and issue.key not in initially_cited:
+                counts["recovered_fix_guides"] += 1
             issue.fix_status = "accepted"
         issue.fix = fix
     review.audit_counts = dict(counts)

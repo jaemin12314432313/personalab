@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from app.core.config import GUIDE_POOL_FACTOR, REVIEW_GUIDE_EXCERPT
-from app.services import guide_matching
+from app.services import guide_alignment, guide_matching
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,8 @@ RULES = (
         "필수 구분",
         REQUIRED,
         r"필수 입력 항목과 선택 입력 항목을 명확하게 구분",
-        r"필수|선택 사항|선택 입력",
+        r"(?:필수|선택 사항|선택 입력).{0,32}(?:구분|표시|표기|별표|나눠|나누)|"
+        r"(?:구분|표시).{0,16}(?:필수 항목|필수 입력)",
     ),
     Rule(
         "필수 표시",
@@ -149,7 +150,8 @@ RULES = (
         r"선택값이 없을 때 Trigger에 표시되는 Placeholder",
         r"미선택|선택 전|기본 문구|안내 문구|선택.{0,14}(?:명시|표시|알려|보여|입력|적어|"
         r"제공)|플레이스홀더|placeholder|자리표시|"
-        r"(?:빈|비어 있|선택 전).{0,36}무엇을 고르는지.{0,10}보이게",
+        r"(?:빈|비어 있|선택 전).{0,36}무엇을 고르는지.{0,10}보이게|"
+        r"(?:비어 있|선택값이 없|선택 전).{0,44}선택[’'”].{0,28}(?:보이|드러나|표시)",
     ),
     Rule(
         "선택 항목 이름",
@@ -187,17 +189,75 @@ RULES = (
         "입력 이름",
         r"(?:칸|입력|항목).{0,20}(?:무엇|뜻|구분|예시|혼동|레이블|라벨|조건|필요성|"
         r"안내 부족)|(?:무엇|어떤 값|뭘).{0,12}(?:입력|적어|넣어)|비밀번호.{0,12}재입력",
-        r"모든 텍스트 입력 필드에는 레이블|플레이스홀더가 레이블이나 도움말의 대체",
-        r"레이블|라벨|항목명|필드명|입력칸.{0,14}이름|플레이스홀더",
+        r"모든 텍스트 입력 필드에는 레이블|모든 텍스트 영역에는 레이블",
+        r"레이블|라벨|항목명|필드명|입력칸.{0,14}이름",
+    ),
+    Rule(
+        "입력 이름 유지",
+        r"(?:예시|힌트|플레이스홀더|자리표시|안내 문구).{0,24}"
+        r"(?:사라|없어|가려|혼동|헷갈|구분|모르)|"
+        r"(?:입력|쓰|적).{0,15}(?:라벨|레이블|항목명|안내).{0,10}(?:사라|없어|가려)",
+        r"플레이스홀더가 레이블이나 도움말의 대체",
+        r"(?:레이블|라벨|항목명|필드명).{0,26}(?:유지|계속|고정|별도|따로|항상|남겨)|"
+        r"(?:별도|따로|고정|항상).{0,16}(?:레이블|라벨|항목명|필드명)",
+    ),
+    Rule(
+        "선택 후 이름 유지",
+        r"(?:선택한|선택값|선택 후|고른|선택하고).{0,28}(?:무슨|뜻|무엇|역할|어떤 값|헷갈|구분)",
+        r"Trigger의 Placeholder로 Field의 Label을 대체할 수 없",
+        r"(?:레이블|라벨|항목명|필드명).{0,22}(?:유지|별도|계속|고정|남겨|항상)",
+    ),
+    Rule(
+        "입력 길이 한도",
+        r"(?:글자|글씨|문자|입력).{0,16}(?:몇 자|몇자|자 수|글자수|글자 수|제한|최대 길이)|"
+        r"몇 자까지",
+        r"입력 가능한 글자 수에 제한이 있는 경우 사용자에게 글자 수 정보를 제공",
+        r"(?:글자 수|글자수|최대.{0,6}자|남은 글자|입력 한도).{0,22}(?:표시|제공|알려|보여|안내)",
+    ),
+    Rule(
+        "선택 즉시 제출 방지",
+        r"(?:셀렉트|선택|고르|골랐|바꾸).{0,24}(?:자동|바로|곧바로|즉시).{0,10}(?:제출|전송)",
+        r"셀렉트의 값을 변경하였을 때 폼이 제출되어서는 안 된다",
+        r"(?:별도|따로|명시적|직접|확정).{0,25}(?:제출|전송|확인 버튼)|"
+        r"(?:제출|전송|확인) 버튼.{0,15}(?:누른|눌렀|클릭|선택)",
     ),
     Rule(
         "사전 도움",
         r"(?:등록|신청|진행|시작|설정|제출).{0,42}(?:어디서|어디로|어디부터|무엇부터|뭘 먼저|"
         r"먼저 해야|다음 순서|다음에 뭘|뭐를 먼저|순서가|다음 조작).{0,25}"
-        r"(?:모르|헷갈|어렵|어려|막혔|보이지 않|불분명|혼란|확실하지 않)",
+        r"(?:모르|헷갈|어렵|어려|막혔|보이지 않|불분명|혼란|확실하지 않|한 번 더 눌러)|"
+        r"(?:먼저|사전).{0,24}(?:해야|필요).{0,18}(?:알아차|알기 어렵|몰랐|늦게 알|헷갈)",
         r"사용자가 문제에 직면하기 전에 필요한 도움을 받을 수 있도록",
         r"(?:시작|진행|입력|등록|신청|제출|버튼|항목|화면).{0,30}(?:전에|옆|아래|위에|상단|먼저)"
-        r".{0,32}(?:도움말|설명|안내|해야 할|알려|보여)",
+        r".{0,32}(?:도움말|설명|안내|해야 할|알려|보여)|"
+        r"(?:위에|아래에|옆에|문구에|상단에).{0,38}(?:먼저|필요|불가한 이유).{0,30}"
+        r"(?:보이|보여|안내|알려|드러내)",
+    ),
+    Rule(
+        "진행 상황",
+        r"(?:로딩|불러오|처리 중|전송 중|업로드 중).{0,24}"
+        r"(?:기다|오래|끝나|언제|멈춘|멈췄|진행률|진행 상황)",
+        r"로딩이 진행 중임을 지속적으로 알리고",
+        r"(?:진행률|진행 상황|진행 표시|로딩 상태|진행 바).{0,20}(?:보여|제공|표시|알려)",
+    ),
+    Rule(
+        "로딩 실패 복구",
+        r"(?:로딩|불러오|불러올).{0,20}(?:실패|오류|에러|수 없)",
+        r"로딩에 실패한 경우, 사용자에게 무엇이 잘못되었는지",
+        r"(?:실패|오류|원인|이유).{0,42}(?:다시 시도|재시도|해결|다음 행동|대안)",
+    ),
+    Rule(
+        "쉬운 용어",
+        r"(?:전문 용어|전문용어|업계 용어|생소한 표현|어려운 용어|낯선 용어)|"
+        r"(?:단어|용어|약어).{0,20}(?:생소|어렵|이해가 안|뜻을 모르)",
+        r"전문 용어를 최대한 줄여",
+        r"(?:쉬운|쉽게|일상|풀어|익숙한).{0,24}(?:바꿔|설명|표현|적어|교체|작성)",
+    ),
+    Rule(
+        "토스트 중요도",
+        r"(?:토스트|잠깐 뜨는 알림|잠시 뜨는 안내).{0,26}(?:놓치|놓쳤|사라|지나|못 봤)",
+        r"메시지의 중요도에 따라 토스트 타입을 선택",
+        r"(?:중요한|놓치면|필수|중요도).{0,28}(?:강조|고정|유지|표시|눈에 띄)",
     ),
     Rule(
         "경로 예고",
@@ -253,7 +313,7 @@ RULES = (
         "크기",
         r"글자|글씨|폰트|글꼴|(?:안내|표시|문구).{0,9}작[게아음]",
         r"계층에 맞는 글자 크기|글자 크기.{0,18}작게",
-        r"글자|글씨|폰트|글꼴|텍스트 크기",
+        r"글자|글씨|폰트|글꼴|텍스트 크기|(?:라벨|레이블|문구).{0,10}(?:크게|키워|확대)",
     ),
 )
 
@@ -285,9 +345,16 @@ def intents(note: str) -> tuple[str, ...]:
         )
     if re.search(r"(?<!\d)0(?:개|건|명|으로|이|인|만|\))|빈 목록|아직.{0,8}(?:전|안 된)", note):
         found = tuple(n for n in found if n != "처리 결과")
+    if "로딩 실패 복구" in found:
+        return ("로딩 실패 복구",)
     if "오류 피드백" in found:
         found = tuple(n for n in found if n != "처리 결과")
-    if re.search(r"글자|글씨|글꼴|폰트|안내.{0,6}작[게아음]", note) and "크기" in found:
+    if (
+        re.search(r"글자|글씨|글꼴|폰트|(?:안내|표시|문구).{0,6}작[게아음]", note)
+        and "크기" in found
+    ):
+        if "입력 길이 한도" in found:
+            return ("입력 길이 한도",)
         return tuple(n for n in found if n in {"색상 구분", "크기"})
     if "입력 목적" in found:
         return ("입력 목적",)
@@ -384,6 +451,18 @@ def _traits(text, terms):
     return {word for word in terms if re.search(r"(?<![가-힣])" + re.escape(word), text)}
 
 
+def explicit_topic(doc):
+    components = _traits(doc.title, COMPONENTS)
+    facets = _traits(doc.excerpt, FACETS)
+    if components and facets:
+        return " · ".join(sorted(components) + sorted(facets))
+    return doc.title
+
+
+def align(docs):
+    return guide_alignment.plan(docs, RULES, explicit_topic)
+
+
 def _parallel(doc, note, steps=()):
     """순위만으로 인용하지 않고 한 문장에서 제어 종류와 쟁점을 모두 확인한다."""
     if not INSTRUCTION.search(doc.excerpt) or "피해야 할 사례" in doc.excerpt:
@@ -413,12 +492,10 @@ def explicit_candidates(index, note, element, limit):
         ref = doc.model_copy(update={"excerpt": re.sub(r"^\d{2}\s+", "", first)})
         if _parallel(ref, note):
             result.append(ref)
-            if len(result) == limit:
-                break
     return result
 
 
-def retrieve(index, ranked, element, notes, limit):
+def retrieve(index, ranked, element, notes, limit, *, include_alternatives=False):
     """공통 주제의 원문을 먼저 찾고, 동일 적용 조건 안에서 검색 순위를 활용한다."""
     if limit <= 0:
         return []
@@ -428,14 +505,13 @@ def retrieve(index, ranked, element, notes, limit):
     observed = {line: intents(line) for line in texts}
     names = {name for topics in observed.values() for name in topics}
     positions = {d.id: i for i, d in enumerate(ranked)}
-    selected = {}
+    selected = []
     for line in texts:
         if "오류 위치" in observed[line]:
             continue
         for candidate in explicit_candidates(index, line, element, limit):
-            selected.setdefault(candidate.id, candidate)
-            if len(selected) == limit:
-                return list(selected.values())
+            if guide_alignment.in_scope(candidate, f"{element} {line}"):
+                selected.append(candidate)
     for rule in RULES:
         if rule.name not in names:
             continue
@@ -444,15 +520,16 @@ def retrieve(index, ranked, element, notes, limit):
             if not any(
                 rule.name in observed[line]
                 and guide_matching.compatible(doc.title, f"{element} {line}")
+                and guide_alignment.in_scope(doc, f"{element} {line}")
                 for line in texts
             ):
                 continue
-            if doc.id not in selected:
-                selected[doc.id] = doc
-                break
-        if len(selected) >= limit:
-            break
-    return list(selected.values())
+            selected.append(doc)
+    # 먼저 상충 여부를 확인한다. 한 회사의 문서가 먼저 검색됐다는 이유로 채택하지 않는다.
+    if include_alternatives:
+        return selected
+    plans = [p for p in align(selected) if not p.conflict]
+    return [p.sources[0] for p in plans][:limit]
 
 
 def verified(ref, note: str, element: str = "", steps=()) -> bool:
@@ -470,6 +547,10 @@ def verified(ref, note: str, element: str = "", steps=()) -> bool:
         return False
     if not guide_matching.compatible(doc.title, f"{element} {note}"):
         return False
+    if not guide_alignment.in_scope(ref, f"{element} {note}"):
+        return False
+    if not guide_alignment.supported_terms(ref, steps):
+        return False
     names = intents(note)
     if "오류 위치" not in names and _parallel(ref, note, steps):
         first = re.split(r"(?<=[.!?])\s+", doc.excerpt, maxsplit=1)[0]
@@ -485,6 +566,8 @@ def verified(ref, note: str, element: str = "", steps=()) -> bool:
             for d in groups[rule.name]
         ):
             continue
+        if guide_alignment.contradicts(rule.name, steps):
+            return False
         if not steps:
             return True
         for step in steps:
@@ -493,7 +576,7 @@ def verified(ref, note: str, element: str = "", steps=()) -> bool:
                 continue
             # 동일한 낱말을 포함해도 지침을 반대로 적용하는 변경은 기각한다.
             if rule.name != "입력 보존" and re.search(
-                r"하지 (?:않|말|마)|하지마|없애|제거|삭제|숨기|생략", step[change.start() :]
+                r"하지\s*(?:않|말|마)|없애|제거|삭제|숨기|생략", step[change.start() :]
             ):
                 continue
             return True
