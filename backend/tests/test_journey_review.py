@@ -81,6 +81,9 @@ def test_journey_requires_same_person_later_action_and_rejects_duplicate(monkeyp
         paths = json.loads(content[0])["paths"]
         assert [r["screen"] for r in paths[0]] == ["A", "B", "A"]
         assert len(paths[0][0]["notes"]) == 2
+        assert paths[0][0]["next_action_id"] == "P1T2"
+        assert "next_action_id" not in paths[0][-1]
+        assert schema["properties"]["links"]["maxItems"] == len(paths) * 2
         assert check(response(later="P2T3"))
         assert check(response(later="P1T1"))
         assert check(response(anchor="P1T2"))

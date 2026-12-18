@@ -276,6 +276,13 @@ def select(items, answer, signals, stats, used=None, pending=None):
             continue
         issue = original.model_copy(deep=True)
         issue.evidence = [original.evidence[n - 1] for n in selected]
+        # 버튼 이름 속 '완료'는 저장 결과가 아니다. 실제 오류 기록과 일치할 때만
+        # 시점을 바로잡고, 성공한 뒤의 불편과 혼동하지 않도록 한다.
+        if all(
+            signals[signal_id(e)].previous_validation or signals[signal_id(e)].validation_after
+            for e in issue.evidence
+        ):
+            issue.title = re.sub(r"등록\s*(?:완료\s*)?후", "등록 시도 후", issue.title)
         if issue.guideline and (
             not row["assessment_ok"] or not review_guides.applies(issue, issue.guideline)
         ):
@@ -402,6 +409,8 @@ observed는 당시 보인 안내·요소와 같은 사람의 다음 행동이다
 citation_scope의 컴포넌트와 적용 조건을 확인한다.
 citation의 지시 내용과 steps의 실제 변경이 연결되는지 확인한다.
 단어만 유사하거나 다른 화면·조작의 규칙이면 연결하지 않는다.
+기존 문구의 위치·기능·표현을 구체적으로 바꾸고 재시도 결과를 확인할 수 있다면,
+기존 안내와 주제가 같다는 사실만으로 거절하지 않는다. 인용이 없어도 관찰 근거로 판정한다.
 다음 화면 예측에 대한 지침으로 현재 화면의 배치나 입력 검사를 정당화하지 않는다.
 선행 조건의 안내를 늦추거나 흐리게 하면 reject다. 미완료의 원인은 단정하지 않는다.
 제안은 적합하지만 인용한 출처가 내용을 뒷받침하지 못하면 remove_source를 선택한다."""
@@ -478,11 +487,15 @@ def repeats_existing_notice(issue, fix):
 
 def needs_recheck(issue, signals):
     """제출 후 미완료는 재검토 사유이지, 해당 반응이 원인이라는 판단은 아니다."""
-    return issue.fix_status == "withheld" and any(
-        e.action == "abandon"
-        or e.severity == "blocking"
-        or signals[signal_id(e)].unfinished_submission
-        for e in issue.evidence
+    return issue.fix_status == "withheld" and (
+        issue.priority == "우선 수정"
+        or any(
+            e.action == "abandon"
+            or e.severity == "blocking"
+            or signals[signal_id(e)].unfinished_submission
+            or signals[signal_id(e)].previous_validation
+            for e in issue.evidence
+        )
     )
 
 

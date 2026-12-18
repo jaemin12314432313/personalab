@@ -45,11 +45,26 @@ def evidence_gap(issue, signal, note):
     """관찰은 남기되 확인되지 않은 범위와 인과관계는 개선 후보에서 보류한다."""
     title = issue.title
     if (
-        re.search(r"(?:확인\s*칸|재입력).{0,12}비어", note)
-        and re.search(r"아직.{0,14}(?:가입|완료|끝내|다음).{0,12}못", note)
-        and not re.search(r"헷갈|모르|불편|어려|번거|불명|혼동|무엇|왜", note)
+        re.search(r"(?:칸|재입력|항목|필드).{0,12}비어", note)
+        and re.search(
+            r"아직.{0,14}(?:가입|완료|끝내|다음|제출|저장).{0,12}(?:못|수 없)|입력이 더 필요",
+            note,
+        )
+        and not re.search(
+            r"헷갈|모르|불편|어려|번거|불명|혼동|무엇|왜|입력했|채웠|사라|지워|계속|다시|오류",
+            note,
+        )
     ):
         return "미입력 상태만 확인됨"
+    if not re.search(
+        r"헷갈|모르|불편|어려|번거|불명|혼동|무엇|왜|어디|어렵|막혀|못 찾|안 보|보이지 않"
+        r"|다시|돌아|모호|늦게|작아|놓쳤|확실하지|답답|필요한지",
+        note,
+    ):
+        if re.search(r"(?:대신|대체).{0,32}(?:바로 보|바로 알|분명|명확)", note):
+            return "대체 경로를 인지한 기록"
+        if re.search(r"먼저.{0,20}(?:확인|입력|설정).{0,15}(?:안내|뜻으로 읽)", note):
+            return "선행 절차 인지 외의 어려움 미확인"
     if re.search(r"떠오를 수|실수할 수|잘못 누를 수도", note) and not re.search(
         r"잘못 눌렀|되돌아|헷갈렸|다시 찾았", note
     ):
@@ -66,6 +81,13 @@ def evidence_gap(issue, signal, note):
     ):
         return "최초 등록 요청 전 관찰"
     # 제출이 거절된 뒤의 빈 목록은 저장 후 반영 지연의 근거가 아니다.
+    if (
+        getattr(signal, "saved_before", None) is False
+        and getattr(signal, "previous_validation", "")
+        and re.search(r"0\s*개|빈 목록|등록된 상품이 없", note)
+        and re.search(r"결과|반영|저장|완료", title)
+    ):
+        return "입력 오류 뒤의 목록으로 저장 결과를 판단할 수 없음"
     if (
         getattr(signal, "saved_before", None) is False
         and re.search(r"0개|등록\s*상품\s*수|저장.{0,8}반영", title)

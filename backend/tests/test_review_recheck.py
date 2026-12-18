@@ -63,6 +63,9 @@ def test_retry_still_requires_independent_acceptance(monkeypatch):
     issue = review.issues[0]
     issue.fix_status = "withheld"
     review.audit_counts = {"fix_checked": 1, "fix_withheld": 1}
+    issue.priority = "우선 수정"
+    assert review_audit.needs_recheck(issue, signals)
+    issue.priority = "개선 권장"
     assert not review_audit.needs_recheck(issue, signals)
     signals[signal_id(issue.evidence[0])].unfinished_submission = True
     assert review_audit.needs_recheck(issue, signals)
@@ -103,6 +106,7 @@ def test_edit_location_does_not_imply_a_validation_error():
 def test_abandon_is_reviewed_even_before_submission():
     review, signals = fixture()
     issue = review.issues[0]
+    issue.priority = "추가 검토"
     issue.fix_status = "withheld"
     row = issue.evidence[0]
     signal = signals[signal_id(row)]
@@ -112,4 +116,56 @@ def test_abandon_is_reviewed_even_before_submission():
     assert review_audit.needs_recheck(issue, signals)
     assert evidence_rules.evidence_gap(
         issue, signal, "비밀번호 확인 칸이 비어 있어서 아직 가입을 끝내지 못한다."
+    )
+    assert evidence_rules.evidence_gap(
+        issue, signal, "휴대폰 번호 칸만 비어 있어서 마지막 입력이 더 필요해 보인다."
+    )
+    assert not evidence_rules.evidence_gap(
+        issue, signal, "이미 입력했는데 전화번호 칸이 비어 있어서 아직 가입을 끝내지 못한다."
+    )
+
+
+def test_advance_help_and_error_identification_have_distinct_support():
+    from app.services import guide_scope
+
+    note = "상품 등록 전에 어떤 일을 먼저 해야 하는지 헷갈린다."
+    docs = review_guides.search("", "상품 등록", note, 4)
+    help_doc = next(d for d in docs if d.id == "KRDS-0601")
+    assert guide_scope.verified(help_doc, note, steps=["등록 시작 전에 필요한 절차를 안내한다."])
+    assert not guide_scope.verified(help_doc, note, steps=["버튼을 아래로 옮긴다."])
+    invalid = "필수 정보를 입력하라고만 나와서 무엇이 빠졌는지 모르겠다."
+    error_doc = next(d for d in review_guides.search("", "저장", invalid, 4) if d.id == "KRDS-0676")
+    assert guide_scope.verified(error_doc, invalid, steps=["누락된 항목 이름을 표시한다."])
+    assert not guide_scope.verified(error_doc, invalid, steps=["버튼 색상만 바꾼다."])
+
+
+def test_alternative_path_and_plain_prerequisites_need_actual_friction():
+    review, signals = fixture()
+    issue = review.issues[0]
+    signal = signals[signal_id(issue.evidence[0])]
+    for note in (
+        "카메라 불가 안내가 떠서 촬영 대신 사진을 불러와야 한다는 점이 바로 보입니다.",
+        "점포 정보를 먼저 확인해야 한다는 뜻으로 읽혔다.",
+        "휴대폰 번호 칸이 비어 있어서 아직 제출을 못 하게 보입니다.",
+    ):
+        assert evidence_rules.evidence_gap(issue, signal, note)
+    assert not evidence_rules.evidence_gap(
+        issue, signal, "점포 위치를 먼저 입력하라는 안내가 보이지만 어디로 가야 할지 모르겠다."
+    )
+
+
+def test_rejected_submit_does_not_prove_a_delayed_list():
+    review, signals = fixture()
+    issue = review.issues[0]
+    signal = signals[signal_id(issue.evidence[0])]
+    signal.saved_before = False
+    signal.previous_validation = "필수 정보를 입력해 주세요."
+    issue.title = "상품 등록 후 결과가 바로 안 보임"
+    note = "버튼을 눌렀는데 등록된 상품이 0개라서 저장이 안 된 것처럼 보였다."
+    assert "입력 오류 뒤의 목록" in evidence_rules.evidence_gap(issue, signal, note)
+    issue.title = "등록 시도 후 필수항목 식별 어려움"
+    assert not evidence_rules.evidence_gap(
+        issue,
+        signal,
+        "등록을 눌렀는데 필수 정보를 입력하라고만 안내해 어느 칸이 비었는지 모르겠다.",
     )

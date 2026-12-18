@@ -13,6 +13,9 @@ SUCCESS = re.compile(r"상품(?:이|을)?\s*(?:등록|저장)(?:이)?\s*(?:되�
 DETAIL = re.compile(r"(.+?)\s+상품\s*상세$")
 COUNT = re.compile(r"등록\s*상품\s*\((\d+)\)")
 SCAN = re.compile(r"""['‘“"](.+?)['’”"]\s*AI\s*스캔\s*완료""")
+PHOTO_ENTRY = re.compile(
+    r"(?:클릭|탭|눌러).{0,12}(?:스캔|촬영)|(?:사진|이미지)\s*(?:불러오기|첨부|업로드|추가)$"
+)
 MISSING = re.compile(
     r"(영업\s*시간|전화\s*번호|연락처|점포\s*위치)\s*(?:미등록|미입력|미설정|없음)"
 )
@@ -190,6 +193,7 @@ class SellerVisit:
         self.existing = set()
         self.scanned_name = ""
         self.registration_context = {}
+        self.photo_entry_seen = False
 
     @property
     def pending(self):
@@ -331,6 +335,21 @@ class SellerVisit:
 
     def _recall_registration(self, controls, messages, info):
         """장시간 설정을 바꿔도 앞서 직접 본 등록 메뉴와 그때의 안내는 유지한다."""
+        # 첨부 이력은 현재 폼 상태와 별개다. 설정을 다녀오면 새 양식이 열릴 수 있다.
+        entries = [
+            e["text"].splitlines()[0].strip()
+            for e in controls
+            if e.get("text") and e.get("kind") not in ("input", "textarea", "select")
+        ]
+        entry = next((label for label in entries if PHOTO_ENTRY.search(label)), "")
+        if entry:
+            self.photo_entry_seen = True
+        if self.photo_entry_seen:
+            info["사진 시작 영역"] = "지금 보임" if entry else "이전에 봄 · 현재 보이지 않음"
+            if entry and self.attached:
+                info["사진 상태"] = "이전에 첨부함 · 현재 양식에 남아 있는지는 미확인"
+            elif not self.attached:
+                info["사진 상태"] = "아직 첨부하지 않음"
         names = [
             e.get("text", "").strip().split("\n")[0]
             for e in controls
@@ -340,8 +359,14 @@ class SellerVisit:
             (n for n in names if re.fullmatch(r"(?:점포|새|신규|판매)?\s*상품\s*등록(?:하기)?", n)),
             "",
         )
+        if not offered and (
+            entry or any(re.search(r"상품을?\s*등록할 수 없", m) for m in messages)
+        ):
+            # 상품 상세 조회에서 보이는 '상품 정보' 탭만으로 등록 경로를 추론하지 않는다.
+            offered = next((n for n in names if n in ("상품 정보", "상품 관리")), "")
         if offered:
-            self.registration_context = {"이전에 본 메뉴": offered}
+            if self.registration_context.get("이전에 본 메뉴") != offered:
+                self.registration_context = {"이전에 본 메뉴": offered}
             # 함께 보인 메뉴를 이전 화면의 경로로 단정하지 않는다.
             nearby = [n for n in names if n in ("홈", "내 정보", "마이페이지", "메인", "뒤로")]
             if nearby:
@@ -358,9 +383,8 @@ class SellerVisit:
                 self.registration_context["그때 안내에 나온 항목"] = prerequisites
                 if any(re.search(r"(?:전화번호|연락처)\s*또는\s*영업시간", m) for m in messages):
                     self.registration_context["안내에 표시된 대안"] = "전화번호 또는 영업시간"
-        if not self.registration_context:
-            return
-        info["상품 등록 화면 기억"] = self.registration_context
+        if self.registration_context:
+            info["상품 등록 화면 기억"] = self.registration_context
         fields = [
             e["id"]
             for e in controls
@@ -377,6 +401,8 @@ class SellerVisit:
         ]
         if time_fields:
             info["현재 선택 전인 시간 항목"] = time_fields
+        if "사진 상태" in info:
+            return
         if self.attached:
             info["사진 상태"] = "첨부함 · 분석 결과와 저장 여부는 별도로 확인"
         elif any(re.search(r"스캔|촬영|사진 불러오기", n) for n in names):
@@ -406,7 +432,8 @@ class SellerVisit:
             self.validation_pending = not self.saved and (
                 any(e.get("invalid_focus") for e in screen["elements"])
                 or any(
-                    re.search("입력해|필수|선택해|먼저|실패", msg) and not SUCCESS.search(msg)
+                    re.search(r"입력해|필수|선택해|먼저|실패|확인한\s*후\s*이용", msg)
+                    and not SUCCESS.search(msg)
                     for msg in last.get("browser_alerts", [])
                 )
             )
@@ -503,7 +530,7 @@ class SellerVisit:
             elif self.submitted:
                 facts.append("등록 시도 · 저장 결과 미확인")
             else:
-                facts.append("상품 등록 미확인")
+                facts.append("상품 등록 미확인 · 등록 요청 전")
                 if self.missing:
                     facts.append("미등록 표시 확인 " + ", ".join(sorted(self.missing)))
                 elif self.prerequisite:
