@@ -376,6 +376,9 @@ observed는 당시 보인 안내·요소와 같은 사람의 다음 행동이다
 가정한 원인이나 효과를 사실로 단정하거나 다른 기능을 바꾸는 제안은 거절한다.
 실행기 한계나 환경 장애를 제품 문제로 단정하지 않는다. 반복·미체크 신호만 있으면
 확인할 점을 제안하되 오류라고 확정할 수 없다. 적합하면 accept, 아니면 reject를 선택한다.
+citation_scope의 컴포넌트와 적용 조건을 확인한다.
+citation의 지시 내용과 steps의 실제 변경이 연결되는지 확인한다.
+단어만 유사하거나 다른 화면·조작의 규칙이면 연결하지 않는다.
 제안은 적합하지만 인용한 출처가 내용을 뒷받침하지 못하면 remove_source를 선택한다."""
 
 
@@ -399,6 +402,7 @@ def check_fixes(issues, fixes, signals):
             "steps": fix.steps,
             "retest": fix.retest,
             "citation": fix.reference.excerpt if fix.reference else "",
+            "citation_scope": fix.reference.title if fix.reference else "",
         }
         verdicts[key] = ["accept", "reject"] + (["remove_source"] if fix.reference else [])
     schema = {

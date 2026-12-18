@@ -320,7 +320,7 @@ OBS_SEVERITIES: tuple[str, ...] = (
     "blocking",
 )  # blocking: 이 사람이라면 여기서 그만둘 만한 수준
 PROMPT_REVISION = "act-2026-12-18.14"
-REVIEW_REVISION = "ux-review-19"
+REVIEW_REVISION = "ux-review-21"
 # 가상 위치가 있는 한국 시장 방문에서 멀리 떨어진 지도 선택을 구분하는 범위.
 MARKET_LOCATION_RADIUS_KM = 5
 EARTH_RADIUS_KM = 6371
@@ -340,6 +340,11 @@ REVIEW_TEXT_LIMIT = 160
 REVIEW_MAX_ELEMENTS = 24
 REVIEW_MIN_QUOTE = 10
 REVIEW_CANDIDATES = 4
+GUIDE_HEAD_CHARS = 110
+GUIDE_BODY_WEIGHT = 0.65
+GUIDE_TITLE_WEIGHT = 2.0
+GUIDE_LEXICAL_WEIGHT = 0.48
+GUIDE_SOURCE_BONUS = 0.08
 REVIEW_PRINCIPLES = {
     "5.1": "과제 적합성",
     "5.2": "정보 명확성",

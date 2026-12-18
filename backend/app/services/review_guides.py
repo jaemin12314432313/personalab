@@ -2,7 +2,7 @@
 
 import logging
 import re
-from itertools import zip_longest
+from itertools import islice, zip_longest
 
 from app.core.config import (
     REVIEW_CANDIDATES,
@@ -13,7 +13,7 @@ from app.core.config import (
     REVIEW_MIN_QUOTE,
     REVIEW_TEXT_LIMIT,
 )
-from app.services import uiux_rag
+from app.services import guide_matching, uiux_rag
 from app.services.review_signals import signal_id
 
 log = logging.getLogger(__name__)
@@ -25,6 +25,11 @@ def search(title, element, notes, limit):
     except (OSError, ValueError, KeyError, TypeError):
         log.warning("가이드 검색 실패. 관찰 기록만 사용합니다.", exc_info=True)
         return []
+
+
+def _target(text, signal):
+    component = getattr(signal, "component", "")
+    return f"[{component}] {text}" if component else text
 
 
 def for_evaluation(signals):
@@ -43,13 +48,19 @@ def for_evaluation(signals):
             if not note:
                 continue
             topic = uiux_rag.review_topic(note)
-            key = (s.page, s.ref.element or "", observation["dimension"], topic or note)
+            target = _target(s.ref.element or "", s)
+            key = (s.page, target, observation["dimension"], topic or note)
             codes, texts = groups.setdefault(key, ([], []))
             codes.append(code)
             if note not in texts and len(texts) < REVIEW_GUIDE_CONTEXTS:
                 texts.append(note)
+    # 쿼리 수를 제한하기 전에 화면별로 한 그룹씩 순환한다.
+    by_page = {}
+    for key, value in groups.items():
+        by_page.setdefault(key[0], []).append((key, value))
+    ordered = (item for batch in zip_longest(*by_page.values()) for item in batch if item)
     results = []
-    for (_, target, _, _), (codes, notes) in list(groups.items())[:REVIEW_GUIDE_QUERIES]:
+    for (_, target, _, _), (codes, notes) in islice(ordered, REVIEW_GUIDE_QUERIES):
         docs = search("", target, " ".join(notes), REVIEW_GUIDE_ALTERNATIVES)
         results.append([(doc, codes) for doc in docs])
     items = {}
@@ -81,6 +92,7 @@ def for_improvement(issue, signals):
         if key not in records:
             records[key] = {
                 "target": target,
+                "component": getattr(signal, "component", ""),
                 "action_target": e.target,
                 "dimension": e.dimension,
                 "note": e.note[:REVIEW_TEXT_LIMIT],
@@ -89,11 +101,15 @@ def for_improvement(issue, signals):
         if len(records) >= REVIEW_GUIDE_CONTEXTS:
             break
     evidence = list(records.values())
-    targets = " ".join(dict.fromkeys(e["target"] for e in evidence))
+    targets = " ".join(
+        dict.fromkeys(
+            f"[{e['component']}] {e['target']}" if e["component"] else e["target"] for e in evidence
+        )
+    )
     notes = " ".join(e["note"] for e in evidence)
     docs = search(issue.title, targets, notes, REVIEW_CANDIDATES)
     unique = {doc.id: doc for doc in docs}
-    if issue.guideline:
+    if issue.guideline and applies(issue, issue.guideline):
         ref = issue.guideline
         unique = {ref.id: ref, **unique}
     return evidence, list(unique.values())[:REVIEW_CANDIDATES]
@@ -104,9 +120,20 @@ def prompt_ref(doc):
 
 
 def citation(doc, quote):
-    if not doc or len(quote) < REVIEW_MIN_QUOTE or quote not in doc.excerpt:
+    if not doc or not quote:
         return None
-    return doc.model_copy(update={"excerpt": quote})
+    # PDF의 줄 바꿈은 무시하되, 출력은 원문에서 해당 구간만 가져온다.
+    cleaned = " ".join(quote.split())
+    if len(cleaned) < REVIEW_MIN_QUOTE or cleaned.endswith("…"):
+        return None
+    match = re.search(r"\s+".join(map(re.escape, cleaned.split())), doc.excerpt)
+    if not match:
+        return None
+    # 금지 문구가 중간에 잘려 반대 의미가 되는 경우를 거른다.
+    tail = doc.excerpt[match.end() :].lstrip()
+    if re.match(r"(?:(?:하|되)?지\s*(?:않|말|마|못)|해서는\s*안|할\s*수\s*없|을\s*제외)", tail):
+        return None
+    return doc.model_copy(update={"excerpt": match.group()})
 
 
 # 서로 다른 절차에만 적용되는 지침은 문구가 실제 원문이어도 근거로 사용하지 않는다.
@@ -133,7 +160,10 @@ CONTEXT_RULES = (
 def applies(issue, ref, *, proposal=False):
     if not ref:
         return False
-    context = " ".join([issue.title, *(e.note for e in issue.evidence)])
+    context = " ".join([issue.title, issue.element or "", *(e.note for e in issue.evidence)])
+    # 제안에 새로 쓴 단어로 원래 관찰과 무관한 지침의 적용 범위를 넓히지 않는다.
+    if getattr(ref, "title", "") and not guide_matching.compatible(ref.title, context):
+        return False
     if proposal and issue.fix:
         context += " " + " ".join([issue.fix.change, *issue.fix.steps])
     return applies_to_text(context, ref, issue.title)

@@ -39,10 +39,13 @@ class Signal:
     submitted_before: bool | None = None
     validation_after: bool = False
     saved_before: bool | None = None
+    component: str = ""
 
     def context(self):
         return {
             "icon_only": self.icon_only,
+            "component": self.component,
+            "saved_before": self.saved_before,
             "submitted_before": self.submitted_before,
             "validation_after": self.validation_after,
             "visible_notices": self.ref.visible_notices,
@@ -94,6 +97,29 @@ class Signal:
         if self.ref.element is not None:
             return [self.ref.element] if self.ref.element in self.controls else []
         return list(dict.fromkeys(self.controls))
+
+
+def component_for(controls, element):
+    """동일한 문구의 요소가 여러 종류이면 입력 방식을 추측하지 않는다."""
+    if not element:
+        return ""
+    names = {
+        "select": "선택 목록",
+        "textarea": "텍스트 영역",
+        "input": "입력 필드",
+        "checkbox": "체크박스",
+        "radio": "라디오 버튼",
+        "button": "버튼",
+        "a": "링크",
+    }
+    kinds = {
+        names.get(c.get("type"))
+        if c.get("type") in ("checkbox", "radio")
+        else names.get(c.get("kind"), "")
+        for c in controls
+        if c.get("in_view", True) and c.get("text") == element
+    }
+    return next(iter(kinds)) if len(kinds) == 1 else ""
 
 
 def signal_id(ref):
@@ -301,6 +327,7 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                         for c in controls
                         if c.get("in_view", True)
                     ),
+                    component=component_for(controls, ref.element),
                     submitted_before=(facts.get("task_checks") or {}).get("등록 요청"),
                     saved_before=(facts.get("task_checks") or {}).get("상품 저장"),
                     validation_after=any(

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from app.core.config import REVIEW_CANDIDATES, REVIEW_GUIDE_EXCERPT
 from app.schemas.report import PersonaResultOut, RagGuidelineRef, RagPrescriptionOut
+from app.services import guide_matching
 
 CORPUS_PATH = Path(__file__).resolve().parents[1] / "data" / "uiux_rag_corpus.json"
 TOKEN_RE = re.compile(r"[가-힣]{2,}|[a-zA-Z0-9]{2,}")
@@ -80,8 +81,10 @@ def _tokenize(text: str) -> list[str]:
 
 def design_material(chunk: dict) -> bool:
     """가이드 원본은 보존하고 배포·연동 문서는 검색에서 제외한다."""
-    if chunk.get("source") == "toss" and "/design/" not in chunk.get("url", ""):
-        return False
+    if chunk.get("source") == "toss":
+        url = chunk.get("url", "")
+        if "/design/" not in url and not url.endswith("/8-writing-principles-of-toss"):
+            return False
     return not re.search(
         r"\bSDK\b|\bAPI\b|콘솔 설정|설치 방법|개발 환경|출시 검수",
         chunk.get("title", "") + " " + chunk.get("content", ""),
@@ -175,7 +178,9 @@ def review_topic(query):
 
 def issue_candidates(title, element, reason, limit):
     """UI 문제 내용과 본문이 겹치는 후보만 남긴다. 출처 선택은 다음 단계에서 한다."""
-    query = f"{title} {element} {reason}"
+    if limit <= 0:
+        return []
+    context = query = f"{title} {element} {reason}"
     terms = set(_tokenize(query)) - {
         "사용",
         "사용자",
@@ -203,10 +208,43 @@ def issue_candidates(title, element, reason, limit):
     candidates = get_index().search(
         query, top_k=max(REVIEW_CANDIDATES, limit) * 8, diversify_sources=False
     )
+    vector = guide_matching.concepts(title, element, reason)
+    # 검색 결과, 개인정보 수집 목적 등 명시된 맥락은 일반적인 '다음 단계'나
+    # '입력 필드'보다 우선한다. 이때도 기존 본문 일치 조건을 그대로 적용한다.
+    specific = re.search(
+        r"검색 결과|재검색|검색창|검색어|검색칸|선택.{0,8}탭|탭.{0,12}(?:구분|선택|활성)|"
+        r"수집|(?:닉네임|프로필).{0,20}(?:공개|노출)|"
+        r"(?:이메일|연락처|휴대폰|전화번호).{0,22}(?:왜|이유|용도)|"
+        r"(?:비밀번호|아이디|입력).{0,12}(?:조건|형식|자릿수|규칙)",
+        title or reason,
+    )
+    if vector and not (specific and topic):
+        ranked = guide_matching.rank(get_index(), vector, context, candidates, limit)
+        if ranked or not topic:
+            return ranked
     refs = []
     for c in candidates:
+        if not guide_matching.compatible(c["title"], context):
+            continue
         ref = to_guideline_ref(c, excerpt_limit=REVIEW_GUIDE_EXCERPT)
         content = ref.excerpt
+        if (
+            re.search(r"선택.{0,8}탭|탭.{0,12}(?:구분|선택|활성)", title or reason)
+            and "탭" not in content
+        ):
+            continue
+        if re.search(
+            r"수집|(?:이메일|연락처|휴대폰|전화번호).{0,22}(?:왜|이유|용도)", title or reason
+        ) and not re.search(r"수집|필요한 이유|입력.{0,16}(?:목적|이유)", content):
+            continue
+        if re.search(r"전화번호|생년월일|성별", content[:110]) and not re.search(
+            r"전화번호|생년월일|성별|연락처|휴대폰", context
+        ):
+            continue
+        if re.search(r"비밀번호.{0,12}(?:조건|규칙|형식)", title or reason) and not re.search(
+            r"비밀번호|입력 조건|입력 규칙|입력 형식", content
+        ):
+            continue
         if topic and not re.search(topic[2], content):
             continue
         if not topic and len(terms.intersection(_tokenize(content))) < 2:
