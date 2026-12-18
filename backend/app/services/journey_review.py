@@ -139,8 +139,10 @@ def evaluate(task, batch, signals, *, recovery=False):
             if a.persona_id != b.persona_id or b.turn <= a.turn:
                 return f"{index}번째 연결은 앞선 반응과 같은 사람의 더 늦은 행동만 허용됩니다."
             key = (a.persona_id, anchors[link.anchor]["polarity"])
-            if key in seen or not 0 < len(link.interpretation) <= REVIEW_TEXT_LIMIT:
-                return "한 사람당 긍정과 불편을 각각 최대 한 건씩 짧은 문장으로 작성하세요."
+            if key in seen and not recovery:
+                return "앞선 항목과 같은 사람의 같은 반응 유형입니다. 대표 한 건만 남기세요."
+            if not 0 < len(link.interpretation) <= REVIEW_TEXT_LIMIT:
+                return f"interpretation은 1~{REVIEW_TEXT_LIMIT}자로 작성하세요."
             if not 0 < len(link.summary) <= 30 or len(link.summary.splitlines()) != 1:
                 return "summary는 30자 이내 한 줄로 작성하세요."
             seen.add(key)
@@ -173,9 +175,16 @@ def evaluate(task, batch, signals, *, recovery=False):
     if problem := check(data):
         raise LLMError(problem)
     findings = []
+    retained = set()
     for link in Response.model_validate(data).links:
         start = signals[link.anchor]
         ref = start.ref
+        # 마지막 재검토에서도 같은 유형이 두 번 나오면 각 연결 검증을 모두 통과한
+        # 경우에만 모델이 먼저 제시한 한 건을 보존한다. 다른 사람의 근거는 섞지 않는다.
+        key = (ref.persona_id, anchors[link.anchor]["polarity"])
+        if key in retained:
+            continue
+        retained.add(key)
         guide = None
         if link.source_id in allowed.get(link.anchor, ()):
             guide = review_guides.citation(guides.get(link.source_id), link.quote)

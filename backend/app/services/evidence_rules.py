@@ -41,9 +41,96 @@ def neutral_state(note):
     )
 
 
+FRICTION = re.compile(
+    r"어렵|어려|착각|헷갈|혼란|혼동|못 찾|찾지 못|몰랐|모르|안 보|안보|보이지 않|"
+    r"숨겨|가려(?!면)|잘려|작아|겹쳐|희미|모호|불분명|불편|불명확|불안|부담|망설|불필요|"
+    r"왜|불일치|잘못|사라|지워|입력했|채웠|막혔|실패|오류|경고|누락|다시 입력|"
+    r"반복|번거|멈칫|분간|구분하기|예상과|생각과|없는 줄|놓쳤|틀렸|답답|헤맸|"
+    r"어디|어떻게|무엇|어떤|여러 번|중복|두 번|알기 힘|다시 적|구분이 안|고민|애매|"
+    r"이미|했는데|했지만|남아 있지|계속|설명.{0,6}없|안내.{0,6}없|이유.{0,6}없|부족|"
+    r"입력할 수 없|안 돼|안 되|안 됐|안 눌|느려|지연|표시되지 않|다시 찾"
+)
+
+
+def ordinary_step(note):
+    """빈칸, 기본값 또는 예시를 알아보고 다음 일을 말한 것만으로 문제를 만들지 않는다."""
+    if FRICTION.search(note):
+        return False
+    if re.search(r"먼저.{1,18}(?:확인|입력|선택).{0,8}해야 한다는 (?:뜻|의미)", note):
+        return not re.search(r"지만|아닌|아니|맞는지|확신|의문|의심|때문에|정작", note)
+    if re.search(r"예시|예제|힌트|예를 들어|예시값", note) and re.search(
+        r"(?:내|제|직접|바로).{0,14}(?:적|쓰|넣|입력|채워).{0,14}(?:해야|야 할|야 한|야 하|면 되)",
+        note,
+    ):
+        return True
+    if re.search(r"칸.{0,6}비어", note) and re.search(
+        r"(?:다음|제출|완료|가입).{0,10}못 (?:가|간|넘어|하|해)|아직 끝나지 않은", note
+    ):
+        return True
+    if re.search(r"미선택|미등록|비어|빈칸|빈 칸|안 들어가|아직.{0,6}선택|선택.{0,5}이라", note):
+        return bool(
+            re.search(
+                r"(?:골라|넣어|적어|채워|입력해|선택해|확인해).{0,8}"
+                r"(?:야 하|야 할|야 한|야만|면 되)"
+                r"|바로 보였|필요해 보|아직 값은 안 들어|입력 전 상태",
+                note,
+            )
+        )
+    return False
+
+
+def environment_only(note):
+    """기기 권한이나 카메라 제약과 화면의 복구 안내 문제를 구분한다."""
+    return bool(
+        re.search(r"카메라|촬영|마이크|위치 권한|기기 권한", note)
+        and re.search(
+            r"사용할 수 없|쓸 수 없|불가|못 쓰|못 찍|허용되지|차단|권한이 없|켜지지|"
+            r"촬영은 못 해서.{0,12}(?:불러오기|파일 선택)|카메라가 안 된다고",
+            note,
+        )
+        and not re.search(
+            r"찾|어디|몰랐|모르|헷갈|어려|어렵|혼동|안 보|보이지 않|설명 없이|"
+            r"(?:대안|대체|버튼|불러오기).{0,20}(?:막혔|작동하지|없어|안 되|실패|못)|"
+            r"안내.{0,14}(?:없|늦|부족)|이유.{0,10}(?:없|모호)|반복|다시 시도|가려|작아|"
+            r"대안이 없|다른 방법이 없|돌아갈|실패했는데",
+            note,
+        )
+    )
+
+
+def ungrounded(note):
+    return positive_only(note) or ordinary_step(note) or environment_only(note)
+
+
 def evidence_gap(issue, signal, note):
     """관찰은 남기되 확인되지 않은 범위와 인과관계는 개선 후보에서 보류한다."""
     title = issue.title
+    if ordinary_step(note):
+        return "정상적인 입력 또는 선택 외의 어려움 미확인"
+    if environment_only(note):
+        return "기기 제약 외의 화면 문제 미확인"
+    if (
+        getattr(signal, "submitted_before", None) is False
+        and re.search(r"0\s*개|빈 목록", title)
+        and re.search(r"상태|저장|반영", title)
+        and not re.search(r"시작|방법|경로|추가|버튼|가려|클릭|눌러", title)
+    ):
+        return "등록 전 빈 목록과 등록 절차의 문제를 구분해야 함"
+    if getattr(signal, "first_map_view", False) and re.search(
+        r"기준점.{0,3}없|검색 결과.{0,4}없|검색 실패|핀.{0,5}표시되지", title
+    ):
+        return "첫 지도 관찰에서 검색이나 지점 선택 결과는 확인되지 않음"
+    if re.search(r"필수 항목 명시|입력 항목 누락|필수 항목 미표시", title) and getattr(
+        signal, "lists_required_fields", False
+    ):
+        return "화면에 입력 항목 안내가 있어 누락과 가시성 구분 필요"
+    if (
+        getattr(signal, "submitted_before", None) is False
+        and re.search(r"0\s*개|빈 목록|등록된 상품이 없", note)
+        and re.search(r"무엇이 저장|저장된 게 없|저장됐|등록된 건지|반영", note)
+        and not re.search(r"어디서|버튼|시작|새로 등록|추가 방법|등록 방법|경로", note)
+    ):
+        return "등록 시도 전 빈 목록만으로 저장 결과 판단 불가"
     # 거절 안내를 인용한 문장에서도 실제 반응이 긍정이면 문제로 세지 않는다.
     if re.search(r"(?:해야 할 일|순서|다음 행동)이 (?:분명|명확)해졌", note) and not re.search(
         r"어려|불편|헷갈|지만|번거|다시|한참|뒤늦게", note

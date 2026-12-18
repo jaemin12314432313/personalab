@@ -1292,6 +1292,8 @@ def decide_browser(persona, task, screen, image, history):
         "reason에는 지금 하려는 일과 기대하는 결과를 적고, 결과는 다음 화면에서만 판단한다. "
         "안내 덕분에 순서를 알았거나 상태를 바로 확인했다면 good 또는 빈 목록으로 둔다. "
         "빈 칸, 확인 입력, 선행 조건, 기본값 자체를 불편으로 만들지 않는다. "
+        "‘다음에 입력해야겠다’는 reason에만 쓴다. 단순한 카메라·권한 제약은 "
+        "환경 상태로 기록하고 대체 수단을 찾거나 쓰는 데 실제로 겪은 어려움만 관찰한다. "
         "실제로 잘못 선택했거나 멈칫한 이유, 읽기 어려운 부분이 있을 때 그 차이만 말한다. "
         "순조로운 입력·이동은 observations를 빈 배열로 둔다(최대 3개). "
         "잘 된 점은 목표를 직접 돕는 구체적인 요소가 있을 때만 최대 1개 "
@@ -1541,7 +1543,7 @@ def decide_browser(persona, task, screen, image, history):
     # 잘 된 점은 최대 1개만 남긴다. 모델이 더 내도 그 사람의 실행을 버리지 않고 초과분만 자른다.
     kept, has_good = [], False
     for o in out.get("observations") or []:
-        if o["polarity"] == "issue" and evidence_rules.positive_only(o["note"]):
+        if o["polarity"] == "issue" and evidence_rules.ungrounded(o["note"]):
             continue
         if o["polarity"] == "good":
             if has_good:
