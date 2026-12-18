@@ -1260,3 +1260,20 @@ test('exploration endings, tool limits and withheld fixes stay separate across w
   const html=printer.printableReport(s);
   for(const term of ['탐색 마침 1명','실행 제약 1명','가격 확인 후 마침','미제공 &lt;script&gt;','동일 상품 상세 미확인 &lt;script&gt;','보류'])assert.ok(html.includes(term),term);
 }));
+
+test('selected feature outcomes link to individual evidence and print without interactive controls',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
+  const s=webSampleStudy(),[a,b]=s.results;
+  s.runMeta.review.feature_checks=[{name:'예약 조회',preflight:'unknown',success:'예약 상세 확인',confirmed:1,seen:2,acted:2,records:[
+    {persona_id:a.id,state:'confirmed',turn:2},{persona_id:b.id,state:'attempted',turn:1}
+  ]}];
+  const host=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  view.showTab('screens');
+  assert.match(host.querySelector('.fv-out').textContent,/예약 상세 확인/);
+  assert.equal(host.querySelector('.fv-out button').dataset.rvRecord,String(b.id));
+  view.showTab('records');
+  assert.equal(host.querySelector('.fv-confirmed button').dataset.rvRecordTurn,'2');
+  assert.match(host.querySelector('.fv-attempted').textContent,/조작 후 미확인/);
+  const paper=printer.printableReport(s);
+  for(const term of ['선택한 기능별 수행 결과','개인별 기능 확인 기록','예약 상세 확인'])assert.ok(paper.includes(term));
+  assert.ok(!paper.includes('data-rv-record-turn='));
+}));

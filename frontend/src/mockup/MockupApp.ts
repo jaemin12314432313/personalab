@@ -1001,7 +1001,7 @@ export function mountMockup(root: HTMLElement) {
     ].filter(Boolean).join(' · ');
     const checks=[
       {label:'화면 연결',ok:connected,value:connected?study.product.name||source?.title||'화면 연결됨':'화면 연결 필요',detail:web&&connected?productKindLabel(study)+(source?.inspection?.authenticated?' · 로그인 전부터 시작':''):'',href:'product'},
-      {label:'화면 확인',ok:reviewed,value:reviewed?`화면 ${screenCount}개 확인`:'화면 확인 필요',detail:'',href:'source-review'},
+      {label:'기능 확인',ok:reviewed,value:reviewed?(source?.site_map?.feature_review?`선택한 기능 ${source.site_map.feature_review.selected.length}개`:`화면 ${screenCount}개 확인`):'기능 확인 필요',detail:'',href:'source-review'},
       {label:'대상 사용자',ok:Boolean(audience?.description),value:audience?.description||'대상 사용자 설명 없음',detail:audience?.context,href:'panel'},
       {label:'참여 구성',ok:Boolean(study.personas.length),value:`페르소나 ${study.personas.length}명`,detail:[age,...(filters?.jobs||[])].filter(Boolean).join(' · '),href:'personas'},
       {label:'탐색 범위',ok:panelScopeReady(),value:web?(site?'사이트 전반 탐색':'특정 흐름 확인'):study.task||'확인할 흐름 설정 필요',detail:scopeDetails,href:'scope'},
@@ -1045,7 +1045,7 @@ export function mountMockup(root: HTMLElement) {
     else if ((steps.includes(view) || view === 'workspace') && !user) view = 'login';
     // 설정 중에 잠긴 탭(실행·리포트 등)을 누르면 비어 있는 단계로 끌고 가지 않고, 지금 단계에 머물며 먼저 할 일만 알려 준다
     const stay=shownView&&setupViews.includes(shownView)&&steps.includes(view)&&shownView!==view?shownView:'';
-    const stepName=(v:string)=>({product:'화면 연결','source-review':'화면 확인',panel:'대상 사용자',personas:'참여 구성',scope:'탐색 범위'} as Record<string,string>)[v]||'';
+    const stepName=(v:string)=>({product:'화면 연결','source-review':'기능 확인',panel:'대상 사용자',personas:'참여 구성',scope:'탐색 범위'} as Record<string,string>)[v]||'';
     if(user&&resultViews.includes(view)&&!hasExecution()){
       const go=resumeSetup(study);
       if(stay){notice(go==='run'?'아직 열 수 없어요. 탐색을 실행하고 나면 열려요.':go===stay?'아직 열 수 없어요. 지금 단계를 먼저 마쳐 주세요.':`아직 열 수 없어요. 먼저 ‘${stepName(go)||'설정'}’ 단계를 마쳐 주세요.`,true);view=stay;}else view=go;
@@ -1060,7 +1060,7 @@ export function mountMockup(root: HTMLElement) {
     if (!steps.includes(view) || !steps.includes(shownView)) setStudioSidebar(false);
     shownView=view;
     // 화면마다 탭 제목이 같으면 여러 탭을 열었을 때 구분이 안 된다
-    { const names:Record<string,string>={workspace:'워크스페이스',product:'화면 연결','source-review':'화면 확인',panel:'대상 사용자',personas:'참여 구성',scope:'탐색 범위',run:'실행',report:'리포트',interview:'1대1 인터뷰',compare:'회차 비교',login:'로그인',sample:'샘플 결과',demo:'체험'};
+    { const names:Record<string,string>={workspace:'워크스페이스',product:'화면 연결','source-review':'기능 확인',panel:'대상 사용자',personas:'참여 구성',scope:'탐색 범위',run:'실행',report:'리포트',interview:'1대1 인터뷰',compare:'회차 비교',login:'로그인',sample:'샘플 결과',demo:'체험'};
       if(names[view])document.title=`${names[view]} · PersonaLab`;else if(view==='landing')document.title='PersonaLab — 화면은 같아도, 경험은 다르니까'; }
     if(returnAfterRunCheck&&!['run',returnAfterRunCheck.view].includes(view))returnAfterRunCheck=undefined;
     if (view === 'login') { if (user) { location.hash = '#workspace'; return; } setAuthMode(authBusy?authMode:key === 'register' ? 'register' : 'login'); }
@@ -1516,7 +1516,7 @@ export function mountMockup(root: HTMLElement) {
     const state=audienceBuilder.state(),locked=hasExecution();
     const page=panelViews.includes(location.hash.slice(1))?location.hash.slice(1):'panel';
     const pageInfo:Record<string,{title:string;description:string;eyebrow:string;back:string;backLabel:string;next:string}>={
-      panel:{title:'어떤 사용자의 경험을 살펴볼까요?',description:'누가 어떤 상황에서 서비스를 쓰는지 적어 주세요.',eyebrow:'03 / YOUR AUDIENCE',back:'source-review',backLabel:'화면 확인',next:'참여 구성'},
+      panel:{title:'어떤 사용자의 경험을 살펴볼까요?',description:'누가 어떤 상황에서 서비스를 쓰는지 적어 주세요.',eyebrow:'03 / YOUR AUDIENCE',back:'source-review',backLabel:'기능 확인',next:'참여 구성'},
       personas:{title:'이번 테스트에 어떤 시선을 모을까요?',description:'참여 조건과 인원을 정하면 구성을 추천해요. 확인한 뒤 필요한 사람만 교체하세요.',eyebrow:'04 / BUILD YOUR GROUP',back:'panel',backLabel:'사용자 설명',next:'탐색 범위'},
       scope:{title:'어디까지 살펴볼까요?',description:browserSource(study)?'주요 화면을 둘러보거나 한 가지 흐름을 확인할 수 있어요.':'확인할 흐름과 목표 화면을 살펴보세요.',eyebrow:'05 / EXPLORATION SCOPE',back:'personas',backLabel:'참여 구성',next:'실행'},
     };const info=pageInfo[page];
@@ -1635,7 +1635,7 @@ export function mountMockup(root: HTMLElement) {
     root.querySelector<HTMLElement>('.studio-test-label')!.textContent='현재 테스트';
     for(const a of root.querySelectorAll<HTMLAnchorElement>('#v-report .report-document-actions a[href="#interview"]')){a.setAttribute('aria-disabled',String(!state.canInterview));if(!state.canInterview)a.title='종료 기록이 있는 페르소나가 있어야 인터뷰를 열 수 있어요.';else a.removeAttribute('title');}
     el('workflowProgress').hidden=!setup;
-    el('workflowProgress').innerHTML=[['product','화면 연결'],['source-review','화면 확인'],['panel','대상 사용자'],['personas','참여 구성'],['scope','탐색 범위'],['run','실행']].map(([id,label],i,all)=>{const current=all.findIndex(([x])=>x===view||x==='product'&&view==='proto'),done=current>=0&&i<current;return `<a href="#${id}" class="${done?'done':''}" ${i===current?'aria-current="step"':''}><b aria-hidden="true">${done?'✓':i+1}</b><span>${label}</span></a>`;}).join('');
+    el('workflowProgress').innerHTML=[['product','화면 연결'],['source-review','기능 확인'],['panel','대상 사용자'],['personas','참여 구성'],['scope','탐색 범위'],['run','실행']].map(([id,label],i,all)=>{const current=all.findIndex(([x])=>x===view||x==='product'&&view==='proto'),done=current>=0&&i<current;return `<a href="#${id}" class="${done?'done':''}" ${i===current?'aria-current="step"':''}><b aria-hidden="true">${done?'✓':i+1}</b><span>${label}</span></a>`;}).join('');
     for(const a of root.querySelectorAll<HTMLAnchorElement>('#workflowProgress a')){
       const gate=sourceGate(a.hash.slice(1));
       if(gate){a.setAttribute('aria-disabled','true');a.title=gate.message;}
@@ -1644,10 +1644,10 @@ export function mountMockup(root: HTMLElement) {
     root.querySelectorAll<HTMLAnchorElement>('#v-product [data-step-next],#v-proto [data-step-next]').forEach(a=>{
       a.href='#source-review';
       a.setAttribute('aria-disabled',String(Boolean(connectIssue)));
-      a.textContent='다음 · 화면 확인 →';
+      a.textContent='다음 · 기능 확인 →';
     });
     el('sourceContinueHint').textContent=executed?'실행 당시 연결한 화면입니다.':connectIssue?.message||
-      (study.workflow?.source.exploration?.status==='ready'?'화면 확인으로 이동하면 수집을 시작해요.':'다음 단계에서 연결한 화면을 확인하세요.');
+      (study.workflow?.source.exploration?.status==='ready'?'기능 확인으로 이동하면 수집을 시작해요.':'다음 단계에서 연결한 화면을 확인하세요.');
     el('sourceReviewContinue').setAttribute('aria-disabled',String(Boolean(reviewIssue)));
     el('sourceReviewContinueHint').textContent=executed?'실행 당시 탐색 자료입니다.':reviewIssue?.message||'';
     renderPanelNavigation();
@@ -1864,7 +1864,7 @@ export function mountMockup(root: HTMLElement) {
       study.workflow=result;study.screens=result.screens;study.evidence=[];study.task=result.scope.scenario||'주요 화면을 살펴보세요.';study.goal='__browser_goal__';study.status='draft';
       if(kind==='web')saveSourceCredentials();
       fillProductFromScreens();if(!study.product.features.length)study.product.features=[study.task];
-      sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice('시작 화면이 연결됐어요. 화면 확인으로 이동하면 수집을 시작해요.');
+      sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice('시작 화면이 연결됐어요. 기능 확인으로 이동하면 수집을 시작해요.');
     }catch(error){if(sameSession(owner,id)){sourceCheck={phase:'error',error:message(error)};renderSourceRecognition();}throw error;}
   }
 

@@ -119,3 +119,7 @@
 @media(prefers-reduced-motion:reduce){
   .fr-track i,.fr-progress li.now i,.fr-spin,.fr-layout{animation:none!important}
 }
+
+.fr-grid .fr-category{padding:7px 14px;color:#485780;background:#f5f7fc;font-size:12px;font-weight:700;border-radius:6px}
+.fr-item .fr-proof{display:block;font-size:12.5px;line-height:1.45;color:#5c708b;margin-top:3px;font-weight:450;word-break:keep-all}
+.fr-card .fr-right .fr-grid{min-height:205px}

@@ -10,6 +10,7 @@ import {observedBox,evidenceRect} from './ReportDashboard';
 import {esc,icon,heading,hint,meter,shortLabel,visitor,visitName} from './ReportDetailUI';
 import {reactionSplit,reactions} from './ReviewReactions';
 import {linkedFindings} from './ReviewOverview';
+import {featureResults,featureMatrix} from './ReviewChecks';
 import './report-detail-views.css';
 
 const photo=(s:Study,id:number)=>{
@@ -242,7 +243,7 @@ export function screenDetail(s:Study,r:UXReview,f:Feedback,screen:number,control
   const failureKind=failure?.action.stage;
   const failureLabel=failureKind==='decision'?'AI 행동 선택 실패':failureKind==='policy'?'실행 범위 제한':failureKind==='control'?'브라우저 조작 실패':'실행 오류';
   const excluded=[stats.unlinked&&`행동 ${stats.unlinked}건`,stats.unmatched&&`관찰 ${stats.unmatched}건`].filter(Boolean);
-  return heading('화면별 분석','',links)+`<div class="split">${frame(s,f,index,rows,picked)}
+  return featureResults(s,r)+heading('화면별 분석','',links)+`<div class="split">${frame(s,f,index,rows,picked)}
     <article><div class="title"><h3>${visitName(f,v)}</h3><span>방문 <b>${v.visitors.size}명</b></span>
     ${candidates.length?`<button type="button" data-ar-jump="related">개선 후보 <b>${candidates.length}건 ↓</b></button>`:''}</div>
     ${failure?`<div class="screen-error">실행 오류 ${v.failures.size}명 · ${failureLabel} · ${esc(controlName(failure))} · ${esc(failure.action.error||'오류 내용 없음')}</div>`:''}
@@ -410,7 +411,7 @@ function individualReactions(s:Study,r:UXReview,f:Feedback){
 function outcomeSummary(members:{result:Study['results'][number]|undefined}[]){
   if(!members.length)return '';
   const parts=[['complete','목표 도달','#0a9c82'],['explored','탐색 마침','#167fa2'],['limited','실행 제약','#9061bf'],['system','시스템 종료','#566dea'],['drop','자발적 이탈','#ee7747'],['pending','기록 없음','#bbc4d3']] as const;
-  const data=parts.map(([key,label,color])=>({key,label,color,n:members.filter(m=>outcome(m.result)===key).length})).filter(d=>d.n||!['explored','limited'].includes(d.key));
+  const data=parts.map(([key,label,color])=>({key,label,color,n:members.filter(m=>outcome(m.result)===key).length})).filter(d=>d.n);
   return `<div class="outcome-summary" role="group" aria-label="종료 유형별 인원">
     <div class="end-bar" aria-hidden="true">${data.map(d=>d.n?`<i style="flex:${d.n};background:${d.color}"></i>`:'').join('')}</div>
     ${data.map(d=>`<span data-outcome="${d.key}"><i style="background:${d.color}"></i>${d.label} <b>${d.n}명</b></span>`).join('')}
@@ -449,5 +450,5 @@ export function personaDetail(s:Study,r:UXReview,f:Feedback){
     <div class="reading-mode" role="group" aria-label="대표 반응 표시"><button type="button" data-reading="summary" aria-pressed="true">요약</button><button type="button" data-reading="original" aria-pressed="false">관찰 원문</button></div></div>
     <div class="matrix"><table aria-label="개인별 탐색 결과"><thead><tr><th>페르소나</th><th class="negative">대표 불편</th><th class="positive">대표 긍정</th><th>종료 결과</th><th>1대1 인터뷰</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    ${hint('대표 반응은 한 사람당 불편과 긍정 각 한 건이에요. 이탈 사유는 종료 기록을 기준으로 해요.')}${journeyAnalysis(s,r,f)}`;
+    ${hint('대표 반응은 한 사람당 불편과 긍정 각 한 건이에요. 이탈 사유는 종료 기록을 기준으로 해요.')}${featureMatrix(s,r)}${journeyAnalysis(s,r,f)}`;
 }

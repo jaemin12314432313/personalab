@@ -215,7 +215,7 @@ async def review_run(
     review, signals = review_signals.collect(results, screen_map, annotations)
     if workflow:
         review.feature_checks = feature_review.cross_check(
-            workflow.source_json or {}, workflow.scope_json or {}, results, screen_map
+            workflow.source_json or {}, workflow.scope_json or {}, results, screen_map, annotations
         )
     if not signals:
         review_audit.record_warnings(review, results)

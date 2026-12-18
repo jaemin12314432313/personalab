@@ -53,25 +53,29 @@ export function previewMarkup(page:SitePage|undefined,index:number,total:number)
 
 export function sortedItems(review:FeatureReview) {
   const recent=new Set(review.last_request);
-  return [...review.items].sort((a,b)=>Number(recent.has(b.name))-Number(recent.has(a.name)));
+  const order=[...new Set(review.items.map(i=>i.category))];
+  return [...review.items].sort((a,b)=>Number(recent.has(b.name))-Number(recent.has(a.name))||order.indexOf(a.category)-order.indexOf(b.category));
 }
 
 export function featureList(review:FeatureReview,selected:Set<string>,locked:boolean){
   const items=sortedItems(review);
   const found=items.filter(item=>item.status==='screen').length;
   const engine=review.engine==='ai'?'AI가 정리한 기능':'수집한 화면과 버튼';
-  const rows=items.map(item=>{
+  const rows=items.map((item,index)=>{
+    const category=item.category&&items[index-1]?.category!==item.category?'<div class="fr-category">'+escapeText(item.category)+'</div>':'';
+    const need=item.condition||item.requires;
     const name=escapeText(item.name);
     const display=escapeText(cleanLabel(item.name));
-    return `<div class="fr-item">
+    return `${category}<div class="fr-item">
       <label><input type="checkbox" data-feature-name value="${name}" aria-label="${display} 범위에 포함" ${selected.has(item.name)?'checked':''} ${locked?'disabled':''}></label>
       <button type="button" data-feature-screen="${escapeText(item.url||'')}" data-feature-item="${name}" aria-pressed="false">
-        <span><b>${display}</b>${item.added?'<small>직접 추가</small>':''}</span>
+        <span><b>${display}</b>${item.added?'<small>직접 추가</small>':''}
+        ${item.success?`<span class="fr-proof">${need?'선행 조건　'+escapeText(need)+' · ':''}확인 기준　${escapeText(item.success)}</span>`:''}</span>
         <span class="fr-status" data-kind="${item.status}">${statusText[item.status]}</span>
       </button>
     </div>`;
   }).join('');
-  return `<header><div><h3>${engine} <b>${items.length}</b></h3><span>화면 확인 ${found}개</span></div>
+  return `<header><div><h3>${engine} <b>${items.length}</b></h3><span>사전 화면 확인 ${found}개</span></div>
     ${locked?'':'<button type="button" data-feature-action="all">전체 선택</button>'}</header>
     ${review.engine==='fallback'?'<p>AI 응답을 받지 못해 수집한 화면 이름을 표시해요.</p>':''}
     ${review.recheck_failed?'<p role="alert">화면을 다시 열지 못했어요. 연결과 테스트 계정을 확인해 주세요.</p>':''}

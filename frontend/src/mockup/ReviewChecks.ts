@@ -63,8 +63,55 @@ export function qualityDetails(s:Study,r:UXReview,paper=false){
       <tbody>${follow.map(c=>`<tr><td>${esc(s.results.find(p=>p.id===c.persona_id)?.persona_id||c.persona_id)}</td>
         <td>${c.exit_turn}번째</td><td>${c.actions}회</td><td>${esc(c.checks.join(' · ')||'추가 확인 없음')}<small>${esc(c.last_action)}</small></td>
         <td>${esc(c.status)}</td></tr>`).join('')}</tbody></table>`:''}
-    ${controls?`<h3>선택한 기능별 기록</h3>
+    ${controls?`<h3>${features.some(f=>f.records?.length)?'선택한 기능별 요소 조작':'선택한 기능별 기록'}</h3>
       <table><thead><tr><th>테스트 기능</th><th>사전 수집</th><th>대조한 요소</th><th>요소 표시</th><th>요소 조작</th></tr></thead>
       <tbody>${controls}</tbody></table><p>요소 조작은 표에 적힌 버튼이나 입력칸을 사용한 인원입니다. 다른 경로로 완료한 사람은 이 수치에 포함되지 않을 수 있어요. ${milestones?'완료 인원은 위의 과제 진행에서 확인하세요. ':''}— 는 대조할 요소가 없는 경우입니다.</p>`:''}
     </div>`;
+}
+
+export function featureResults(s:Study,r:UXReview,paper=false) {
+  const features=(r.feature_checks||[]).filter(f=>f.confirmed!=null&&f.records?.length);
+  if(!features.length)return '';
+  const names=new Map(s.results.map(p=>[p.id,p.persona_id]));
+  const total=r.metrics.participants;
+  const completed=s.results.filter(p=>features.every(f=>f.records?.some(rec=>rec.persona_id===p.id&&rec.state==='confirmed'))).length;
+  const rows=features.map(f=>{
+    const n=f.confirmed||0;
+    const records=f.records||[];
+    const cell=(kind:'confirmed'|'attempted'|'seen'|'unseen')=>{
+      const group=records.filter(item=>item.state===kind);
+      if(!group.length)return '<span class="fr-none">—</span>';
+      return group.map(rec=>{
+        const name=esc(names.get(rec.persona_id)||rec.persona_id);
+        const title=rec.turn?esc(name+' · '+rec.turn+'번째 행동 · '+(rec.proof||'마지막 확인 기록')):'';
+        return paper||!rec.turn?'<span>'+name+'</span>':`<button data-rv-record="${rec.persona_id}" data-rv-record-turn="${rec.turn}" title="${title}" type="button">${name} ↗</button>`;
+      }).join(' ');
+    };
+    const bar=records.map((x)=>`<i data-state="${x.state}" title="${esc(names.get(x.persona_id))} · ${{confirmed:'수행 확인',attempted:'조작 후 미확인',seen:'요소 표시',unseen:'미도달'}[x.state]}"></i>`).join('');
+    return `<tr><th scope="row">${esc(f.name)}<small>${esc(f.success)}</small></th><td>${status[f.preflight]}</td>
+      <td><b>${n}</b> / ${total}명<div class="fv-bar">${bar}</div></td>
+      <td>${cell('attempted')}</td><td>${cell('seen')}</td><td>${cell('unseen')}</td></tr>`;
+  }).join('');
+  return `<div class="fv-out"><div class="fv-title">선택한 기능별 수행 결과 <small>${features.length}개 모두 수행 ${completed} / ${total}명 · 이탈 후 검증 제외</small></div>
+    <div class="fv-grid"><table><thead><tr><th>기능 · 확인 기준</th><th>사전 수집</th><th>수행 확인</th><th>조작 후 미확인</th><th>요소만 표시</th><th>미도달</th></tr></thead>
+      <tbody>${rows}</tbody></table></div><p>실행 중 완료 근거가 남은 경우만 수행으로 집계해요. 미도달은 연결된 요소나 행동 기록이 없는 경우예요.${paper?'':' 페르소나별 분석에서 해당 행동을 열 수 있어요.'}</p></div>`;
+}
+
+export function featureMatrix(s:Study,r:UXReview,paper=false){
+  const all=(r.feature_checks||[]).filter(f=>f.records?.length);
+  if(!all.length)return '';
+  const width=paper?5:Math.max(1,all.length);
+  return Array.from({length:Math.ceil(all.length/width)},(_,i)=>{
+    const features=all.slice(i*width,(i+1)*width);
+    const rows=s.results.map(p=>{
+      const cells=features.map(f=>{
+        const rec=f.records?.find(row=>row.persona_id===p.id);
+        const label=!rec?'기록 없음':rec.state==='confirmed'?rec.turn+'번째':rec.state==='attempted'?'조작 후 미확인':rec.state==='seen'?'요소만 표시':'미도달';
+        const go=rec?.turn&&!paper;
+        return `<td class="fv-${rec?.state}">${go?`<button type="button" data-rv-record="${p.id}" data-rv-record-turn="${rec.turn}">${label} ↗</button>`:label}</td>`;
+      });
+      return `<tr><th scope="row">${esc(p.persona_id)}</th>${cells.join('')}</tr>`;
+    });
+    return `<div class="fv-out"><div class="fv-title">개인별 기능 확인 기록 <small>처음 완료가 확인된 행동 순서</small></div><div class="fv-grid"><table><thead><tr><th>페르소나</th>${features.map(f=>`<th>${esc(f.name)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`;
+  }).join('');
 }

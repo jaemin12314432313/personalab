@@ -78,7 +78,7 @@ export function createFeatureReview(options:{
     const save=container.querySelector('#featureReviewSave');
     if(save)save.textContent=`선택 ${selected.size}개 · 범위 확정`;
     const status=container.querySelector('.fr-foot [role=status]');
-    if(status)status.textContent=state.error||(state.saved?'탐색 범위에 저장했어요.':review?'선택한 기능은 중점 관찰 항목에 추가돼요.':'수집한 화면에서 기능을 찾아보세요.');
+    if(status)status.textContent=state.error||(state.saved?'탐색 범위에 저장했어요.':review?'미확인 기능도 선택하면 실행 중에 확인해요.':'수집한 화면에서 기능을 찾아보세요.');
   }
   function refresh(){
     if(!container||!container.isConnected)return;

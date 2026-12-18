@@ -1027,6 +1027,7 @@ test('late audience recommendation after logout cannot restore private profiles'
  await environment(async({dom,mount})=>{const calls=[];const normal=audienceFetch(calls);let finish;
  globalThis.fetch=(url,options)=>url.endsWith('/audience/recommend')?new Promise(resolve=>{finish=resolve;}):normal(url,options);
  mount();const d=dom.window.document;await until(()=>audienceReady(d));registerFixtureScreens(dom);
+ dom.window.location.hash='#panel';await until(()=>d.getElementById('v-panel').classList.contains('on'));
  d.getElementById('audienceDescription').value='예약 서비스를 이용하는 디자이너';
  d.getElementById('panelContinue').click();await until(()=>!d.querySelector('.ab-persona-browser').hidden);
  d.getElementById('audienceCount').value='4';d.querySelector('[data-audience-action="auto"]').click();
@@ -1137,7 +1138,7 @@ test('source review groups features, rechecks missing items and saves the select
   assert.equal(d.querySelectorAll('#sourceDetails img').length,1);
   assert.ok(d.querySelector('.fr-screen-head [data-exploration-action=start]'));
   assert.doesNotMatch(d.getElementById('sourceDetails').textContent,/수집한 화면 \d+개/);
-  assert.match(d.querySelector('#v-source-review .qdesc').textContent,/화면을 수집한 뒤 주요 기능을 정리해요/);
+  assert.match(d.querySelector('#v-source-review .qdesc').textContent,/선택한 기능을 중심으로 탐색하고 수행 결과를 확인해요/);
   assert.equal(d.querySelector('.fr-photo img').src,image);
   d.querySelector('[data-feature-item="내 정보"]').click();
   assert.equal(d.querySelector('.fr-screen-head h3').textContent,'사장님 등록 상품 클릭 시 미리보기');
@@ -1399,7 +1400,7 @@ test('authenticated source connection retains credentials across setup pages and
   d.getElementById('connectWeb').click();
   await until(()=>d.querySelector('#sourcePreview .ri-capture img'));
   assert.equal(d.querySelector('#sourcePreview figcaption span').textContent,'로그인 전');
-  assert.match(d.querySelector('#sourcePreview .ri-entry-note').textContent,/로그인 후 화면은 ‘화면 확인’/);
+  assert.match(d.querySelector('#sourcePreview .ri-entry-note').textContent,/로그인 후 화면은 ‘기능 확인’/);
   assert.equal(d.querySelector('#sourcePreview .ri-review-brief, #sourcePreview .ri-status'),null);
   assert.equal(d.querySelector('#sourcePreview img').getAttribute('src'),'data:image/png;base64,aGVsbG8y');
   assert.ok(!d.getElementById('sourcePreview').textContent.includes('상인 홈'));
@@ -1853,7 +1854,7 @@ for(const flow of ['site','journey'])test('scope saves completion text only for 
   assert.equal(saved.max_turns,12);
   const review=d.querySelector('#runPreparation');
   assert.deepEqual(Array.from(review.querySelectorAll('.studio-run-checks a > span'), label=>label.textContent),[
-   '화면 연결','화면 확인','대상 사용자','참여 구성','탐색 범위',
+   '화면 연결','기능 확인','대상 사용자','참여 구성','탐색 범위',
   ]);
   assert.match(review.textContent,/검증용 사용자/);
   assert.match(review.textContent,/중점 관찰 2개/);

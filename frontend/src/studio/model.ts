@@ -30,7 +30,10 @@ export interface ReviewInsight {
 }
 export interface UXReview {
   pending_checks?: {page:string;label:string;title:string;reason:string;evidence:ReviewEvidence[]}[];
-  feature_checks?: {name:string;label:string;preflight:'screen'|'control'|'related'|'unknown';seen:number;acted:number}[];
+  feature_checks?: {name:string;label:string;preflight:'screen'|'control'|'related'|'unknown';seen:number;acted:number;
+    success?:string;confirmed?:number|null;
+    records?:{persona_id:number;state:'unseen'|'seen'|'attempted'|'confirmed';turn?:number;proof?:string}[];
+  }[];
   followup_checks?: {persona_id:number;exit_turn:number;actions:number;status:string;checks:string[];last_action:string}[];
   task_checks?: Record<string,number>;
   journey_counts?:{total?:number;checked?:number;retried?:number;recovered?:number};
@@ -75,7 +78,7 @@ export interface SnapshotAction {
 }
 export interface FeatureReview {
   engine:'ai'|'rules'|'fallback';
-  items:{name:string;status:'screen'|'control'|'related'|'unknown';url:string|null;label:string;added:boolean;condition:string}[];
+  items:{name:string;status:'screen'|'control'|'related'|'unknown';url:string|null;label:string;added:boolean;condition:string;category?:string;success?:string;requires?:string}[];
   selected:string[];last_request:string[];recheck_failed:boolean;
 }
 export interface SiteMap {feature_review?:FeatureReview;actions?:SnapshotAction[];pending_actions?:number;discovery_limited?:boolean;mode?:"snapshot";clicks?:number;time_limited?:boolean;collection_seconds?:number;pages:SitePage[];edges:{from:string;to:string;label:string}[];excluded_count:number;limit_reached:boolean;max_pages:number;max_discovered:number;scanned_at:string}

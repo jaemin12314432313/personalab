@@ -31,3 +31,29 @@
   .pl-detail .pl-checks{overflow-x:auto}
   .pl-detail .pl-checks table{min-width:660px}
 }
+
+
+:is(#liveReport,.rv-root,.pl-paper) .fv-out{font-size:14px;color:#193156;margin:6px 0 28px;word-break:keep-all;line-height:1.45;font-variant-numeric:tabular-nums}
+.fv-out .fv-title{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;font-size:20px;font-weight:720;margin-bottom:14px}
+.fv-out .fv-title small,.fv-out th small,.fv-out p{font-weight:450;color:#60718a;font-size:13px}
+.fv-out .fv-grid{overflow:auto;border:1px solid #e4ebf5;border-radius:12px}
+.fv-out .fv-grid table{width:100%;min-width:840px;table-layout:auto;border-collapse:collapse}
+.fv-out .fv-grid :is(th,td){padding:11px 15px;text-align:left;vertical-align:middle;border-bottom:1px solid #ecf0f8;font-size:14px}
+.fv-out .fv-grid thead th{background:#f3f6fb;color:#50617c;font-weight:600;white-space:normal}
+.fv-out th small{display:block;margin-top:2px}
+.fv-out .fv-grid td b{font-size:17px;color:#1756cc}
+.fv-out .fv-grid td button{font:inherit;cursor:pointer;font-weight:600;white-space:nowrap;background:none;color:#2853b3;border:0;padding:1px 3px;border-radius:5px}
+.fv-out .fv-grid td button:hover{background:#e7efff;text-decoration:underline}
+.fv-out .fv-bar{display:flex;min-width:76px;max-width:142px;gap:3px;margin-top:4px}
+.fv-bar i{height:6px;border-radius:3px;flex:1;background:#e5ebf3}
+.fv-bar [data-state=confirmed]{background:#4268ed}
+.fv-bar [data-state=attempted]{background:#eb884d}
+.fv-bar [data-state=seen]{background:#90a2bf}
+.fv-out .fv-grid .fv-attempted button{color:#ae4414}.fv-out .fv-grid .fv-unseen,.fv-out .fr-none{color:#8d99ae}
+.fv-out p{margin:9px 0 0}
+@media screen {
+  .fv-out .fv-grid table:has(.fv-confirmed,.fv-attempted,.fv-unseen,.fv-seen) thead th{min-width:126px}
+  .fv-out .fv-grid th[scope=row]{position:sticky;left:0;background:white}
+  .fv-out .fv-grid thead th:first-child{position:sticky;left:0}
+}
+@media print{.fv-out .fv-grid{overflow:visible}.fv-out .fv-grid table{min-width:0}.fv-out .fv-grid :is(td,th),.fv-out .fv-grid th small{font-size:9px;padding:4px;overflow-wrap:anywhere;word-break:normal}.fv-out .fv-bar{display:none}.fv-out .fv-title{font-size:15px}.fv-out tr{break-inside:avoid}}

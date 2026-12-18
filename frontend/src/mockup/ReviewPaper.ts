@@ -1,3 +1,4 @@
+import {featureResults,featureMatrix} from './ReviewChecks';
 import {personaId,studyTitle,type Study,type UXReview,type ReviewIssue,type Result} from '../studio/model';
 import {analyzeReport,dropLabel,outcome,outcomeLabel,sourceTitle} from './ReportModel';
 import {executionState} from './ExecutionState';
@@ -47,7 +48,7 @@ function summary(s:Study,r:UXReview,m:Summary,f:Feedback){
     <div class="eyebrow">${executionState(s).partial?'부분 실행 기록':'AI 페르소나 테스트'}</div>
     <h1>${esc(studyTitle(s))}</h1><p>${esc(s.task)}</p>
     <div class="figures">${kpi.map(([key,val])=>`<div>${key}<b>${val}</b></div>`).join('')}</div>
-    <p class="note">목표 도달 ${m.complete.length}명${m.explored.length?`　·　탐색 마침 ${m.explored.length}명`:''}${m.limited.length?`　·　실행 제약 ${m.limited.length}명`:''}　·　시스템 종료 ${m.system.length}명　·　자발적 이탈 ${m.dropped.length}명　·　기록 없음 ${m.pending.length}명</p>
+    <p class="note">${m.complete.length?'목표 도달 '+m.complete.length+'명':''}${m.explored.length?`　·　탐색 마침 ${m.explored.length}명`:''}${m.limited.length?`　·　실행 제약 ${m.limited.length}명`:''}　·　시스템 종료 ${m.system.length}명　·　자발적 이탈 ${m.dropped.length}명　·　기록 없음 ${m.pending.length}명</p>
     ${issues?`<h3>${focus.length?'우선 수정':'주요 개선 후보'} <small>${featured.length}건 · 관련 인원 / 화면 분석 인원</small></h3>
     ${table(['화면과 문제','관련 인원','개선 방향'],issues,'highlights')}`:''}
     ${drops?`<h3>이탈한 순간 <small>${m.dropped.length>3?'대표 3명':m.dropped.length+'명'} · 종료 시점의 기록</small></h3>
@@ -194,8 +195,8 @@ export function reviewPaper(s:Study,r:UXReview,m:Summary){
     ${audit.length?`<p class="note">평가 근거 대조　${audit.map(esc).join('<br>')}</p>`:''}
     ${r.issues.map(q=>issueCard(s,r,visibleIssue(q,r),f)).join('')||'<p>저장된 개선 후보가 없습니다.</p>'}
     ${qualityDetails(s,r,true)}
-    ${chapter('02','화면별 분석',`방문 화면 ${f.screens.visits.length}곳`)}${total?`<p class="note">전체 행동 ${total}회　${parts.map(p=>p.label+' '+p.count+'회').join(' · ')}　${esc(flags.join(' · '))}</p>`:''}${screenChapter(s,f)}
-    ${chapter('03','페르소나별 분석',`분석 인원 ${m.records.length}명`)}${personaChapter(s,r,f)}
+    ${chapter('02','화면별 분석',`방문 화면 ${f.screens.visits.length}곳`)}${total?`<p class="note">전체 행동 ${total}회　${parts.map(p=>p.label+' '+p.count+'회').join(' · ')}　${esc(flags.join(' · '))}</p>`:''}${featureResults(s,r,true)}${screenChapter(s,f)}
+    ${chapter('03','페르소나별 분석',`분석 인원 ${m.records.length}명`)}${personaChapter(s,r,f)}${featureMatrix(s,r,true)}
     ${links?`<h3>반응과 이후 행동</h3>${table(['페르소나','관찰 원문','이후 행동과 이유','AI 해석'],links)}`:''}
   </div>`;
 }

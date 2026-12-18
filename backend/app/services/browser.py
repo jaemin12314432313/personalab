@@ -979,6 +979,32 @@ def repeated_alert(screen, history):
     return ""
 
 
+def stalled_submission(screen, history, visible):
+    """빈 목록만 여닫은 사이에 같은 입력 경고를 다시 받으면 폼을 재검토하게 한다."""
+    if not (screen.get("scenario_progress") or {}).get("직전 등록 요청"):
+        return None
+    if not screen.get("can_scroll_up") or screen.get("browser_confirmation"):
+        return None
+    labels = {e.get("text") or "" for e in visible}
+    empty = {t for t in labels if re.search(r"등록\s*상품\s*\(\s*0\s*\)", t)}
+    if not empty:
+        return None
+    failed = None
+    for row in reversed(history[-6:]):
+        label = row.get("target") or ""
+        alerts = row.get("browser_alerts") or []
+        if row.get("action") != "click":
+            break
+        if not alerts and any(label.splitlines()[:1] == e.splitlines()[:1] for e in empty):
+            continue
+        if label not in labels or not re.search("필수|입력해|선택해|누락", " ".join(alerts)):
+            break
+        if failed:
+            return (empty | {label}, alerts) if failed == (label, alerts) else None
+        failed = (label, alerts)
+    return None
+
+
 def scroll_return(screen, history):
     """다른 조작 없이 같은 화면으로 돌아온 경우에만 직전 탐색 방향을 알려 준다."""
     if not screen.get("id"):
@@ -1003,7 +1029,12 @@ def decide_browser(persona, task, screen, image, history):
         "과제 밖 영상 재생 요소", []
     )
     repeated = repeated_alert(screen, history)
-    if repeated:
+    stalled = stalled_submission(screen, history, visible)
+    if stalled:
+        retry_labels, alerts = stalled
+        screen = {**screen, "repeated_warning": alerts}
+        visible = [e for e in visible if e.get("text") not in retry_labels]
+    elif repeated:
         screen = {**screen, "repeated_warning": history[-1]["browser_alerts"]}
         visible = [e for e in visible if e.get("text") != repeated]
     visible = [e for e in visible if e["id"] not in blocked]
@@ -1023,6 +1054,7 @@ def decide_browser(persona, task, screen, image, history):
             for e in screen["elements"]
         )
     shown = {**screen, "elements": visible, "below_fold_elements": below_fold}
+    shown.pop("feature_progress", None)
     part = image_part(image)
     if part is not None and height:
         # 문서 전체 텍스트에는 현재 보이지 않는 버튼과 결과 문구까지 포함된다.
@@ -1262,6 +1294,7 @@ def decide_browser(persona, task, screen, image, history):
         "말하지 않는다. 실제로 한 행동과 그 뒤 새로 보인 결과를 구분한다. "
         "같은 경고가 반복되면 남은 조건을 다시 보거나 다른 경로를 택한다. "
         "repeated_warning은 같은 경고가 두 번 나온 경우다. 버튼이 없다고 해석하지 않는다. "
+        "입력 경고 뒤에는 빈 목록을 다시 여는 대신 화면 위쪽의 입력 상태도 살펴본다. "
         "등록할 의도가 남아 있다면 목록이나 입력 화면을 보기만 한 상태로 마치지 않는다. "
         "그만두기 전에 현재 화면의 미입력 표시나 돌아갈 수 있는 경로를 고려한다. "
         "직전 행동으로 화면에 변화가 없었다면 같은 행동을 무작정 반복하지 않는다. "
@@ -1364,7 +1397,7 @@ def decide_browser(persona, task, screen, image, history):
         )
     if ACT_EXPLORED in actions and constraints.get("완료한 방문 목적"):
         system += (
-            "등록한 상품의 상세가 실제로 확인됐다. 판매자로서 확인할 사항이 남았는지 판단한다. "
+            "등록한 상품의 상세가 실제로 확인됐다. 선택한 범위와 판매 상황에 필요한 일만 확인한다. "
             "필요한 정보를 충분히 확인했으면 explored로 마친다. 범위 밖 외부 영상은 열지 않는다. "
         )
     if ACT_EXPLORED in actions:
@@ -1450,6 +1483,17 @@ def decide_browser(persona, task, screen, image, history):
         if home:
             card = card.replace(home, "거주지 비공개")
     request = {"persona": card, "task": task, "current_screen": shown, "visited": history}
+    if screen.get("feature_progress") and not confirmation:
+        request["feature_progress"] = screen["feature_progress"]
+        system += (
+            "feature_progress는 이번 방문에서 관찰한 기능별 결과다. 미확인은 실패라는 뜻이 아니다. "
+            "사용 상황과 관련된 미확인 기능을 우선하고, 이미 수행한 일이나 범위 밖 기능을 "
+            "불필요하게 반복하지 않는다. 처음 보는 경로나 조건을 아는 척하지 않는다. "
+            "아직 필요한 기능을 진행할 수 있으면 이어가되, 자연스럽게 포기하면 abandon이다. "
+            "실제 결과를 이미 보았다면 확인 표시만 얻으려고 반복하지 않는다. "
+            "방문 목적과 선택한 기능을 모두 마치면 새 일을 시작하지 말고 탐색을 마친다. "
+            "마칠 때 확인하지 못한 중요한 기능과 이유가 있다면 reason에 남긴다."
+        )
     if constraints.get("원래 방문 목적") or screen.get("verification_only"):
         # 오래된 의도와 실패한 추측이 현재 관찰을 덮지 않도록 한다. 저장한 기록은 보존한다.
         request["visited"] = history[-6:]
@@ -1906,6 +1950,9 @@ async def explore(
     progress = exploration_outcome.VisitProgress()
     authorized = is_authorized_test_source(source)
     seller = SellerVisit(scope if allow_revisit and authorized else {})
+    from app.services.feature_plan import Visit
+
+    features = Visit(source, scope) if general and allow_revisit else None
     signup_values = {}
     account_state = "new"
     photo = None
@@ -1983,6 +2030,10 @@ async def explore(
             checkpoint = {"task_progress": seller.summary()} if progress_info else {}
             if progress_info:
                 checkpoint["task_checks"] = seller.checks()
+            if features and features.names:
+                checkpoint["feature_progress"] = features.observe(
+                    screen, visible_messages, history, seller.checks(), turn + 1
+                )
             notices = list(
                 dict.fromkeys(
                     browser_journey.public_notice(m, memory.private)
@@ -2060,6 +2111,8 @@ async def explore(
                 choices["observed_limit"] = limit
             if progress_info:
                 choices["scenario_progress"] = progress_info
+            if features and features.names:
+                choices["feature_progress"] = features.context()
             if verifying:
                 choices["verification_only"] = True
             if general and progress.observe(

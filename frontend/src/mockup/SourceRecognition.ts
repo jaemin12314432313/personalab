@@ -24,7 +24,7 @@ export function explorationBlock(study:Study){
  const source=study.workflow?.source,job=source?.exploration;
  if(source?.inspection?.capture_ready===false)return '시작 화면이 아직 로딩 중이에요. 캡처를 다시 확인해 주세요.';
  if(!job)return '';
- if(job.status==='ready')return '화면 확인에서 수집을 시작해 주세요.';
+ if(job.status==='ready')return '기능 확인에서 수집을 시작해 주세요.';
  if(['queued','running','pausing'].includes(job.status))return '구조 탐색이 끝나면 다음 단계로 이동할 수 있어요.';
  if(['paused','limited','failed'].includes(job.status)&&study.workflow?.scope.reviewed_exploration_id!==job.id)return '미확인 범위를 살펴보고 이어서 탐색하거나, 확인한 범위로 진행을 선택하세요.';
  return '';
@@ -99,7 +99,7 @@ export function sourceRecognitionMarkup(study:Study,state:SourceCheckState={phas
   const locked=Boolean(study.runs?.act||study.runs?.ask);
   return `${header}${error}
    <div class="ri-source"><small>${esc(source.url||'')}</small>
-   <p class="ri-entry-note">${reconnect?'선택한 크기로 다시 연결해 주세요.':'로그인 후 화면은 ‘화면 확인’에서 볼 수 있어요.'}</p></div>
+   <p class="ri-entry-note">${reconnect?'선택한 크기로 다시 연결해 주세요.':'로그인 후 화면은 ‘기능 확인’에서 볼 수 있어요.'}</p></div>
    <button type="button" class="ri-refresh-capture" data-capture-refresh ${locked?'disabled':''}>${entryImage?'캡처 새로고침 ↻':'시작 화면 가져오기'}</button>
    ${entryImage?`<figure class="ri-capture"><button type="button" data-source-zoom aria-label="로그인 전 화면 크게 보기"><img src="${esc(entryImage)}" alt="로그인 전 시작 화면"><span>크게 보기 ↗</span></button><figcaption><span>로그인 전</span><span>${esc(captureLabel)}</span></figcaption></figure>`:''}`;
  }

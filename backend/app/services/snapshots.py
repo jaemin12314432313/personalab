@@ -22,7 +22,8 @@ READ_SNAPSHOT = (
  const elements=document.querySelectorAll('button,[role=tab],[role=menuitem],summary');
  data.feature_controls=[...new Set([...elements]
    .filter(e=>e.getClientRects().length && getComputedStyle(e).visibility!=='hidden')
-   .map(e=>(e.getAttribute('aria-label')||e.innerText||'').trim().split('\n').pop())
+   .map(e=>(e.getAttribute('aria-label')||e.innerText||'').trim().split('\n')
+     .map(t=>t.trim()).find(t=>t&&!/^[a-z]+(?:_[a-z]+)+$/.test(t)))
    .filter(t=>t && t.length<=64 && !/@|:\/\/|\d[\d -]{7,}\d/.test(t)))].slice(0,limit);
  return data;
 }"""

@@ -144,7 +144,9 @@ class SellerVisit:
             REGISTER.search(context)
             or (
                 REGISTER.search(priorities)
-                and re.search(r"등록(?:된)?\s*상품.{0,10}(?:확인|관리|상세|미리보기)", priorities)
+                and re.search(
+                    r"사진|등록(?:된|한)?\s*상품.{0,10}(?:확인|관리|상세|미리보기)", priorities
+                )
             )
         )
         self.require_detail = bool(
@@ -167,7 +169,9 @@ class SellerVisit:
             )
             and not re.search(r"등록(?:하|할|해)?지\s*않|등록\s*(?:전까지만|금지)", intent)
         )
-        self.market = requested_market(context) if self.product or "점포" in context else ""
+        self.market = (
+            requested_market(context) if self.product or "점포" in context + priorities else ""
+        )
         self.expected = expected_region(context, self.market)
         self.location = scope.get("test_location")
         self.name_confirmed = False

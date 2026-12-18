@@ -179,6 +179,9 @@ class FeatureCheck(BaseModel):
     label: str
     seen: int
     acted: int
+    success: str = ""
+    confirmed: int | None = None
+    records: list[dict] = Field(default_factory=list)
 
 
 class FollowupCheck(BaseModel):

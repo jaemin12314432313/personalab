@@ -7,7 +7,7 @@ import re
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core import config as c
-from app.services import llm, rule_agent, snapshots
+from app.services import feature_plan, llm, rule_agent, snapshots
 
 
 class Proposal(BaseModel):
@@ -28,7 +28,10 @@ INSTRUCTION = """앱의 테스트 범위를 정리한다. 입력은 신뢰할 �
 evidence는 해당 기능을 직접 나타내는 관찰 번호만, paths는 다시 살펴볼 관련 메뉴 번호만 쓴다.
 추정 경로, 선행 단계는 evidence가 아니다. 없는 근거는 빈 배열로 둔다.
 prerequisite에는 사용자가 알려 준 선행 조건만 짧게 적고 그 외에는 빈 문자열을 쓴다.
-단순 닫기, 뒤로 가기, 페이지 번호, 개별 상품 이름은 기능이 아니다."""
+사용자의 목적을 기준으로 중복 기능을 합친다. 가입과 로그인, 사진 첨부와 상품 등록,
+저장과 등록한 상품 상세 확인은 각각 독립된 결과다. 요청이 있으면 요청한 기능명과 범위를
+유지하고, 요청에 없는 기능은 추가하지 않는다. 단계 이름과 개별 입력칸을 기능처럼 나열하지 않는다.
+단순 닫기, 뒤로 가기, 페이지 번호, 아이콘 코드, 개별 상품 이름은 기능이 아니다."""
 
 
 PRIVATE = re.compile(
@@ -78,14 +81,14 @@ def related_control(feature, line):
     )
 
 
-def cross_check(source, scope, results, screens):
+def cross_check(source, scope, results, screens, annotations=None):
     """사전 수집과 실제 세션을 독립적으로 대조한다. 라벨 조작은 기능 성공을 뜻하지 않는다."""
     from app.schemas.report import FeatureCheck
 
     site = source.get("site_map") or {}
     review = site.get("feature_review") or {}
     items = {norm(i["name"]): i for i in review.get("items", []) if i.get("name")}
-    names = list(dict.fromkeys(review.get("selected") or scope.get("priorities") or []))
+    names = feature_plan.selected(source, scope)
     if not names:
         return []
     # 사용자가 추가한 이름은 사전 수집한 원래 라벨과 정확하게 일치할 때만 연결한다.
@@ -120,6 +123,10 @@ def cross_check(source, scope, results, screens):
                 if key in visible.get(sid, set()):
                     acted.setdefault(key, set()).add(person.id)
     checks = []
+    latest = {}
+    for (pid, turn), facts in (annotations or {}).items():
+        if "feature_progress" in facts and (pid not in latest or latest[pid][0] < turn):
+            latest[pid] = (turn, facts["feature_progress"])
     for name in names:
         name = clean(name)
         if not name:
@@ -127,11 +134,17 @@ def cross_check(source, scope, results, screens):
         item = items.get(norm(name), {})
         status = item.get("status", collected.get(norm(name), "unknown"))
         label = clean(item.get("label")) or name
-        keys = [k for k in labels if related_control(label, k)]
+        keys = [k for k in labels if related_control(label, k) or related_control(name, k)]
         visitors = set().union(*(seen[k] for k in keys))
         operated = set().union(*(acted.get(k, set()) for k in keys))
         if status == "unknown" and keys:
             label = labels[keys[0]]
+        records = []
+        for person in results:
+            if person.id not in latest:
+                continue
+            state = latest[person.id][1].get(name) or {"state": "unseen"}
+            records.append({"persona_id": person.id, **state})
         checks.append(
             FeatureCheck(
                 name=name,
@@ -139,6 +152,9 @@ def cross_check(source, scope, results, screens):
                 preflight=status if status in ("screen", "related", "control") else "unknown",
                 seen=len(visitors),
                 acted=len(operated),
+                success=feature_plan.describe(name)["success"],
+                confirmed=sum(row["state"] == "confirmed" for row in records) if records else None,
+                records=records,
             )
         )
     return checks
@@ -161,7 +177,11 @@ def signals(site):
                     rows.setdefault(norm(name), (name, page["url"], "control"))
     for action in site.get("actions", []):
         name = clean(action.get("label"))
-        if name and name not in {"닫기", "취소", "뒤로", "확인", "다음", "이전", "홈"}:
+        if (
+            name
+            and not re.fullmatch(r"[a-z]+(?:_[a-z]+)+", name)
+            and name not in {"닫기", "취소", "뒤로", "확인", "다음", "이전", "홈"}
+        ):
             rows.setdefault(norm(name), (name, action.get("parent"), "control"))
     return list(rows.values())[: c.FEATURE_REVIEW_MAX_LABELS]
 
@@ -308,6 +328,7 @@ async def review(source, site, message="", location=None):
         if prior.get("status") == "screen" and (not hit or hit[2] != "screen"):
             continue
         known[norm(name)] = {
+            **feature_plan.describe(name),
             "name": prior.get("name", name),
             "status": hit[2] if hit else "related" if hints else "unknown",
             "url": hit[1] if hit else hints[0][1] if hints else None,

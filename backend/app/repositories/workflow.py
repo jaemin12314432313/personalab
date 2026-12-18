@@ -313,8 +313,14 @@ async def annotations(session, run_id):
         progress = a.get("task_progress")
         context = {
             k: a[k]
-            for k in ("scenario_guard", "visible_notices", "task_checks", "selected_labels")
-            if a.get(k)
+            for k in (
+                "scenario_guard",
+                "visible_notices",
+                "task_checks",
+                "selected_labels",
+                "feature_progress",
+            )
+            if a.get(k) or (k == "feature_progress" and isinstance(a.get(k), dict))
         }
         if concern or obs or progress or context:
             out[(persona_id, turn)] = {"concern": concern, "observations": obs, **context}
