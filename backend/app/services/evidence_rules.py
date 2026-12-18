@@ -44,6 +44,25 @@ def neutral_state(note):
 def evidence_gap(issue, signal, note):
     """관찰은 남기되 확인되지 않은 범위와 인과관계는 개선 후보에서 보류한다."""
     title = issue.title
+    # 거절 안내를 인용한 문장에서도 실제 반응이 긍정이면 문제로 세지 않는다.
+    if re.search(r"(?:해야 할 일|순서|다음 행동)이 (?:분명|명확)해졌", note) and not re.search(
+        r"어려|불편|헷갈|지만|번거|다시|한참|뒤늦게", note
+    ):
+        return "다음 행동을 파악했다는 반응"
+    # 채우기 직전의 빈칸 관찰은 입력 실패와 다르다. 오류나 혼동이 명시된 경우는 보존한다.
+    if (
+        getattr(getattr(signal, "ref", None), "action", None) == "fill"
+        and getattr(signal.ref, "element", None)
+        and signal.ref.element == getattr(signal.ref, "target", None)
+        and re.search(r"칸.{0,5}비어", note)
+        and re.search(r"가입|제출|마무리|다음 단계|완료 버튼|같은 값을 다시 확인", note)
+        and not re.search(
+            r"왜|어디|무엇|헷갈|모르|불편|번거|어려|어렵|이상|부담|실패|오류|지워|사라"
+            r"|입력했|채웠|채운 뒤|다시 입력|남아 있지 않|반복|잘못|멈칫|구분|예시|혼동",
+            note,
+        )
+    ):
+        return "입력 직전 빈칸 외의 문제 미확인"
     if (
         re.search(r"(?:칸|재입력|항목|필드).{0,12}비어", note)
         and re.search(

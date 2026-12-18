@@ -154,6 +154,25 @@ def test_alternative_path_and_plain_prerequisites_need_actual_friction():
     )
 
 
+def test_plain_fill_and_clear_guidance_are_not_problems():
+    from types import SimpleNamespace
+
+    review, _ = fixture()
+    issue = review.issues[0]
+    issue.title = "비밀번호 확인 재입력 필요"
+    ref = SimpleNamespace(action="fill", element="확인", target="확인")
+    signal = SimpleNamespace(ref=ref)
+    note = "확인 칸이 비어 있어 가입 전에 같은 값을 다시 확인하려고 한다."
+    assert evidence_rules.evidence_gap(issue, signal, note)
+    assert not evidence_rules.evidence_gap(
+        issue, signal, "입력했는데 확인 칸이 비어 있어 가입 전에 다시 입력해야 했다."
+    )
+    assert evidence_rules.evidence_gap(issue, signal, "안내가 보여 먼저 해야 할 일이 분명해졌다.")
+    assert not evidence_rules.evidence_gap(
+        issue, signal, "해야 할 일이 분명해졌지만 방법은 헷갈렸다."
+    )
+
+
 def test_rejected_submit_does_not_prove_a_delayed_list():
     review, signals = fixture()
     issue = review.issues[0]

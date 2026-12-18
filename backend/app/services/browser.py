@@ -1425,6 +1425,22 @@ def decide_browser(persona, task, screen, image, history):
                 "empty_inputs는 빈 칸의 id다. 예시 숫자나 글자는 입력값이 아니다. "
                 "저장 전에 이번 작업에 필요한 칸인지 확인한다. 선택 항목은 억지로 채우지 않는다. "
             )
+        unselected = [
+            e["id"]
+            for e in visible
+            if e["kind"] == "select"
+            and e.get("filled") is False
+            and e.get("selected_options") in ([], [""])
+            and any(o.get("value") for o in e.get("options", []))
+        ]
+        if unselected:
+            shown["unselected_menus"] = unselected
+            system += (
+                "unselected_menus는 화면에 보이지만 값이 비어 있는 선택 메뉴의 id다. "
+                "기본 안내가 표시돼도 값이 선택된 것은 아니다. 입력 경고가 있었다면 "
+                "같은 요청을 반복하기 전에 화면의 필수 표시와 빈 메뉴를 대조한다. "
+                "빈 메뉴라는 사실만으로 필수 항목이거나 오류 원인이라고 판단하지 않는다. "
+            )
     card = persona["card_text"]
     if constraints.get("지정 시장"):
         # 특정 상권을 지정한 과제에서는 카드의 집 주소를 영업 소재지로 오인하지 않도록 한다.

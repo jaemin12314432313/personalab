@@ -55,3 +55,37 @@ def test_rejected_submit_cannot_be_counted_as_saved_on_later_screens():
         visit, action="click", target="상품 등록 완료", browser_alerts=["상품이 등록되었습니다."]
     )
     assert visit.saved
+
+
+def test_visible_unselected_menu_is_context_not_an_automatic_choice(monkeypatch):
+    import json
+
+    from app.services import browser
+
+    def model(system, contents, *args, **kwargs):
+        shown = json.loads(contents[0])["current_screen"]
+        assert shown["unselected_menus"] == ["area"]
+        assert "empty_inputs" not in shown
+        return dict(action="abandon", drop_reason="UNCLEAR_PURPOSE", observations=[])
+
+    monkeypatch.setattr(browser, "call_llm", model)
+    monkeypatch.setattr(browser, "require_persona_transmission", lambda: None)
+    area = dict(
+        kind="select",
+        id="area",
+        text="지역",
+        in_view=True,
+        filled=False,
+        selected_options=[""],
+        options=[dict(value="", text="선택"), dict(value="a", text="지역 이름")],
+    )
+    controls = [
+        area,
+        dict(area, id="other", filled=True, selected_options=["a"]),
+        dict(area, id="hidden", in_view=False),
+        dict(area, id="disabled", options=[]),
+    ]
+    screen = {"elements": controls, "scenario_progress": {"원래 방문 목적": "등록"}}
+    result = browser.decide_browser({"card_text": "가상"}, "상품 등록", screen, "", [])
+    assert result["action"] == "abandon"
+    assert area["selected_options"] == [""]
