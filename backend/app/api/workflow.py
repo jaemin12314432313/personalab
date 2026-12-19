@@ -87,6 +87,12 @@ async def get_workflow(
     session: AsyncSession = Depends(get_session),
 ):
     out = output(await repo.get(session, study.id), study.id)
+    if out.source.get("saved_sample") == "marketlog":
+        # Old sample registrations also resolve to the current local library.
+        entries = await repo.marketlog_panel(session)
+        if entries:
+            out.scope.audience.entry_ids = entries
+            out.scope.audience.requested_count = len(entries)
     return out if images else without_images(out)
 
 
@@ -172,7 +178,8 @@ async def set_browser_task(session, study_id, source, scope):
         if site_map.site_mode(scope):
             task = (
                 "사이트 전반의 화면 이해, 메뉴와 이동, 정보 탐색, 입력 안내와 오류 상태를 "
-                "자신의 관점에서 살펴보세요. 한 경로의 성공으로 전체 점검을 끝내지 마세요."
+                "자신의 관점에서 살펴보세요. 첫 성공 뒤에도 관련 기능을 살펴보고 "
+                "필요한 정보를 충분히 확인했으면 자연스럽게 마치세요."
             )
         if scope["priorities"]:
             review = (source.get("site_map") or {}).get("feature_review") or {}

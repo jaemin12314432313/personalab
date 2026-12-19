@@ -94,7 +94,7 @@ function insight(s:Study,r:UXReview,f:Feedback,key:string,step?:number){
   const record=event&&person?`data-rv-record="${person.id}" data-rv-record-turn="${event.turn}"`:'';
   const detail=issue?`data-rd-detail="${id}" data-rd-turn="${index}"`:record;
   const problem=copy?.problem||issue?.title||title;
-  const fix=copy?.suggestion||issue?.fix?.change||(exit?checkHypothesis(person?.act?.end.drop_reason||''):'');
+  const fix=issue?.fix_status==='withheld'?'':copy?.suggestion||issue?.fix?.change||(exit?checkHypothesis(person?.act?.end.drop_reason||''):'');
   const age=person&&ageOf(s,person.id);
   const pager=count>1?`<span class="ds-pager"><button type="button" data-rd-step="-1" aria-label="이전 관찰">${chevron}</button>${index+1} / ${count}<button type="button" data-rd-step="1" aria-label="다음 관찰">${chevron}</button></span>`:'';
   return `<div class="rd-proof" data-tone="${tone}" data-rd-current="${esc(key)}" data-rd-count="${count}" data-rd-index="${index}">
@@ -112,14 +112,15 @@ function insight(s:Study,r:UXReview,f:Feedback,key:string,step?:number){
       </div>
     </div>
     <div class="ds-comments">
-      <div><b>${exit?'이탈 직전의 불편과 제안':'불편과 개선 제안'}</b><small>${exit?'이탈 기록':'관찰'} 요약${fix?' · 개선안 검증 전':''}</small></div>
+      <div><b>${exit?'이탈 직전의 불편과 제안':fix?'불편과 개선 제안':'관찰된 불편'}</b><small>${exit?'이탈 기록':'관찰'} 요약${fix?' · 개선안 검증 전':''}</small></div>
       <p><b>${warning}불편해요</b><span>${esc(problem)}</span></p>
       ${fix?`<p><b>${light}이렇게 하면 좋겠어요</b><span>${esc(fix)}</span></p>`:''}
     </div>
   </div>`;
 }
 
-function metrics(appName:string,r:UXReview,visits:number,exits:number){
+function metrics(s:Study,r:UXReview,visits:number,exits:number){
+  const appName=s.product.name.trim()||studyTitle(s);
   const n=r.metrics.participants,rate=Number((100*exits/n).toFixed(1));
   const cards=[
     ['AI 페르소나',n,'명','records',icon('M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M2 20v-2q0-4 8-4t8 4v2M17 4q6 4 0 8m3 3q2 1 2 5')],
@@ -129,7 +130,7 @@ function metrics(appName:string,r:UXReview,visits:number,exits:number){
   ] as const;
   return `<div class="ds-stats">
     <div class="ds-product">
-      <span>${icon('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z')}앱·웹 이름</span>
+      <span>${icon('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z')}앱 이름</span>
       <strong title="${esc(appName)}">${esc(appName)}</strong>
     </div>
     ${cards.map(([name,value,unit,tab,glyph])=>
@@ -172,7 +173,7 @@ export function dashboard(s:Study,r:UXReview,f:Feedback){
     </button>`;
   });
   return `<div class="rd-main ds-main">
-    ${metrics(studyTitle(s),r,f.screens.visits.length,exits.length)}
+    ${metrics(s,r,f.screens.visits.length,exits.length)}
     <div class="ds-layout"><div class="ds-list">
       ${lane('UX',ux)}${lane('UI',uiRows)}
       <section class="ds-group" data-tone="exit">

@@ -71,7 +71,9 @@ class LLMError(RuntimeError):
 
 
 class RetryableLLMError(LLMError):
-    pass
+    def __init__(self, message: str, retry_after: str = ""):
+        super().__init__(message)
+        self.delay = int(retry_after) if retry_after.isdecimal() and len(retry_after) <= 4 else 0
 
 
 class InvalidBatch(LLMError):
@@ -128,7 +130,12 @@ def strict_schema(schema: dict) -> dict:
 
 
 def openai_text(
-    system: str, contents: list, schema: dict, max_output_tokens: int | None = None
+    system: str,
+    contents: list,
+    schema: dict,
+    max_output_tokens: int | None = None,
+    *,
+    deliberate: bool = False,
 ) -> str:
     if not settings.llm_api_key:
         raise FatalLLMError("서버에 LLM_API_KEY를 설정해 주세요.")
@@ -157,7 +164,7 @@ def openai_text(
         "store": False,
     }
     if model.startswith("gpt-5.4") or model == "gpt-6-luna":
-        payload["reasoning"] = {"effort": "none"}
+        payload["reasoning"] = {"effort": "low" if deliberate else "none"}
     response = get_openai_client().post(
         "responses", json=payload, headers={"Authorization": "Bearer " + settings.llm_api_key}
     )
@@ -189,7 +196,10 @@ def openai_text(
                 f"OpenAI 키 또는 프로젝트의 모델 접근 권한을 확인해 주세요. (HTTP {status})"
             )
         if status == 429 or status >= 500:
-            raise RetryableLLMError(f"OpenAI 일시적 호출 제한 또는 서버 오류 (HTTP {status})")
+            raise RetryableLLMError(
+                f"OpenAI 일시적 호출 제한 또는 서버 오류 (HTTP {status})",
+                response.headers.get("retry-after", ""),
+            )
         raise LLMError(f"OpenAI 요청 형식 또는 모델 설정을 확인해 주세요. (HTTP {status})")
     if isinstance(body, dict) and body.get("status") == "incomplete":
         details = body.get("incomplete_details")
@@ -202,6 +212,7 @@ def openai_text(
     if not isinstance(body, dict) or body.get("status") != "completed":
         raise LLMError("OpenAI 응답이 완료되지 않았습니다. 출력 한도와 모델 상태를 확인해 주세요.")
     texts = []
+    final_texts = []
     for item in body.get("output", []):
         if item.get("type") != "message":
             continue
@@ -209,8 +220,12 @@ def openai_text(
             if content.get("type") == "refusal":
                 raise LLMError("모델이 이 요청에 응답하지 못했습니다.")
             if content.get("type") == "output_text":
-                texts.append(content.get("text", ""))
-    return "".join(texts)
+                # 명시적으로 구분된 중간 설명을 구조화된 최종 응답에 붙이지 않는다.
+                if item.get("phase") == "commentary":
+                    continue
+                parts = final_texts if item.get("phase") == "final_answer" else texts
+                parts.append(content.get("text", ""))
+    return "".join(final_texts or texts)
 
 
 def call_llm(
@@ -223,6 +238,7 @@ def call_llm(
     feedback_on_retry: bool = False,
     split_on_invalid: bool = False,
     last_attempt: bool = False,
+    deliberate: bool = False,
 ) -> dict:
     """max_output_tokens: 응답이 긴 호출(휴리스틱 평가 등)만 기본 한도보다 크게 줄 때 쓴다."""
     last_error = "사용할 수 있는 JSON 응답이 없습니다."
@@ -244,6 +260,8 @@ def call_llm(
             if settings.llm_provider == "openai":
                 # 지정하지 않으면 기존과 똑같이 호출한다(인자를 넘기지 않는다)
                 extra = {"max_output_tokens": output_limit} if output_limit else {}
+                if deliberate:
+                    extra["deliberate"] = True
                 text = openai_text(system, request_contents, schema, **extra)
             else:
                 config = types.GenerateContentConfig(
@@ -267,7 +285,19 @@ def call_llm(
                 return out
             last_error = last_validation_error = problem
         except json.JSONDecodeError:
-            last_error = last_validation_error = "JSON 형식이 아닌 응답"
+            last_error = "JSON 형식이 아닌 응답"
+            last_validation_error = (
+                f"{attempt + 1}번째 응답을 읽을 수 없습니다. 설명이나 코드 블록 없이 "
+                "현재 화면에서 선택한 한 행동을 스키마에 맞는 JSON 객체 하나로만 답하세요"
+                if feedback_on_retry and "action" in schema.get("properties", {})
+                else last_error
+            )
+            if feedback_on_retry and settings.llm_provider == "openai":
+                deliberate = True
+                if max_output_tokens is None:
+                    output_limit = max(
+                        settings.llm_max_output_tokens, OPENAI_TRUNCATION_RETRY_TOKENS
+                    )
         except TruncatedOutput as exc:
             # 같은 화면에서 다시 판단한다. 잘린 JSON으로 브라우저 동작을 실행하지 않는다.
             last_error = str(exc)
@@ -277,7 +307,9 @@ def call_llm(
         except RetryableLLMError as exc:
             last_error = str(exc)
             if attempt + 1 < attempts:
-                time.sleep(OPENAI_RETRY_WAIT_SEC * (attempt + 1))
+                # 일시적 장애에서 같은 화면을 즉시 재요청하지 않는다. 시도 횟수는 그대로 둔다.
+                wait = OPENAI_RETRY_WAIT_SEC * (2 if attempt == 0 else 6)
+                time.sleep(min(30, max(wait, exc.delay)))
         except httpx.RequestError:
             last_error = "OpenAI 연결 시간이 초과됐거나 연결할 수 없습니다."
             if attempt + 1 < attempts:

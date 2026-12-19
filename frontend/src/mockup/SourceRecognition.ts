@@ -24,7 +24,7 @@ export function explorationBlock(study:Study){
  const source=study.workflow?.source,job=source?.exploration;
  if(source?.inspection?.capture_ready===false)return '시작 화면이 아직 로딩 중이에요. 캡처를 다시 확인해 주세요.';
  if(!job)return '';
- if(job.status==='ready')return '화면 확인에서 수집을 시작해 주세요.';
+ if(job.status==='ready')return '기능 확인에서 수집을 시작해 주세요.';
  if(['queued','running','pausing'].includes(job.status))return '구조 탐색이 끝나면 다음 단계로 이동할 수 있어요.';
  if(['paused','limited','failed'].includes(job.status)&&study.workflow?.scope.reviewed_exploration_id!==job.id)return '미확인 범위를 살펴보고 이어서 탐색하거나, 확인한 범위로 진행을 선택하세요.';
  return '';
@@ -87,7 +87,7 @@ export function sourceRecognitionMarkup(study:Study,state:SourceCheckState={phas
  const screen=awaiting?undefined:r.screen;
  const entryView=source?.kind==='web'&&meta?.authenticated===true;
  const reconnect=sourceNeedsReconnect(study);
- const status=state.phase==='loading'?'읽는 중':state.phase==='error'?(screen?'이전 연결 보관':'연결 실패'):!screen?'연결 대기':reconnect?'다시 연결 필요':entryView?'':r.attention.length?'일부 확인 필요':web?'시작 화면 연결됨':'등록 자료';
+ const status=state.phase==='loading'?'읽는 중':state.phase==='error'?(screen?'이전 연결 보관':'연결 실패'):!screen?'연결 대기':reconnect?'다시 연결 필요':entryView?'연결됨':r.attention.length?'일부 확인 필요':web?'시작 화면 연결됨':'등록 자료';
  const header=`<header class="ri-heading"><h2>시작 화면</h2>${status?`<span class="ri-status ${r.attention.length?'is-partial':''}">${esc(status)}</span>`:''}</header>`;
  if(state.phase==='loading')return `${header}<div class="ri-loading" role="status"><span class="ri-spinner" aria-hidden="true"></span><h3>시작 화면을 불러오고 있어요.</h3></div>`;
  const error=state.phase==='error'?`<div class="ri-error" role="alert"><strong>화면을 연결하지 못했어요.</strong><p>${esc(state.error)}</p><small>${screen?'아래는 이전에 연결한 화면입니다. 기존 자료는 유지했어요.':connectionRetryHint(state.error)}</small></div>`:'';
@@ -98,8 +98,8 @@ export function sourceRecognitionMarkup(study:Study,state:SourceCheckState={phas
   const entryImage=raster(source.entry_preview);
   const locked=Boolean(study.runs?.act||study.runs?.ask);
   return `${header}${error}
-   <div class="ri-source"><small>${esc(source.url||'')}</small>
-   <p class="ri-entry-note">${reconnect?'선택한 크기로 다시 연결해 주세요.':'로그인 후 화면은 ‘화면 확인’에서 볼 수 있어요.'}</p></div>
+   <div class="ri-source" ${!reconnect&&entryImage?'hidden':''}><small>${esc(source.url||'')}</small>
+   <p class="ri-entry-note">${reconnect?'선택한 크기로 다시 연결해 주세요.':'로그인 후 화면은 ‘기능 확인’에서 볼 수 있어요.'}</p></div>
    <button type="button" class="ri-refresh-capture" data-capture-refresh ${locked?'disabled':''}>${entryImage?'캡처 새로고침 ↻':'시작 화면 가져오기'}</button>
    ${entryImage?`<figure class="ri-capture"><button type="button" data-source-zoom aria-label="로그인 전 화면 크게 보기"><img src="${esc(entryImage)}" alt="로그인 전 시작 화면"><span>크게 보기 ↗</span></button><figcaption><span>로그인 전</span><span>${esc(captureLabel)}</span></figcaption></figure>`:''}`;
  }

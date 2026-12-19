@@ -3,12 +3,13 @@ from uuid import uuid4
 
 from sqlalchemy import func, select
 
-from app.models import LocalDemoStudy, Persona, Product, Prototype, Run, Study, Task
+from app.models import LocalDemoStudy, Persona, Product, Prototype, Run, Study, Task, User
 from app.models.workflow import BrowserEvidence, RunControl, StudyWorkflow
 
 
 def copied_source(value, needs_reconnect=False):
     source = deepcopy(value)
+    source.pop("saved_sample", None)
     source.pop("run_meta", None)  # 이전 회차의 분석과 사용량은 복사하지 않는다
     # 수정 회차: 고친 화면을 다시 받아야 하므로 '다시 연결 필요' 표시를 달아 둔다(연결하면 사라진다)
     if needs_reconnect and source.get("kind") in ("web", "html"):
@@ -92,6 +93,70 @@ def blank_scope(scope, note):
     fresh.update({k: scope[k] for k in BLANK_KEEP if k in scope})
     fresh["round_note"] = note
     return fresh
+
+
+async def marketlog_panel(session):
+    """Resolve the archive's public persona codes against this installation's library."""
+    from app.models.persona_library import PersonaLibraryEntry
+    from app.repositories.persona_library import latest_panel_ids
+
+    codes = ("E0083", "E0021", "E0832", "P042", "E1476", "P018", "E0030", "P001", "ML23", "E1444")
+    rows = await session.execute(
+        select(PersonaLibraryEntry.source_persona_id, PersonaLibraryEntry.id)
+        .where(
+            PersonaLibraryEntry.panel_id.in_(latest_panel_ids()),
+            PersonaLibraryEntry.source_persona_id.in_(codes),
+        )
+        .order_by(PersonaLibraryEntry.id)
+    )
+    by_code = dict(rows.all())
+    # Never silently substitute a partial panel, or replay the archive's database IDs.
+    return [by_code[code] for code in codes] if all(code in by_code for code in codes) else []
+
+
+async def register_marketlog(session, user_id):
+    """The immutable evidence stays in the bundled archive. Never reuse its run IDs."""
+    from app.models.workspace import WorkspacePreference
+    from app.schemas.workflow import ScopeIn
+
+    # Serialize concurrent first clicks even when the user has no studies yet.
+    await session.scalar(select(User.id).where(User.id == user_id).with_for_update())
+    existing = await session.scalar(
+        select(Study)
+        .join(StudyWorkflow, StudyWorkflow.study_id == Study.id)
+        .outerjoin(WorkspacePreference, WorkspacePreference.root_study_id == Study.id)
+        .where(
+            Study.user_id == user_id,
+            StudyWorkflow.revision == 1,
+            StudyWorkflow.source_json["saved_sample"].as_string() == "marketlog",
+            WorkspacePreference.trashed.is_not(True),
+            WorkspacePreference.archived.is_not(True),
+        )
+        .order_by(Study.id.desc())
+    )
+    if existing:
+        return existing
+
+    study = Study(user_id=user_id, name="마켓로그", status="done")
+    session.add(study)
+    await session.flush()
+    workflow = await ensure(session, study.id)
+    workflow.source_json = {"kind": "manual", "saved_sample": "marketlog"}
+    workflow.scope_json = ScopeIn(
+        product_id=uuid4().hex, test_title="전반 탐색", viewport="mobile", exploration="site"
+    ).model_dump(mode="json")
+    session.add(
+        Product(
+            study_id=study.id,
+            description=(
+                "마켓로그\n전통시장 상인이 점포를 등록하고 상품을 판매하는 모바일 웹이에요."
+            ),
+            features_json=["점포 위치 등록", "사진으로 상품 등록", "등록 상품 상세 확인"],
+            price="",
+        )
+    )
+    await session.commit()
+    return study
 
 
 async def create_revision(session, study, note="", carry=True):
@@ -206,7 +271,7 @@ async def evidence_rows(session, run_id, persona_id):
 
 
 async def observed_screens_meta(session, run_id: int) -> list[dict]:
-    """실행 중 관찰된 화면들의 id·label·elements 구조만 가볍게 읽는다(image_data 열 제외)."""
+    """평가에 필요한 화면 구조와 조작할 수 없는 입력칸의 상태를 읽는다. 이미지는 제외한다."""
     rows = await session.execute(
         select(BrowserEvidence.screen_json)
         .where(BrowserEvidence.run_id == run_id)
@@ -225,6 +290,8 @@ async def observed_screens_meta(session, run_id: int) -> list[dict]:
                 "description": screen.get("description"),
                 "elements": screen.get("elements") or [],
             }
+            if screen.get("locked_fields"):
+                by_id[sid]["locked_fields"] = screen["locked_fields"]
     return list(by_id.values())
 
 
@@ -241,6 +308,30 @@ async def review_images(session, run_id, turns):
         )
     )
     return {(p, t): image for p, t, image in rows if image}
+
+
+async def audit_frames(session, run_id, turns):
+    """같은 화면 ID가 여러 번 등장해도 이미지와 요소 위치는 동일 시점에서 읽는다."""
+    from sqlalchemy import tuple_
+
+    if not turns:
+        return {}
+    rows = await session.execute(
+        select(
+            BrowserEvidence.persona_id,
+            BrowserEvidence.turn,
+            BrowserEvidence.screen_json,
+            BrowserEvidence.image_data,
+        ).where(
+            BrowserEvidence.run_id == run_id,
+            tuple_(BrowserEvidence.persona_id, BrowserEvidence.turn).in_(turns),
+        )
+    )
+    return {
+        (p, t): (screen, image)
+        for p, t, screen, image in rows
+        if image and isinstance(screen, dict)
+    }
 
 
 async def annotations(session, run_id):
@@ -286,8 +377,22 @@ async def annotations(session, run_id):
                     **({"element": o["element"]} if isinstance(o.get("element"), str) else {}),
                 }
             )
-        if concern or obs:
-            out[(persona_id, turn)] = {"concern": concern, "observations": obs}
+        progress = a.get("task_progress")
+        context = {
+            k: a[k]
+            for k in (
+                "scenario_guard",
+                "visible_notices",
+                "task_checks",
+                "selected_labels",
+                "feature_progress",
+            )
+            if a.get(k) or (k == "feature_progress" and isinstance(a.get(k), dict))
+        }
+        if concern or obs or progress or context:
+            out[(persona_id, turn)] = {"concern": concern, "observations": obs, **context}
+            if isinstance(progress, str) and progress:
+                out[(persona_id, turn)]["task_progress"] = progress
     return out
 
 

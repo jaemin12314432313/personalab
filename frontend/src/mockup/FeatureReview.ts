@@ -2,18 +2,19 @@ import type {Study, SitePage} from '../studio/model';
 import * as api from '../api/studio';
 import {snapshotGroups,hasCapture} from './SnapshotGroups';
 import {featureReviewMarkup,type SourceCheckState} from './SourceRecognition';
-import {cleanLabel,escapeText,featureList,loadingView,previewMarkup,sortedItems} from './FeatureReviewView';
+import {cleanLabel,escapeText,featureList,filteredItems,loadingView,previewMarkup,sortedItems} from './FeatureReviewView';
 import './feature-review.css';
 
 type PanelState={
   key:string; draft:string; checked:Set<string>|null; busy:string;
   error:string; saved:boolean; attempted:boolean; active:string; url:string;
-  scroll:number;
+  scroll:number; filter:string; adding:boolean;
 };
 const blank=(key:string):PanelState=>({
-  key,draft:'',checked:null,busy:'',error:'',saved:false,attempted:false,active:'',url:'',scroll:0,
+  key,draft:'',checked:null,busy:'',error:'',saved:false,attempted:false,active:'',url:'',scroll:0,filter:'',adding:false,
 });
 export function createFeatureReview(options:{
+  savedPage?:()=>string|undefined;onPage?:(url:string)=>void;
   study:()=>Study;canEdit:()=>boolean;save:()=>void;render:()=>void;
   open:(frames:SitePage[],index:number)=>void;isActive:()=>boolean;refreshNavigation:()=>void;
 }){
@@ -25,11 +26,17 @@ export function createFeatureReview(options:{
   let restart:HTMLButtonElement|null=null;
   const indexOf=(page:SitePage)=>groups.findIndex(g=>g.frames.some(f=>f.url===page.url||f.image===page.image));
   const selectedPage=()=>pages.find(p=>p.url===state.url);
+  function filtered(){
+    const review=current();
+    return review&&(state.filter||review.recorded)?filteredItems(review,state.checked||new Set(review.selected),state.filter):null;
+  }
   function showPage(){
     if(!container)return;
     const preview=container.querySelector<HTMLElement>('.fr-preview');
     const page=selectedPage();
-    if(preview)preview.innerHTML=previewMarkup(page,page?Math.max(0,indexOf(page)):-1,groups.length);
+    const items=filtered();
+    const index=items?items.findIndex(i=>i.name===state.active):page?Math.max(0,indexOf(page)):-1;
+    if(preview)preview.innerHTML=previewMarkup(page,index,items?.length??groups.length,items?state.active:'');
     if(restart)preview?.querySelector('.fr-screen-head')?.append(restart);
     for(const button of container.querySelectorAll<HTMLButtonElement>('[data-feature-item]')){
       button.setAttribute('aria-pressed',String(button.dataset.featureItem===state.active));
@@ -38,15 +45,24 @@ export function createFeatureReview(options:{
   function choose(name:string,url:string){
     state.active=name;
     state.url=url;
+    options.onPage?.(url);
     showPage();
   }
   function step(direction:number){
-    const page=selectedPage();
-    if(!groups.length)return;
-    const i=page?indexOf(page):direction===1?-1:0;
-    const group=groups[(i+direction+groups.length)%groups.length];
-    const item=current()?.items.find(row=>row.url===group.cover.url);
-    choose(item?.name||'',group.cover.url);
+    const items=filtered();
+    if(items){
+      if(!items.length)return;
+      const index=items.findIndex(i=>i.name===state.active);
+      const item=items[(index+direction+items.length)%items.length];
+      choose(item.name,item.url||'');
+    }else{
+      const page=selectedPage();
+      if(!groups.length)return;
+      const i=page?indexOf(page):direction===1?-1:0;
+      const group=groups[(i+direction+groups.length)%groups.length];
+      const item=current()?.items.find(row=>row.url===group.cover.url);
+      choose(item?.name||'',group.cover.url);
+    }
     container?.querySelector<HTMLButtonElement>(`[data-feature-action="${direction===1?'next':'prev'}"]`)?.focus({preventScroll:true});
     container?.querySelector<HTMLElement>('[data-feature-item][aria-pressed=true]')?.scrollIntoView({block:'nearest'});
   }
@@ -75,28 +91,42 @@ export function createFeatureReview(options:{
     const review=current(),selected=state.checked||new Set(review?.selected||[]);
     const all=container.querySelector('[data-feature-action="all"]');
     if(all)all.textContent=review?.items.length===selected.size?'전체 해제':'전체 선택';
-    const save=container.querySelector('#featureReviewSave');
-    if(save)save.textContent=`선택 ${selected.size}개 · 범위 확정`;
+    const count=container.querySelector('.fr-count');
+    if(count)count.textContent=selected.size+'개 선택';
     const status=container.querySelector('.fr-foot [role=status]');
-    if(status)status.textContent=state.error||(state.saved?'탐색 범위에 저장했어요.':review?'선택한 기능은 중점 관찰 항목에 추가돼요.':'수집한 화면에서 기능을 찾아보세요.');
+    if(status)status.textContent=state.error||(state.saved?'탐색 범위에 저장했어요.':'');
+  }
+  function filterBy(filter:string,reset=true){
+    const review=current();
+    if(!review)return;
+    state.filter=filter;
+    if(reset)state.scroll=0;
+    const items=filteredItems(review,state.checked||new Set(review.selected),filter);
+    const item=items.find(i=>i.name===state.active)||items[0];
+    state.active=item?.name||'';
+    state.url=item?.url||'';
+    if(item)options.onPage?.(state.url);
+    refresh();
+    container?.querySelector<HTMLButtonElement>('.fr-filters [aria-pressed=true]')?.focus({preventScroll:true});
   }
   function refresh(){
     if(!container||!container.isConnected)return;
     const review=current(),locked=!options.canEdit();
     const selected=state.checked||new Set(review?.selected||[]);
-    const content=review?featureList(review,selected,locked):'<h3>주요 기능 확인</h3>';
+    const content=review?featureList(review,selected,locked,state.filter):'<h3>주요 기능 확인</h3>';
     container.innerHTML=`<section class="fr-card" aria-label="기능 확인">
       <div class="fr-preview" aria-label="수집한 화면"></div>
       <div class="fr-right">${content}
-      ${locked?'':`<div class="fr-input">
+      ${locked?'':`<div class="fr-input" id="fr-add" ${state.adding?'':'hidden'}>
         <label for="missingFeatures">빠진 기능 알려주기</label>
-        <div><textarea id="missingFeatures" rows="2" maxlength="500" placeholder="예: 상품 등록 후 내 정보에서 재고 관리를 할 수 있어요.">${escapeText(state.draft)}</textarea>
+        <div><textarea id="missingFeatures" rows="2" maxlength="500" placeholder="기능 이름과 어디에서 찾을 수 있는지 알려주세요.">${escapeText(state.draft)}</textarea>
         <button type="button" data-feature-action="search">추가 탐색</button></div>
         <p>입력한 설명과 메뉴 이름을 AI로 분석할 수 있어요. 개인정보는 적지 마세요.</p>
       </div>
       <div class="fr-foot">
+        <button type="button" data-feature-action="toggle" aria-controls="fr-add" aria-expanded="${state.adding}">${state.adding?'입력 닫기':'＋ 빠진 기능 알려주기'}</button>
         <span role="status"></span>
-        ${review?'<button type="button" id="featureReviewSave" data-feature-action="save"></button>':''}
+        ${review?'<button type="button" id="featureReviewSave" data-feature-action="save">선택 저장</button>':''}
         ${!review||review.engine==='fallback'?'<button type="button" data-feature-action="analyze">기능 다시 확인</button>':''}
       </div>`}
       </div>
@@ -113,7 +143,7 @@ export function createFeatureReview(options:{
   function showBusy(){
     const right=container?.querySelector('.fr-right');
     if(!right)return;
-    right.querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLTextAreaElement>('[data-feature-action],input,textarea').forEach(e=>e.disabled=true);
+    right.querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLTextAreaElement>('[data-feature-action],[data-feature-filter],input,textarea').forEach(e=>e.disabled=true);
     const target=right.querySelector<HTMLButtonElement>(`[data-feature-action="${state.busy}"]`);
     if(target){
       target.setAttribute('aria-busy','true');
@@ -131,19 +161,21 @@ export function createFeatureReview(options:{
     local.busy=action;
     showBusy();options.refreshNavigation();
     try{
+      const previousSelection=new Set(current()?.selected);
+      const notes=(study.workflow?.scope.priorities||[]).filter(name=>!previousSelection.has(name));
       const saved=await api.reviewFeatures(study.serverId,job.id,job.version,query,selected);
       if(state!==local||options.study()!==study||!study.workflow||!options.canEdit())return;
       const latest=study.workflow.source.exploration;
       if(latest?.id!==job.id||latest.version>job.version)return;
       study.workflow.source={...study.workflow.source,site_map:saved.source.site_map,exploration:saved.source.exploration};
       if(selected){
-        study.workflow.scope.priorities=saved.scope.priorities;
+        study.workflow.scope.priorities=[...new Set([...(saved.scope.priorities||[]),...notes])];
         const field=document.querySelector<HTMLTextAreaElement>('#scopePriorities');
-        if(field)field.value=(saved.scope.priorities||[]).join('\n');
+        if(field)field.value=study.workflow.scope.priorities.filter(name=>!selected.includes(name)).join('\n');
         study.workflow.scope.reviewed_exploration_id=saved.scope.reviewed_exploration_id;
         local.checked=null;local.saved=true;
       }else if(query){
-        local.draft='';
+        local.draft='';local.filter='';local.adding=false;
         const updated=current();
         local.checked=new Set([...(local.checked||updated?.selected||[]),...(updated?.last_request||[])]);
         local.active='';local.url='';local.scroll=0;
@@ -161,7 +193,7 @@ export function createFeatureReview(options:{
     const key=study.id+'-'+job?.id;
     if(state.key!==key)state=blank(key);
     container=null;
-    if(check.phase==='loading'||!job||!study.serverId||map?.mode!=='snapshot'||!map.pages.length||
+    if(check.phase==='loading'||!job||(!study.serverId&&!current()?.recorded)||map?.mode!=='snapshot'||!map.pages.length||
       !['done','limited','paused'].includes(job.status)||(!options.canEdit()&&!current()))return false;
     groups=snapshotGroups(map);
     pages=map.pages.filter(hasCapture);
@@ -172,10 +204,11 @@ export function createFeatureReview(options:{
        !review.selected.length&&study.workflow?.scope.reviewed_exploration_id!==job.id){
       state.checked=new Set(review.items.map(item=>item.name));
     }
-    if(!state.active&&!selectedPage()){
-      const first=review&&sortedItems(review)[0];
+    if(!state.active&&!selectedPage()&&!state.filter){
+      const saved=pages.find(p=>p.url===options.savedPage?.());
+      const first=review&&(saved?review.items.find(item=>item.url===saved.url):sortedItems(review)[0]);
       state.active=first?.name||'';
-      state.url=first?(first.url||''):groups[0].cover.url;
+      state.url=saved?saved.url:first?(first.url||''):groups[0].cover.url;
     }
     detail.innerHTML=featureReviewMarkup(study,check);
     restart=detail.querySelector<HTMLButtonElement>('#explorationJob > [data-exploration-action="start"]');
@@ -190,13 +223,22 @@ export function createFeatureReview(options:{
       if(!box.hasAttribute('data-feature-name'))return;
       state.checked??=new Set(current()?.selected||[]);
       if(box.checked)state.checked.add(box.value);else state.checked.delete(box.value);
-      state.saved=false;state.error='';refreshSelection();options.refreshNavigation();
+      state.saved=false;state.error='';
+      if(state.filter==='selected')filterBy('selected',false);else refreshSelection();
+      options.refreshNavigation();
     });
     host.addEventListener('click',e=>{
       const b=(e.target as HTMLElement).closest('button');
       if(!b||b.disabled)return;
+      if(b.dataset.featureFilter!==undefined){filterBy(b.dataset.featureFilter);return;}
       if(b.dataset.featureItem){choose(b.dataset.featureItem,b.dataset.featureScreen||'');return;}
       const action=b.dataset.featureAction;
+      if(action==='toggle'){
+        state.adding=!state.adding;
+        refresh();
+        host.querySelector<HTMLElement>(state.adding?'textarea':'[data-feature-action=toggle]')?.focus({preventScroll:true});
+        return;
+      }
       if(action==='zoom'){
         const page=selectedPage();
         if(!page)return;
@@ -209,20 +251,25 @@ export function createFeatureReview(options:{
         const names=current()?.items.map(i=>i.name)||[];
         state.checked=new Set((state.checked?.size??current()?.selected.length)===names.length?[]:names);
         host.querySelectorAll<HTMLInputElement>('[data-feature-name]').forEach(input=>input.checked=state.checked!.has(input.value));
-        state.saved=false;state.error='';refreshSelection();options.refreshNavigation();
+        state.saved=false;state.error='';
+        if(state.filter==='selected')filterBy('selected');else refreshSelection();
+        options.refreshNavigation();
       }else if(action)void send(action);
     });
     refresh();
+    if(review?.recorded)host.querySelector<HTMLElement>('[data-feature-item][aria-pressed=true]')?.scrollIntoView({block:'nearest'});
     return true;
   }
   function unsaved(){
     const checked=state.checked,review=current();
     if(!checked||!review||state.key!==options.study().id+'-'+options.study().workflow?.source.exploration?.id)return false;
-    return checked.size!==review.selected.length||review.selected.some(n=>!checked.has(n));
+    const workflow=options.study().workflow;
+    return workflow?.scope.reviewed_exploration_id!==workflow?.source.exploration?.id||
+      checked.size!==review.selected.length||review.selected.some(n=>!checked.has(n));
   }
   function busy(){
     if(!state.busy||state.key!==options.study().id+'-'+options.study().workflow?.source.exploration?.id)return '';
     return state.busy==='save'?'탐색 범위를 저장하고 있어요.':state.busy==='search'?'추가 탐색 중이에요.':'기능을 분석하고 있어요.';
   }
-  return {mount,progress,unsaved,busy};
+  return {mount,progress,unsaved,busy,saveSelection:()=>send('save')};
 }

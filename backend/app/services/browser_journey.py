@@ -20,6 +20,7 @@ PRIVATE = re.compile(
 )
 NOTICE = re.compile(
     r"먼저|필요합|필요해|필수 정보|할 수 없|해야 (?:이용|진행|등록)|"
+    r"저장 완료|(?:열어|돌아가|이동해|눌러|선택해)\s*주세요|"
     r"(?:선택|입력|등록|인증|확인|설정)(?:해|하신 후|한 뒤| 후)|"
     r"\b(?:first|before you|please (?:enter|select|complete)|required to|you (?:need|must))\b",
     re.I,
@@ -34,6 +35,48 @@ def public_notice(text, private_values=()):
     return PRIVATE.sub("[가림]", value)[:BROWSER_CONFIRMATION_MAX_CHARS]
 
 
+async def interaction_state(page, screen):
+    """기존 화면 식별자에 없는 검색어·지도 변화만 방문 카운터에 반영한다."""
+    fields = [
+        e["id"]
+        for e in screen["elements"]
+        if e.get("in_view")
+        and (
+            e.get("map_surface")
+            or (
+                e.get("kind") == "input"
+                and (
+                    e.get("type") == "search"
+                    or (
+                        e.get("type") == "text"
+                        and re.search(r"검색|search", e.get("text", ""), re.I)
+                    )
+                )
+            )
+        )
+    ]
+    if not fields:
+        return None
+    return await page.evaluate(
+        """ids=>{
+      let hash=0;
+      for(const id of ids){
+        const el=document.querySelector('[data-personalab-element="'+id+'"]');
+        if(!el)continue;
+        const state=el.tagName==='INPUT'?
+          (['text','search'].includes(el.type)?el.value.trim():''):
+          [...el.querySelectorAll('img')].slice(0,24).map(t=>{
+             const b=t.getBoundingClientRect();
+             return [t.src.split('?')[0],Math.round(b.x/20),Math.round(b.y/20)].join('/');
+          }).sort().join('|');
+        for(const c of state)hash=(Math.imul(31,hash)+c.charCodeAt(0))|0;
+      }
+      return hash;
+    }""",
+        fields,
+    )
+
+
 class JourneyMemory:
     def __init__(self):
         self.notices = deque(maxlen=BROWSER_NOTICE_LIMIT)
@@ -42,6 +85,8 @@ class JourneyMemory:
         self.alerts = deque(maxlen=BROWSER_NOTICE_LIMIT)
         self.private = set()
         self.previous_id = None
+        self.seen_fields = set()
+        self.nav_notice = None
 
     def dialog(self, dialog):
         # 실제 닫기와 확인/취소 선택은 기존 브라우저 핸들러가 전담한다.
@@ -65,6 +110,28 @@ class JourneyMemory:
             self.remember(turn, text)
         # 이름은 실제로 보았던 것만 회상한다. 과거 화면의 id로 조작할 수는 없다.
         visible = [e for e in screen["elements"] if e.get("in_view")]
+        self.seen_fields.update(
+            public_notice(e["text"], self.private)
+            for e in visible
+            if e.get("kind") in ("input", "textarea", "select") and e.get("text")
+        )
+        focus = next((e for e in screen["elements"] if e.get("invalid_focus")), None)
+        if focus:
+            feedback = {
+                "상태": "필수 입력 누락"
+                if focus["invalid_focus"] == "missing"
+                else "입력 형식 확인"
+            }
+            if focus in visible:
+                feedback["오류 표시 대상"] = focus["id"]
+            else:
+                y = (focus.get("rect") or {}).get("y", 0)
+                height = (screen.get("viewport") or {}).get("height", 0)
+                feedback["위치"] = "위쪽에 가려짐" if y < height / 2 else "아래쪽에 가려짐"
+                label = public_notice(focus.get("text") or "", self.private)
+                if label in self.seen_fields:
+                    feedback["앞서 본 항목"] = label
+            screen = {**screen, "form_feedback": feedback}
         visible_names = {public_notice(e["text"], self.private) for e in visible}
         earlier = [name for name in self.controls if name not in visible_names]
         for e in visible:
@@ -85,6 +152,36 @@ class JourneyMemory:
             for h in history
             if h.get("screen_id") == screen["id"]
         ]
+        nav = {
+            public_notice(e["text"], self.private): e["id"]
+            for e in visible
+            if e.get("nav_kind") == "global" and e.get("text")
+        }
+        if self.nav_notice:
+            name, _ = self.nav_notice
+            if name not in nav or (history and history[-1].get("target") == name):
+                self.nav_notice = None
+        for message in current:
+            match = next(
+                (
+                    name
+                    for name in nav
+                    if name
+                    and re.search(
+                        r"(?:^|[\s·])" + re.escape(name) + r"(?:에서|으로|로\s|\s*→)", message
+                    )
+                ),
+                None,
+            )
+            if match and re.search("저장 완료|열어 주세요|이동해 주세요|돌아가", message):
+                self.nav_notice = (match, message)
+        if self.nav_notice:
+            name, message = self.nav_notice
+            memory["navigation_notice"] = {
+                "text": message,
+                "name": name,
+                "visible_target": nav[name],
+            }
         if prior:
             memory["tried_here"] = prior[-BROWSER_RECENT_OBSERVATIONS:]
         self.previous_id = screen["id"]

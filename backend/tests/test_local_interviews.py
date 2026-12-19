@@ -155,8 +155,17 @@ async def test_llm_prompt_only_contains_this_persons_visited_screen_objects(
     pid = report["results"][1]["id"]
     uid = (await client.get("/auth/me")).json()["id"]
     ctx = await repo.context(session, rid, pid, uid)
-    prompt = service.build_interview_prompt(ctx, "왜 멈췄나요?", [])
+    from types import SimpleNamespace
+
+    history = [
+        SimpleNamespace(question=f"질문 {i}", answer=f"답변 {i}", mode="llm") for i in range(10)
+    ]
+    prompt = service.build_interview_prompt(ctx, "그 다음엔요?", history)
     data = json.loads(prompt["contents"][0])
+    assert "1인칭" in prompt["system"]
+    assert data["question"] == "그 다음엔요?"
+    assert [m["answer"] for m in data["recent_questions"]] == [f"답변 {i}" for i in range(2, 10)]
+    assert data["persona_card"] == ctx["persona"].attributes_json.get("card_text", "")
     assert [s["id"] for s in data["visited_screens"]] == ["LC01", "LC02"]
     assert {r["log_id"] for r in data["logs"]} == {r.id for r in ctx["logs"]}
     await session.execute(

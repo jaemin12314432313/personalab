@@ -1,0 +1,29 @@
+[
+  {
+    "id": "HAX-G09",
+    "source": "microsoft_hax",
+    "authority": "Microsoft HAX",
+    "title": "AI 결과 수정 · Support efficient correction",
+    "citation": "Microsoft HAX · Guideline 9",
+    "url": "https://www.microsoft.com/en-us/haxtoolkit/guideline/support-efficient-correction/",
+    "content": "Make it easy to edit, refine, or recover when the AI system is wrong."
+  },
+  {
+    "id": "PAIR-TRUST",
+    "source": "google_pair",
+    "authority": "Google PAIR",
+    "title": "AI 예측의 데이터 출처 설명 · Articulate data sources",
+    "citation": "Google PAIR · Explainability + Trust",
+    "url": "https://pair.withgoogle.com/chapter/explainability-trust/",
+    "content": "Every AI prediction is based on data, so data sources have to be part of your explanations."
+  },
+  {
+    "id": "NNG-H03",
+    "source": "nngroup",
+    "authority": "Nielsen Norman Group",
+    "title": "사용자 제어와 실행 취소 · Support Undo",
+    "citation": "Nielsen Norman Group · Usability Heuristic 3",
+    "url": "https://www.nngroup.com/articles/user-control-and-freedom/",
+    "content": "When a user makes a change to the status of a system, he should be able to easily undo that."
+  }
+]

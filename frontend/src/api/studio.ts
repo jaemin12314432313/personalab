@@ -45,7 +45,8 @@ export const getRun = (id: number, signal?: AbortSignal) => request<Run>(`/runs/
 export const getReport = (id: number) => request<Report>(`/studies/${id}/report`);
 export const getRunReport = (id: number) => request<Report>(`/runs/${id}/report`);
 export const importFigma = (id: number, url: string) => request<{screens:Study["screens"]; warnings:string[]}>(`/studies/${id}/prototype`, { url });
-export interface StudyListEntry { id:number;name:string;status:string;root_study_id?:number;revision?:number;product_id?:string;test_title?:string;round_note?:string;workspace?:WorkspaceState }
+export interface StudyListEntry { saved_sample?:string;id:number;name:string;status:string;root_study_id?:number;revision?:number;product_id?:string;test_title?:string;round_note?:string;workspace?:WorkspaceState }
+export const registerMarketLog=()=>request<StudyListEntry>('/studies/samples/marketlog',{});
 export const listStudies=(includeHidden=false)=>request<StudyListEntry[]>(includeHidden?'/studies?include_hidden=true':'/studies');
 export type ManagementAction='rename'|'duplicate'|'archive'|'unarchive'|'trash'|'restore'|'delete';
 export interface ManagementResult {root_study_id:number;affected_study_ids:number[];workspace:WorkspaceState;deleted:boolean;duplicate_id?:number|null}
@@ -80,7 +81,7 @@ export interface PersonaPromptPreview {
 }
 export const getPersonaPrompt = (studyId:number, personaId:number) => request<PersonaPromptPreview>(`/studies/${studyId}/personas/${personaId}/prompt`);
 
-export interface InterviewMessage {id:number;question:string;answer:string;mode:'records'|'llm';evidence:{log_id:number;screen_id:string;screen_label:string;quote?:string|null}[];created_at:string}
+export interface InterviewMessage {id:number;question:string;answer:string;mode:'records'|'llm';evidence:{log_id:number;screen_id:string;screen_label:string;turn?:number;quote?:string|null}[];created_at:string}
 export const getInterview=(runId:number,personaId:number)=>request<{messages:InterviewMessage[];llm_allowed:boolean;source:string}>(`/runs/${runId}/personas/${personaId}/interview`);
 export const askInterview=(runId:number,personaId:number,question:string,mode:'records'|'llm'='records')=>request<InterviewMessage>(`/runs/${runId}/personas/${personaId}/interview`,{question,mode});
 export const createLocalDemo=()=>request<{study_id:number;run_id:number;source:'local-demo'}>('/local/demo',{});

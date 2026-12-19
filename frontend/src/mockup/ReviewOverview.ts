@@ -7,10 +7,12 @@ const esc=(s:unknown)=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt
 const record=(id:number,turn:number,title:string)=>`<button type="button" data-rv-record="${id}" data-rv-record-turn="${turn}">${esc(title)} ↗</button>`;
 const group=(p:Result)=>{
   if(outcome(p)==='complete')return '목표 도달';
+  if(outcome(p)==='explored')return '탐색 마침';
+  if(outcome(p)==='limited')return '실행 제약';
   if(outcome(p)==='drop')return '자발적 중단';
   return p.act?.end.drop_reason==='MAX_TURNS'?'행동 한도':'경로 반복';
 };
-const labels=['목표 도달','자발적 중단','행동 한도','경로 반복'];
+const labels=['목표 도달','자발적 중단','행동 한도','경로 반복','탐색 마침','실행 제약'];
 const rank=['우선 수정','개선 권장','추가 검토'];
 
 export function linkedFindings(s:Study,r:UXReview,f:Feedback){

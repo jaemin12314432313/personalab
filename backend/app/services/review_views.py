@@ -1,6 +1,8 @@
 """주소를 유지하는 화면도 관찰 가능한 구조로 구분한다. 입력값은 분류에 쓰지 않는다."""
 
 import re
+from hashlib import sha256
+from urllib.parse import urlsplit
 
 SECTION = re.compile(
     r"^(?:새 )?[가-힣 ]{2,16} (?:등록|작성|검색|예약|신청|목록|상세|수정|결제|설정|관리)$"
@@ -26,6 +28,21 @@ def view_title(screen):
         return "사진 선택"
     if any(e.get("dialog") for e in shown):
         return "대화상자"
+    if any("장소명 또는 주소" in t for t in labels) and any("close" in t for t in labels):
+        return "지도 · 위치 검색"
+    if (
+        any("영업시간" in (e.get("text") or "") for e in elements)
+        and any(
+            "점포" in (e.get("text") or "") or "지도 수정" in (e.get("text") or "")
+            for e in elements
+        )
+        and any(e.get("kind") == "textarea" for e in elements)
+    ):
+        return "점포 정보 수정"
+    if any("시장" in (e.get("text") or "") and e.get("kind") == "select" for e in elements) and any(
+        (e.get("text") or "").strip() == "선택 완료" for e in elements
+    ):
+        return "시장 선택"
     intro = [s.strip() for s in (screen.get("description") or "").splitlines() if s.strip()][:14]
     passwords = sum(e.get("type") == "password" for e in elements)
     if any(AUTH_DONE.search(s) for s in intro):
@@ -52,7 +69,14 @@ def view_title(screen):
 def view_shape(screen):
     """같은 섹션 안에서 폼이 열렸는지 구별하되 스크롤·옵션과 입력값은 무시한다."""
     title = view_title(screen)
-    if title in ("지도 · 위치 선택", "사진 선택"):
+    # 같은 편집 화면에서 세부 입력을 펼쳐도 분모와 문제 묶음을 유지한다.
+    if title in (
+        "지도 · 위치 선택",
+        "사진 선택",
+        "점포 정보 수정",
+        "시장 선택",
+        "지도 · 위치 검색",
+    ):
         return title, title
     elements = screen.get("elements") or []
     if title == "대화상자":
@@ -70,3 +94,16 @@ def view_shape(screen):
         # 같은 URL 안의 확인창을 구분하되 임의의 본문을 표시하거나 전송하지 않는다.
         fields += sorted(str(e.get("text") or "") for e in elements if e.get("kind") == "button")
     return title, "|".join([title, *fields])
+
+
+def fingerprint(*fields):
+    return sha256("\0".join(fields).encode()).hexdigest()[:20]
+
+
+def page_key(screen):
+    # 입력·스크롤마다 달라지는 상태 ID는 캡처를 찾을 때만 사용한다.
+    if not screen.get("url"):
+        return fingerprint("prototype", screen["id"])
+    url = urlsplit(screen["url"])
+    _, shape = view_shape(screen)
+    return fingerprint(url.path, url.fragment, screen.get("label") or "", shape)

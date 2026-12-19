@@ -42,7 +42,11 @@ test('linked issue list includes all findings, filters shared areas, and keeps q
   assert.equal(root.querySelector('.pl-issues script'),null);
   root.querySelector('[data-issue-step="-1"]').click();
   assert.equal(root.querySelector('.record[aria-current=true]').dataset.issue,'19');
+  assert.equal(root.querySelector('.sync').getAttribute('aria-checked'),'false');
   root.querySelector('.sync').click();
+  assert.equal(root.querySelector('.sync').getAttribute('aria-checked'),'true');
+  view.showTab('overview');
+  view.showTab('issues');
   assert.equal(root.querySelector('.sync').getAttribute('aria-checked'),'false');
   for(const [key,count] of [[1,9],[2,13],[3,3],[0,21]]){
     root.querySelector(`[data-filter="${key}"]`).click();
@@ -264,20 +268,23 @@ test('screen comparison selects a screen and shows its own notes, filters and ac
   pick(`.comparison [data-open-screen="${index}"]`).click();
   assert.equal(pick('.selected').dataset.screen,String(index));
   const cells=pick('.comparison .current').cells;
-  const parts=[...cells].slice(5,9).map(c=>parseInt(c.textContent));
+  const parts=[0,1,2,3].map(i=>Number(cells[4].querySelector('.part-'+i)?.textContent||0));
   const counts=f.byPage.get(v.id);
   assert.equal(parts[0]+parts[1],counts.friction);
   assert.equal(parts[1]+parts[2],counts.good);
   assert.ok(parts[1]>0);
+  assert.equal(pick('.screen-positive b').textContent,counts.good+'명');
+  assert.equal(pick('.screen-negative b').textContent,counts.friction+'명');
+  assert.equal(pick('.compare-link'),null);
+  assert.equal(pick('.chart .hd').textContent,'화면 요소사용 인원긍정 언급불편 언급');
   assert.equal(parts.reduce((sum,n)=>sum+n,0),v.analyzed.size);
-  const rows=analysis.controlStats(s,f,v).data;
+  const {data:rows,reactions:measured}=analysis.controlStats(s,f,v);
   for(const [i,row] of rows.entries()){
     const fields=pick(`[data-control="${i}"]`).children;
-    assert.equal(fields[2].textContent,row.count+'회');
-    assert.equal(fields[3].textContent,row.inputs+'회');
-    assert.equal(fields[fields.length-2].textContent,row.repeated+'명');
-    const unused=[...row.seen].filter(id=>!row.used.has(id)).length;
-    assert.equal(fields[fields.length-3].textContent,row.seen.size?unused+'명':'—');
+    assert.equal(fields.length,4);
+    assert.equal(fields[1].textContent,row.used.size+'명');
+    assert.equal(fields[2].textContent,measured?row.positive.size+'명':'—');
+    assert.equal(fields[3].textContent,measured?row.friction.size+'명':'—');
   }
   assert.equal(root.querySelectorAll('.quote').length,2);
   const map=pick('.friction-map table');
@@ -313,7 +320,7 @@ test('the sole report toolbar action opens the full PDF printout from any tab',(
   d.title='PersonaLab';
   mount('a',s,{compact:true,independentInterview:true,onNext:()=>assert.fail('revision')});
   mount('b',fixture());
-  assert.equal(d.querySelector('#a .rv-heading h1').textContent,'테스트 결과를 확인하세요.');
+  assert.equal(d.querySelector('#a .rv-heading h1').textContent,'테스트 리포트');
   assert.match(d.querySelector('#a .rv-review-guide p').textContent,/화면별/);
   assert.equal(d.querySelectorAll('#a .ds-stats > *').length,5);
   assert.equal(d.querySelector('#a .ds-product strong').textContent,s.product.name);
@@ -338,7 +345,7 @@ test('the sole report toolbar action opens the full PDF printout from any tab',(
   assert.equal(d.querySelector('#a [data-rv-tab="records"]').getAttribute('aria-selected'),'true');
 }));
 
-test('review follows the cited turn, persists decisions and exports all issues safely',()=>withReport(async({webSampleStudy,dom,mount,exporter,printer})=>{
+test('review follows the cited turn and exports all issues safely without decision controls',()=>withReport(async({webSampleStudy,dom,mount,exporter,printer})=>{
   const s=webSampleStudy(),r=s.runMeta.review;
   r.issues[0].hypothesis='<script>throw "bad"</script>';
   mount('a',s,{compact:true,independentInterview:true});
@@ -356,12 +363,9 @@ test('review follows the cited turn, persists decisions and exports all issues s
   root.querySelector('[data-issue="1"]').click();
   assert.ok(root.querySelector('.device img').src.endsWith('/plans.png'));
   assert.equal(root.querySelector('.citation'),null);
-  const status=root.querySelector('select.decision');
-  status.value='수정 예정';
-  status.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+  assert.equal(root.querySelector('.decision,.review-status,.pt-col,.pt-fix,.pl-verification'),null);
   root.querySelector('[data-issue="0"]').click();
   root.querySelector('[data-issue="1"]').click();
-  assert.equal(root.querySelector('select.decision').value,'수정 예정');
   root.querySelector('.by [data-rv-record]').click();
 
   assert.ok(root.querySelector('.rv-compact-quote').textContent.includes('3,900원'));
@@ -373,7 +377,7 @@ test('review follows the cited turn, persists decisions and exports all issues s
   assert.ok(!printer.printableReport(s).includes('<script>'));
 }));
 
-test('review tabs isolate evidence, keep the chosen capture and link criteria to the right issue',()=>withReport(async({webSampleStudy,dom,mount})=>{
+test('review tabs isolate evidence and keep the chosen capture without execution details',()=>withReport(async({webSampleStudy,dom,mount})=>{
   const s=webSampleStudy();
   s.runMeta.review.issues.forEach((f,i)=>{f.area=i?'UI':'UX';});
   mount('a',s,{compact:true,independentInterview:true});
@@ -391,13 +395,13 @@ test('review tabs isolate evidence, keep the chosen capture and link criteria to
     ['종합 결과','문제 및 개선안','화면별 분석','페르소나별 분석']);
   root.querySelector('[data-rv-tab="screens"]').click();
   assert.deepEqual(active(),['screens']);
-  root.querySelector('.rv-review-guide summary').click();
-  root.querySelector('.ri-criteria summary').click();
-  assert.deepEqual(active(),['screens']);
-  const item=root.querySelector('.ri-criteria [data-open-issue]');
-  item.click();
-  assert.deepEqual(active(),['issues']);
-  assert.equal(root.querySelector('.record[aria-current=true]').dataset.issue,item.dataset.openIssue);
+  for(const tab of ['overview','issues','screens','records']){
+    root.querySelector(`[data-rv-tab="${tab}"]`).click();
+    assert.deepEqual(active(),[tab]);
+    assert.equal(root.querySelector('.rv-review-guide details, .ri-criteria, .rv-run-meta'),null);
+    assert.doesNotMatch(root.querySelector('.rv-heading').textContent,/실행 정보/);
+  }
+  root.querySelector('[data-rv-tab="issues"]').click();
   assert.equal(root.querySelector('.ur-list,[data-report-source]'),null);
   assert.doesNotMatch(root.textContent,/개선 후보 분석표/);
 
@@ -449,9 +453,8 @@ test('the remaining detailed views link figures to the selected issue, screen, p
   pick('.record[data-issue="1"]').click();
   assert.equal(pick('.plan script'),null);
   assert.equal(pick('.record[aria-current=true]').dataset.issue,'1');
-  pick('select.decision').value='수정 예정';
-  pick('select.decision').dispatchEvent(new dom.window.Event('change',{bubbles:true}));
-  assert.match(pick('.record[aria-current=true] .review-status').textContent,/수정 예정/);
+  assert.equal(pick('.record[aria-current=true] .review-status'),null);
+  assert.equal(d.querySelectorAll('.pl-issues .tabletop span').length,3);
 
   openScreenAppendix(d);
   pick('.dt-grid tbody tr:last-child button').click();
@@ -494,7 +497,7 @@ test('review shows the suggested change even when the capture is missing',()=>wi
   for(const item of s.evidence) item.image='';
   mount('a',s,{compact:true});
   const root=dom.window.document.querySelector('#a');
-  assert.equal(root.querySelector('.ri-criteria').open,false);
+  assert.equal(root.querySelector('.ri-criteria'),null);
   root.querySelector('[data-rv-tab="issues"]').click();
   assert.equal(root.querySelector('.device img'),null);
   root.querySelector('[data-issue="2"]').click();
@@ -505,9 +508,8 @@ test('review shows the suggested change even when the capture is missing',()=>wi
   assert.equal(root.querySelectorAll('.comparison tbody tr').length,6);
   const selected=[...root.querySelectorAll('.comparison tbody tr')].find(row=>row.cells[0].textContent.includes('책 둘러보기'));
 
-  const head=[...selected.closest('table').querySelectorAll('thead th')].map(h=>h.textContent);
-  const count=key=>parseInt(selected.cells[head.indexOf(key)].textContent);
-  assert.equal(count('불편만')+count('둘 다'),1);
+  const count=k=>Number(selected.querySelector('.reaction-bar .part-'+k)?.textContent||0);
+  assert.equal(count(0)+count(1),1);
   assert.ok(selected);
 }));
 
@@ -603,8 +605,8 @@ test('same-address views include interrupted visits without inflating the evalua
   root.querySelector('[data-rv-tab="screens"]').click();
   const rows=root.querySelectorAll('.comparison tbody tr');
   assert.equal(rows.length,2);
-  assert.deepEqual([...rows[0].cells].map(cell=>cell.textContent.trim()),['로그인','2명','1명','1.0회','','0명','0명','0명','1명','0명','0명','0건','0명']);
-  assert.deepEqual([...rows[1].cells].map(cell=>cell.textContent.trim()),['계정 정보','1명','0명','—','','—','—','—','—','0명','0명','0건','1명']);
+  assert.deepEqual([...rows[0].cells].map(cell=>cell.textContent.trim()),['로그인','2명','1명','1.0회','1','0명','0명','0명','0건','—']);
+  assert.deepEqual([...rows[1].cells].map(cell=>cell.textContent.trim()),['계정 정보','1명','0명','—','—','0명','0명','1명','0건','—']);
   rows[1].querySelector('button').click();
   assert.match(root.querySelector('.screen-error').textContent,/계정 정보 수정.*요청 차단/s);
   assert.match(exporter.reportMarkdown(study),/계정 정보 · 방문 1명 · 분석 0명 · 반응 기록 없음 · 실행 오류 1명/);
@@ -780,9 +782,9 @@ test('system-forced NAVIGATION_LOST is not a user drop, but a persona-chosen aba
   const click={turn:1,screen:'S1',action:'click',target:'다음',reason:'둘러보려고 눌렀어요'};
   const forced=act([click,{turn:2,screen:'S2',action:'scroll',target:null,reason:'조금 더 내려 봤어요'}],{result:'drop',screen:'S2',drop_reason:'NAVIGATION_LOST'});
   const chosen=act([click,{turn:2,screen:'S2',action:'abandon',target:null,reason:'어디로 가야 할지 모르겠어요',drop_reason:'NAVIGATION_LOST'}],{result:'drop',screen:'S2',drop_reason:'NAVIGATION_LOST'});
-  assert.equal(model.outcome(forced),'system');   // 시스템이 같은 화면 반복을 끊은 것: 탐색 마침
+  assert.equal(model.outcome(forced),'system');   // 시스템이 같은 화면 반복을 끊은 것
   assert.equal(model.outcome(chosen),'drop');     // 페르소나가 직접 포기한 것: 사용자 이탈
-  assert.equal(model.outcomeLabel(forced),'탐색 마침');
+  assert.equal(model.outcomeLabel(forced),'시스템 종료');
 }));
 
 test('comparison keeps neutral metrics neutral, flags AI noise and changed model, and uses arrivals as the denominator',async()=>withReport(async({fixture,workflow})=>{
@@ -793,7 +795,7 @@ test('comparison keeps neutral metrics neutral, flags AI noise and changed model
   const sys=(s,n)=>{s.results=s.results.map((r,i)=>i<n&&r.act?{...r,act:{...r.act,end:{result:'drop',screen:r.act.path.at(-1),drop_reason:'MAX_TURNS'}}}:r);};
   sys(a,0);sys(b,2);
   const rule=workflow.comparisonMarkup(a,b);
-  const systemCard=rule.split('<div class="cmp-card">').find(c=>c.includes('탐색 마침·횟수까지'));
+  const systemCard=rule.split('<div class="cmp-card">').find(c=>c.includes('시스템 종료'));
   assert.ok(systemCard&&!/cmp-delta (good|bad)/.test(systemCard));
   assert.ok(!rule.includes('오차 범위'));   // 규칙 기반은 같은 입력이면 같은 결과라 오차 경고가 없다
   // AI(LLM) 실행: 작은 차이는 오차 범위, 모델·프롬프트가 달라지면 조건 변경 안내
@@ -1096,7 +1098,7 @@ test('detail sections start expanded and all control and reaction tables print',
   root.querySelector('.vx-map button.vx-cell').click();
   assert.ok(root.querySelector('.ar-evidence').open);
   const paper=printer.printableReport(s);
-  for(const title of ['페르소나별 화면 반응','요소별 행동 분석','특성별 탐색 종료 결과'])assert.ok(paper.includes(title));
+  for(const title of ['페르소나별 화면 반응','요소별 반응','특성별 탐색 종료 결과'])assert.ok(paper.includes(title));
 }));
 
 test('group differences use eligible visitors only and link to the selected problem',()=>withReport(async({webSampleStudy,dom,mount})=>{
@@ -1137,8 +1139,8 @@ test('element signals select the corresponding row and show the exposed and acti
   s.evidence=[0,1].map(turn=>({turn,persona_id:r.id,screen:{...screen,elements:[{id:'x',text:'등록'},{id:'y',text:'취소'}]},action:{target:'x'}}));
   mount('a',s,{compact:true}).showTab('screens');
   assert.match(root.querySelector('.control-focus').textContent,/1명 사용 기록 없음/);
-  const signal=[...root.querySelectorAll('[data-inspect-control]')].find(b=>b.textContent.includes('반복 클릭'));
-  signal.click();
+  assert.deepEqual([...root.querySelectorAll('.chart .hot .metric strong')].map(n=>n.textContent),['0명','0명','1명']);
+  root.querySelector('[data-control="0"]').click();
   assert.match(root.querySelector('.chart .hot').textContent,/등록/);
   assert.match(root.querySelector('.control-focus').textContent,/1명 중 1명 사용/);
 }));
@@ -1172,6 +1174,50 @@ test('outcome summary counts forced stops separately from voluntary exits and mi
   assert.deepEqual([...root.querySelectorAll('[data-outcome] b')].map(x=>x.textContent),['1명','1명','1명','1명']);
 }));
 
+test('pending evidence stays out of the actionable list and survives empty web and PDF reports',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
+  const s=webSampleStudy(),r=s.runMeta.review;
+  const person=s.results.find(p=>p.act?.events.length),[a]=person.act.events;
+  r.issues=[];
+  r.audit_counts={confirmed:0,pending:1,excluded:2};
+  r.pending_checks=[{label:'시장 선택',title:'직접 입력 후 <확정>',reason:'후속 행동 확인 필요',
+    evidence:[{persona_id:person.id,turn:a.turn,note:'확정했는지 모르겠어요.'}]}];
+  r.feature_checks=[{name:'사진으로 등록',label:'',preflight:'unknown',acted:0,seen:0}];
+  r.task_checks={'사진 첨부':1,'상품 저장':0};
+  r.limitations={SCENARIO_GUARD:2};
+  const root=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  view.showTab('issues');
+  const paper=printer.printableReport(s);
+  assert.doesNotMatch(root.textContent,/실행기 제한|개선안 제시|후보 외/);
+  assert.doesNotMatch(paper,/실행기 제한|개선안 제시|후보 외/);
+  const paperBody=new dom.window.DOMParser().parseFromString(paper,'text/html').body;
+  for(const container of [root,paperBody]){
+    assert.match(container.querySelector('.pl-checks h3').textContent,/추가 확인\s*1건/);
+  }
+  for(const text of ['후속 행동 확인 필요','상품 저장','사진으로 등록']){
+    assert.ok(root.textContent.includes(text),text);
+    assert.ok(paper.includes(text),text);
+  }
+  assert.equal(root.querySelector('.pl-checks button').dataset.rvRecord,String(person.id));
+  assert.equal(root.querySelectorAll('.pl-issues .record').length,0);
+  assert.ok(paper.includes('&lt;확정&gt;'));
+}));
+
+test('voluntary exit reason remains visible without an attributed issue',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
+  const s=webSampleStudy(),r=s.runMeta.review;
+  const person=s.results.find(p=>p.act?.events.length);
+  const event=person.act.events.at(-1);
+  Object.assign(event,{action:'abandon',reason:'스캔 <시작점> 확인 어려움'});
+  Object.assign(person.act.end,{result:'drop',drop_reason:'UNCLEAR_PURPOSE'});
+  r.issues=[];
+  const root=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  view.showTab('issues');
+  const table=root.querySelector('.pl-checks');
+  assert.ok(table.textContent.includes(event.reason));
+  assert.ok(table.textContent.includes('연결된 문제 없음'));
+  assert.ok(table.querySelector(`[data-rv-record="${person.id}"][data-rv-record-turn="${event.turn}"]`));
+  assert.ok(printer.printableReport(s).includes('스캔 &lt;시작점&gt; 확인 어려움'));
+}));
+
 test('web and PDF share evidence, audit units and only verified journey links',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
   const s=webSampleStudy(),r=s.runMeta.review,q=r.issues[0];
   const person=s.results.find(p=>p.act?.events.length>=2),[a,b]=person.act.events;
@@ -1198,4 +1244,197 @@ test('web and PDF share evidence, audit units and only verified journey links',(
   view.update(s);
   assert.equal(root.querySelector('.journey-analysis'),null);
   assert.ok(!printer.printableReport(s).includes('검색으로 경로 변경'));
+}));
+
+test('exploration endings, tool limits and withheld fixes stay separate across web and paper',()=>withReport(async({webSampleStudy,dom,mount,printer,model})=>{
+  const s=webSampleStudy(),[a,b]=s.results;
+  a.act.end={result:'explored',screen:a.act.end.screen,reason:'가격 확인 후 마침'};
+  b.act.end={result:'limited',screen:b.act.end.screen,reason:'테스트 파일 미제공 <script>',task_progress:'동일 상품 상세 미확인 <script>'};
+  const q=s.runMeta.review.issues[0];
+  q.fix={change:'검증 전 초안',retest:'검증 전 조건'};q.fix_status='withheld';
+  s.runMeta.review.audit_counts={confirmed:2,fix_checked:2,fix_withheld:1};
+  const host=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  view.showTab('records');
+  assert.equal(model.outcome(a),'explored');
+  assert.equal(model.outcome(b),'limited');
+  assert.equal(model.analyzeReport(s).dropped.some(p=>p===a||p===b),false);
+  for(const key of ['explored','limited'])assert.equal(host.querySelector(`[data-outcome="${key}"] b`).textContent,'1명');
+  assert.ok(host.querySelector('.matrix').textContent.includes('가격 확인 후 마침'));
+  assert.match(host.querySelector('.matrix').textContent,/동일 상품 상세 미확인/);
+  assert.equal(host.querySelector('.matrix script'),null);
+  view.showTab('issues');
+  assert.ok(host.querySelector('.entries').textContent.includes(q.title));
+  assert.equal(host.querySelector('.plan .suggestion'),null);
+  assert.match(host.querySelector('.audit-log').textContent,/개선안 대조 2건/);
+  assert.doesNotMatch(host.textContent,/개선안 보류|검증 전 초안|검증 전 조건/);
+  assert.equal(host.querySelector('.entries .pt-fix'),null);
+  const html=printer.printableReport(s);
+  for(const term of ['탐색 마침 1명','실행 제약 1명','가격 확인 후 마침','미제공 &lt;script&gt;','동일 상품 상세 미확인 &lt;script&gt;'])assert.ok(html.includes(term),term);
+  assert.doesNotMatch(html,/개선안 보류|검증 전 초안|검증 전 조건/);
+}));
+
+test('screen analysis excludes feature audit tables while persona records retain evidence links',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
+  const s=webSampleStudy(),[a,b]=s.results;
+  s.runMeta.review.feature_checks=[{name:'예약 조회',preflight:'unknown',success:'예약 상세 확인',confirmed:1,seen:2,acted:2,records:[
+    {persona_id:a.id,state:'confirmed',turn:2},{persona_id:b.id,state:'attempted',turn:1}
+  ]}];
+  const host=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  view.showTab('screens');
+  assert.equal(host.querySelector('.fv-out,[data-ar-jump="fv-results"]'),null);
+  assert.doesNotMatch(host.querySelector('.pl-screens').textContent,/예약 상세 확인|모두 수행|기능별 결과/);
+  view.showTab('records');
+  assert.equal(host.querySelector('.fv-confirmed button').dataset.rvRecordTurn,'2');
+  assert.match(host.querySelector('.fv-attempted').textContent,/조작 후 미확인/);
+  assert.equal(host.querySelector('.fv-attempted button').dataset.rvRecord,String(b.id));
+  const paper=printer.printableReport(s);
+  assert.doesNotMatch(paper,/선택한 기능별 수행 결과|실행 기록 기준 수행 결과/);
+  assert.match(paper,/개인별 기능 확인 기록/);
+  assert.match(paper,/예약 조회/);
+  assert.ok(!paper.includes('data-rv-record-turn='));
+}));
+
+
+test('report separates task completion from selected feature coverage, including zero and missing checks',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
+  const s=webSampleStudy(),r=s.runMeta.review,[a,b]=s.results;
+  delete s.reportSource;
+  s.runMeta.engine='llm';
+  s.task='내부 탐색 지시문';
+  r.metrics.participants=2;
+  r.task_checks={'상품 저장':1,'등록한 상품 상세 확인':0,'사진 첨부':2};
+  r.feature_checks=Array.from({length:19},(_,i)=>({
+    name:'기능 '+i,preflight:'unknown',success:'완료 안내',confirmed:i===0?1:0,seen:1,acted:1,
+    records:[{persona_id:a.id,state:i===0?'confirmed':'seen',turn:2},{persona_id:b.id,state:'unseen'}]
+  }));
+  const host=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  assert.equal(host.querySelector('.ds-product strong').textContent,s.product.name);
+  assert.doesNotMatch(host.querySelector('.ds-stats').textContent,/상품 등록 완료/);
+  assert.equal(host.querySelector('.rv-review-guide p').textContent,'AI 페르소나가 겪은 불편과 개선안을 화면별로 볼 수 있어요.');
+  view.showTab('screens');
+  assert.equal(host.querySelector('.fv-results,[data-ar-jump="fv-results"]'),null);
+  assert.doesNotMatch(host.textContent,/모두 수행|미도달/);
+  assert.match(host.querySelector('.fv-tasks').textContent,/사진 첨부[\s\S]*상품 저장[\s\S]*상세 확인\s*0/);
+  view.showTab('records');
+  assert.equal(host.querySelectorAll('.fv-wide tbody tr').length,19);
+  assert.equal(host.querySelector('.fv-wide .fv-confirmed button').dataset.rvRecord,String(a.id));
+  const paper=printer.printableReport(s);
+  assert.match(paper,/상품 등록 완료\s*50%/);
+  assert.doesNotMatch(paper,/모두 수행|data-rv-record-turn=|내부 탐색 지시문/);
+  r.task_checks={'상품 저장':0};
+  assert.match(printer.printableReport(s),/상품 등록 완료\s*0%/);
+  delete r.task_checks;
+  assert.doesNotMatch(printer.printableReport(s),/상품 등록 완료\s*0%/);
+}));
+
+
+test('screen selection keeps the quote and capture on the same turn and filters unused elements',()=>withReport(async({webSampleStudy,dom,mount})=>{
+  const s=webSampleStudy(),root=dom.window.document.querySelector('#a');
+  const actor=s.results[0],screen=s.screens[0];
+  s.results=[actor];s.runMeta.review.issues=[];
+  actor.act.path=[screen.id];
+  actor.act.events=[1,2].map(turn=>({turn,action:'click',target:'다음',screen:screen.id,observations:turn===1?[]:[
+    {polarity:'issue',dimension:'이해',element:'다음',note:'무엇이 저장되나요?'}]}));
+  s.evidence=[0,1].map(turn=>({turn,persona_id:actor.id,image:'data:image/png;base64,'+turn,
+    screen:{...screen,elements:[{id:'x',text:'다음'},{id:'y',text:'취소'}]},action:{target:'x'}}));
+  mount('a',s,{compact:true}).showTab('screens');
+  const pick=q=>root.querySelector(q);
+  assert.equal(pick('.control-comment').dataset.rvRecordTurn,'2');
+  assert.equal(pick('.shot-detail').dataset.rvRecordTurn,'2');
+  assert.equal(pick('.board img').getAttribute('src'),s.evidence[1].image);
+  assert.equal(pick('[data-control="1"]').hidden,true);
+  pick('[data-control-mode="all"]').click();
+  assert.equal(pick('[data-control="1"]').hidden,false);
+  pick('[data-control="1"]').click();
+  assert.equal(pick('.control-comment'),null);
+  assert.match(pick('.control-focus').textContent,/취소/);
+  pick('[data-control-mode="active"]').click();
+  assert.equal(pick('.hot').dataset.control,'0');
+  assert.match(pick('.control-focus').textContent,/무엇이 저장되나요/);
+}));
+
+
+test('overview presents the app name and recorded ratios without repeating the warning counts',()=>withReport(async({webSampleStudy,dom,mount})=>{
+  const s=webSampleStudy(),review=s.runMeta.review;
+  s.product.name='가게 <테스트>';
+  s.workflow.revision=4;
+  s.workspace={display_name:'수정 회차'};
+  review.insights=[
+    {kind:'strength',title:'로그인',evidence:'긍정 8 / 10명 · “바로 찾았어요.”'},
+    {kind:'segment',issue:review.issues[0].key,title:'누락 항목',trait:'age',evidence:'연령대별 불편 언급 · 40대 1/3명 · 60대 이상 1/4명 · 같은 화면의 입력 경고 인원 40대 1/3명 · 60대 이상 1/4명'},
+    {kind:'comparison',title:'3차 대비',comparable:false,evidence:'비교 조건이 달라요.'}
+  ];
+  const root=dom.window.document.querySelector('#a');
+  mount('a',s,{compact:true});
+  assert.equal(root.querySelector('.ds-product strong').textContent,s.product.name);
+  assert.deepEqual([...root.querySelectorAll('.ri-ratio strong')].map(el=>el.textContent),['8 / 10명','1 / 3명','1 / 4명']);
+  assert.doesNotMatch(root.querySelector('.ri-cards').textContent,/입력 경고 인원/);
+  assert.match(root.querySelector('.ri-brief').textContent,/3차 대비/);
+}));
+
+test('first round ignores copied comparisons and one age band does not generate an age chart',()=>withReport(async({webSampleStudy,dom,mount})=>{
+  const s=webSampleStudy(),r=s.runMeta.review;
+  s.workflow.revision=1;
+  s.personas=s.personas.map(p=>({...p,attributes:{...p.attributes,profile:{...p.attributes.profile,age:26}}}));
+  r.insights=[
+    {kind:'comparison',title:'3차 대비',comparable:false,evidence:'예전 기록'},
+    {kind:'segment',trait:'age',issue:r.issues[0].key,title:'이전 연령대',evidence:'이전 연령대'},
+    {kind:'segment',trait:'job',issue:r.issues[0].key,title:'직군 비교',evidence:'직군별 불편 언급 · 판매 1/3명 · 사무 0/3명'}
+  ];
+  const root=dom.window.document.querySelector('#a');
+  const view=mount('a',s,{compact:true});
+  assert.match(root.querySelector('.ri-brief').textContent,/첫 회차/);
+  assert.doesNotMatch(root.textContent,/3차 대비|이전 연령대/);
+  assert.match(root.querySelector('.ri-cards').textContent,/직군별 불편 언급/);
+  s.workflow.revision=2;
+  r.insights=[{kind:'comparison',title:'1차 대비',comparable:true,evidence:'각 6명 중 자발적 이탈 2→1명 · 불편 언급 3→2명 · 나머지'}];
+  view.update(s);
+  assert.match(root.querySelector('[data-kind=comparison]').textContent,/1차 대비/);
+  assert.match(root.querySelector('.ri-delta').textContent,/2명 → 1명/);
+  r.insights=[];
+  view.update(s);
+  assert.match(root.querySelector('.ri-brief').textContent,/비교한 기록이 없어요/);
+}));
+test('screen tab resets to the entry page while direct screen links select their target',()=>withReport(async({webSampleStudy,dom,mount,reactions})=>{
+  const s=webSampleStudy(),r=s.runMeta.review;
+  const root=dom.window.document.querySelector('#a');
+  const {visits,byScreen}=reactions(s,r).screens;
+  const start=visits.indexOf(byScreen.get(s.results.find(p=>p.act?.path.length).act.path[0]));
+  const other=visits.findIndex((v,i)=>i!==start);
+  r.insights=[{kind:'strength',title:'확인',page:visits[other].id,evidence:'긍정 2명'}];
+  const view=mount('a',s,{compact:true});
+  const selected=()=>Number(root.querySelector('[data-screen][aria-pressed=true]').dataset.screen);
+  root.querySelector('.ri-cards [data-ri-screen]').click();
+  assert.equal(selected(),other);
+  root.querySelector('[data-rv-tab=overview]').click();
+  root.querySelector('[data-rv-tab=screens]').click();
+  assert.equal(selected(),start);
+  root.querySelector(`[data-screen="${other}"]`).click();
+  assert.equal(selected(),other);
+  view.showTab('screens');
+  assert.equal(selected(),start);
+}));
+
+test('compact interview remembers each persona mode and cites the exact visit',()=>withReport(async({webSampleStudy,dom,mount})=>{
+  const s=webSampleStudy(),[first,second]=s.results;
+  const root=dom.window.document.querySelector('#a'),event=first.act.events[0];
+  const view=mount('a',s,{compact:true,independentInterview:true,canUseLlm:()=>true,
+    loadInterview:async id=>({llm_allowed:true,messages:id===first.id?[{
+      question:'왜요?',answer:'먼저 찾아봤어요.\n\n로그를 근거로 생성한 AI 응답입니다. 실제 사람의 답변이 아닙니다.',mode:'llm',
+      evidence:[{turn:event.turn,screen_id:event.screen,screen_label:'시작',log_id:42}]
+    }]:[]})});
+  const switchTo=async id=>{
+    view.selectPersona(id,'interview');
+    await new Promise(resolve=>setTimeout(resolve,0));
+    return root.querySelector('[data-rv-mode]');
+  };
+  assert.equal((await switchTo(first.id)).value,'llm');
+  assert.equal(root.querySelector('.id-text').textContent,'먼저 찾아봤어요.');
+  const citation=root.querySelector('.id-evc');
+  assert.equal(citation.dataset.rvRecordTurn,String(event.turn));
+  assert.equal(citation.dataset.rvRecord,String(first.id));
+  const pick=await switchTo(second.id);
+  assert.equal(root.querySelector('.id-text'),null);
+  pick.value='records';
+  pick.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+  assert.equal((await switchTo(first.id)).value,'llm');
+  assert.equal((await switchTo(second.id)).value,'records');
 }));

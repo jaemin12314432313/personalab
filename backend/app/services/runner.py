@@ -22,12 +22,16 @@ from app.core.db import SessionLocal
 from app.repositories import run as run_repo
 from app.repositories import study as study_repo
 from app.repositories import workflow as workflow_repo
+from app.schemas.report import FollowupCheck
 from app.services import (
     browser,
+    feature_review,
     heuristic,
     journey_review,
     review_audit,
+    review_frames,
     review_insights,
+    review_overlap,
     review_signals,
     rule_agent,
     site_map,
@@ -178,20 +182,57 @@ async def evaluate_paths(review, signals, task, cancelled, run_id):
     return fatal
 
 
+def recheck_fixes(review, issues, signals, feedback=None):
+    """한 번만 재검토한다. 초안과 재검토 오류는 확정된 결과에 섞지 않는다."""
+    copies = [i.model_copy(deep=True) for i in issues]
+    draft = review.model_copy(update={"audit_counts": {}})
+    options = {"feedback": feedback} if feedback else {}
+    fixes = ux_improve.improve(copies, signals, journeys=review.journeys, recheck=True, **options)
+    # 그대로 돌아온 보류안은 재검증 요청이나 확정 결과에 넣지 않는다.
+    copies = [
+        item
+        for item in copies
+        if not (prior := (feedback or {}).get(item.key))
+        or any(getattr(fixes[item.key], key) != prior[key] for key in ("change", "steps", "retest"))
+    ]
+    if not copies:
+        return
+    fixes = {item.key: fixes[item.key] for item in copies}
+    review_audit.attach_fixes(draft, copies, fixes, True, signals)
+    counts = review.audit_counts
+    counts["fix_rechecked"] = counts.get("fix_rechecked", 0) + len(copies)
+    if recovered := draft.audit_counts.get("recovered_fix_guides"):
+        counts["recovered_fix_guides"] = counts.get("recovered_fix_guides", 0) + recovered
+    originals = {item.key: item for item in issues}
+    for item in copies:
+        original = originals[item.key]
+        if item.fix_status == "accepted":
+            original.fix, original.fix_status = item.fix, item.fix_status
+            counts["fix_withheld"] -= 1
+            if item.fix.reference:
+                review.corpus = uiux_rag.get_index().version
+
+
 async def review_run(
     session, run, personas, screens, task, enabled, cancelled, *, workflow=None, meta=None
 ):
     """탐색이 끝난 뒤 호출한다. 부분 실패 시에도 이미 확보한 근거와 진단을 보존한다."""
+    annotations = await workflow_repo.annotations(session, run.id)
     results = build_results(
         personas,
         [],
         await run_repo.list_act_logs(session, run.id),
-        await workflow_repo.annotations(session, run.id),
+        annotations,
     )
     observed = await workflow_repo.observed_screens_meta(session, run.id)
     screen_map = {**screens, **{s["id"]: s for s in observed}}
-    review, signals = review_signals.collect(results, screen_map)
+    review, signals = review_signals.collect(results, screen_map, annotations)
+    if workflow:
+        review.feature_checks = feature_review.cross_check(
+            workflow.source_json or {}, workflow.scope_json or {}, results, screen_map, annotations
+        )
     if not signals:
+        review_audit.record_warnings(review, results)
         return review
     drafts = []
     fatal = False
@@ -232,46 +273,102 @@ async def review_run(
                     fatal = True
                     break
         review.evaluation = ("partial" if successes else "failed") if errors else "ready"
+    if observed and not fatal and review.evaluation in ("ready", "partial"):
+        ux_review.recover_edit_candidates(drafts, signals)
     ux_review.assemble(review, signals, drafts)
     if enabled and not fatal:
         fatal = await evaluate_paths(review, signals, task, cancelled, run.id)
     if any(issue.guideline for issue in review.issues) or any(j.guideline for j in review.journeys):
         review.corpus = uiux_rag.get_index().version
     if review.evaluation in ("ready", "partial") and review.issues and not fatal:
-        review.improvement = "ready"
-        for i in range(0, len(review.issues), REVIEW_MAX_ISSUES):
+        if observed:
             if await cancelled():
                 raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
-            issues = review.issues[i : i + REVIEW_MAX_ISSUES]
+            try:
+                targets = review_frames.targets(review_audit.prepare(review, signals), signals)
+                frames = (
+                    await workflow_repo.audit_frames(session, run.id, targets) if targets else {}
+                )
+                await asyncio.to_thread(review_audit.apply, review, signals, frames)
+            except Exception as error:
+                fatal = isinstance(error, FatalLLMError)
+                review.audit = "failed"
+                review_audit.defer(review)
+                log.warning("UX 대조 실패 run_id=%s type=%s", run.id, type(error).__name__)
+        review_audit.filter_guides(review)
+        checked = [issue for issue in review.issues if issue.fix_status != "evidence_pending"]
+        review_overlap.link_generated_results(checked, signals)
+        review_overlap.link_price_basis(checked)
+        if fatal:
+            checked = []
+        if checked:
+            review.improvement = "ready"
+        for i in range(0, len(checked), REVIEW_MAX_ISSUES):
+            if await cancelled():
+                raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+            issues = checked[i : i + REVIEW_MAX_ISSUES]
             try:
                 kwargs = {"journeys": review.journeys} if review.journeys else {}
                 fixes = await asyncio.to_thread(ux_improve.improve, issues, signals, **kwargs)
-                for issue in issues:
-                    issue.fix = fixes[issue.key]
-                if any(f.reference for f in fixes.values()):
+                if await cancelled():
+                    raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+                feedback = await asyncio.to_thread(
+                    review_audit.attach_fixes, review, issues, fixes, bool(observed), signals
+                )
+                if any(i.fix and i.fix.reference for i in issues):
                     review.corpus = uiux_rag.get_index().version
+                if observed and (
+                    retry := [i for i in issues if review_audit.needs_recheck(i, signals)]
+                ):
+                    if await cancelled():
+                        raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
+                    try:
+                        await asyncio.to_thread(recheck_fixes, review, retry, signals, feedback)
+                    except FatalLLMError:
+                        fatal = True
+                        review.improvement = "failed"
+                        break
+                    except Exception as error:
+                        log.warning(
+                            "보류된 개선안 재검토 실패 run_id=%s type=%s",
+                            run.id,
+                            type(error).__name__,
+                        )
+            except browser.BrowserCancelled:
+                raise
             except Exception as error:
+                for item in issues:
+                    item.fix_status = "unchecked"
                 review.improvement = "failed"
                 log.warning("UX 개선안 생성 실패 run_id=%s type=%s", run.id, type(error).__name__)
                 if isinstance(error, FatalLLMError):
                     fatal = True
                     break
-        if not fatal and observed and any(issue.support == "reaction" for issue in review.issues):
-            if await cancelled():
-                raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
-            try:
-                await asyncio.to_thread(review_audit.apply, review, signals)
-            except Exception as error:
-                fatal = isinstance(error, FatalLLMError)
-                review.audit = "failed"
-                log.warning("UX 대조 실패 run_id=%s type=%s", run.id, type(error).__name__)
         review_audit.filter_guides(review)
+    if (
+        observed
+        and review.issues
+        and review.audit == "skipped"
+        and (fatal or review.evaluation not in ("ready", "partial"))
+    ):
+        review_audit.defer(review)
+    review_audit.record_warnings(review, results)
+    if (
+        observed
+        and review.evaluation in ("ready", "partial")
+        and "eligible_observations" not in review.audit_counts
+    ):
+        review_audit.record_coverage(review, signals, {})
+    if observed and review.audit_counts.get("eligible_observations"):
+        review_audit.retain_unassigned(review, signals)
     if enabled and not fatal and meta is not None:
         if await cancelled():
             raise browser.BrowserCancelled("사용자가 실행을 취소했습니다.")
         try:
             review.insights = list(review_insights.strengths(signals, review))[:3]
-            review.insights.extend(list(review_insights.segments(review, personas, results))[:3])
+            review.insights.extend(
+                list(review_insights.segments(review, personas, results, signals))[:3]
+            )
             prev = await review_insights.previous(session, workflow, meta, review, personas)
             candidates = review.insights.copy()
             if prev:
@@ -335,6 +432,7 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
             screens = {s["id"]: s for s in proto.screens_json}
             start = proto.screens_json[0]["id"]
 
+        followups = []
         seen_pages = set()
         assigned = set()
 
@@ -386,6 +484,11 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
                         task.description, product_row.description if product_row else None, scope
                     )
                 )
+                extra = {}
+                if not rule and scope.get("verify_after_exit"):
+                    check = FollowupCheck(persona_id=persona.id, exit_turn=0)
+                    followups.append(check)
+                    extra["followup"] = check
                 await browser.explore(
                     browser_source,
                     scope,
@@ -394,6 +497,7 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
                     max_turns,
                     save,
                     cancelled_here,
+                    **extra,
                     **(
                         {"decide": rule_agent.decide_browser, "tolerate_blocked": True}
                         if rule
@@ -495,6 +599,7 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
                     workflow=workflow,
                     meta=run_meta,
                 )
+                review.followup_checks = [v for v in followups if v.exit_turn]
                 run_meta["review"] = review.model_dump(mode="json")
             except browser.BrowserCancelled:
                 raise

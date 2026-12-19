@@ -33,6 +33,7 @@ export function shortLabel(source:string){
 }
 
 export function visibleIssue(q:ReviewIssue,r:UXReview){
+  if(q.fix_status==='withheld'&&q.fix)q={...q,fix:null};
   if(!r.excluded_observations?.length)return q;
   const evidence=q.evidence.filter(e=>e.observation_index==null||!r.excluded_observations!.includes(`${e.persona_id}:${e.turn}:${e.observation_index}`));
   return evidence.length===q.evidence.length?q:{...q,evidence};
@@ -43,6 +44,18 @@ export function reviewAudit(r:UXReview){
   if(!c)return [];
   const line=(keys:Record<string,string>)=>Object.entries(keys)
     .filter(([key])=>c[key]>0).map(([key,label])=>`${label} ${c[key]}건`).join(' · ');
-  return [line({candidates:'평가 후보',checked:'대조',unchecked:'대조 못 함',merged:'중복 통합',excluded:'후보 제외'}),
-    line({removed_refs:'관찰 근거 제외',unrelated_quotes:'무관한 인용 제외',removed_guides:'평가 가이드 제외',removed_fix_guides:'제안 가이드 제외'})].filter(Boolean);
+  const coverage=line({eligible_observations:'불편 발언',confirmed_observations:'문제에 연결',
+    pending_observations:'추가 확인',...(c.excluded_observations===undefined
+      ? {omitted_observations:'미반영'} : {excluded_observations:'검토 후 제외'})});
+  return [coverage,line({candidates:'평가 후보',checked:'대조',unchecked:'대조 못 함',merged:'중복 통합',excluded:'후보 제외'}),
+    line({removed_refs:'관찰 근거 제외',unrelated_quotes:'무관한 인용 제외',removed_guides:'평가 가이드 제외',removed_fix_guides:'제안 가이드 제외'}),line({fix_checked:'개선안 대조',fix_rechecked:'개선안 재검토'})].filter(Boolean);
+}
+
+export function proposalStatus(q:ReviewIssue){
+  switch(q.fix_status){
+    case 'withheld':return '';
+    case 'evidence_pending':return '문제의 근거를 확인하고 있어요.';
+    case 'unchecked':return '제안 생성 또는 최종 검증을 마치지 못했습니다.';
+    default:return '저장된 개선안 없음';
+  }
 }

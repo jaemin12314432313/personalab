@@ -38,42 +38,58 @@ export function loadingView(study:Study,stage:'restore'|'collect'|'analyze'){
   </div>`;
 }
 
-export function previewMarkup(page:SitePage|undefined,index:number,total:number){
-  const title=page?cleanLabel(page.label)||'수집한 화면':'확인된 화면 없음';
+export function previewMarkup(page:SitePage|undefined,index:number,total:number,feature=''){
+  const title=feature|| (page?cleanLabel(page.label)||'수집한 화면':'확인된 화면 없음');
+  const disabled=total===0||(total===1&&index>=0);
   return `<div class="fr-screen-head"><h3 aria-live="polite">${escapeText(title)}</h3>
     <button type="button" data-feature-action="zoom" ${page?'':'disabled'}>${zoom} 확대</button></div>
     ${page?`<button type="button" class="fr-photo" data-feature-action="zoom" aria-label="${escapeText(title)} 확대 보기"><img src="${escapeText(page.image!)}" alt="${escapeText(title)} 화면"></button>`:
-    '<div class="fr-empty"><b>이 기능의 화면을 찾지 못했어요.</b>진입 메뉴나 필요한 조건을 알려 주세요.</div>'}
+    total?'<div class="fr-empty"><b>이 기능의 화면을 찾지 못했어요.</b>진입 메뉴나 필요한 조건을 알려 주세요.</div>':'<div class="fr-empty">기능을 선택하면 관련 화면이 보여요.</div>'}
     <div class="fr-pages">
-      <button type="button" data-feature-action="prev" aria-label="이전 화면" ${total<2&&page?'disabled':''}>${icon('M15 5l-7 7 7 7')}</button>
-      <span><b>${page?index+1:'–'}</b> / ${total}</span>
-      <button type="button" data-feature-action="next" aria-label="다음 화면" ${total<2&&page?'disabled':''}>${icon('M9 5l7 7-7 7')}</button>
+      <button type="button" data-feature-action="prev" aria-label="이전 화면" ${disabled?'disabled':''}>${icon('M15 5l-7 7 7 7')}</button>
+      <span><b>${index>=0?index+1:'–'}</b> / ${total}</span>
+      <button type="button" data-feature-action="next" aria-label="다음 화면" ${disabled?'disabled':''}>${icon('M9 5l7 7-7 7')}</button>
     </div>`;
 }
 
 export function sortedItems(review:FeatureReview) {
   const recent=new Set(review.last_request);
-  return [...review.items].sort((a,b)=>Number(recent.has(b.name))-Number(recent.has(a.name)));
+  const order=[...new Set(review.items.map(i=>i.category))];
+  return [...review.items].sort((a,b)=>Number(recent.has(b.name))-Number(recent.has(a.name))||order.indexOf(a.category)-order.indexOf(b.category));
 }
 
-export function featureList(review:FeatureReview,selected:Set<string>,locked:boolean){
-  const items=sortedItems(review);
-  const found=items.filter(item=>item.status==='screen').length;
-  const engine=review.engine==='ai'?'AI가 정리한 기능':'수집한 화면과 버튼';
+export function filteredItems(review:FeatureReview,selected:Set<string>,filter:string){
+  return sortedItems(review).filter(item=>!filter||(filter==='selected'
+    ?selected.has(item.name):filter==='category:'+item.category));
+}
+
+export function featureList(review:FeatureReview,selected:Set<string>,locked:boolean,filter=''){
+  const items=filteredItems(review,selected,filter);
+  const categories=[...new Set(review.items.map(item=>item.category).filter((s):s is string=>!!s))];
+  const chip=(key:string,label:string)=>`<button type="button" data-feature-filter="${escapeText(key)}" aria-pressed="${filter===key}">${escapeText(label)}</button>`;
+  const matched=review.items.some(item=>item.origin==='screen_rule');
+  const engine=review.recorded||matched?'확인한 기능':review.engine==='ai'?'AI가 정리한 기능':'수집한 화면과 버튼';
   const rows=items.map(item=>{
+    const need=item.condition||item.requires;
     const name=escapeText(item.name);
     const display=escapeText(cleanLabel(item.name));
+    const summary=item.description??(item.success?((need?'선행 조건　'+need+' · ':'')+item.success):'');
     return `<div class="fr-item">
       <label><input type="checkbox" data-feature-name value="${name}" aria-label="${display} 범위에 포함" ${selected.has(item.name)?'checked':''} ${locked?'disabled':''}></label>
       <button type="button" data-feature-screen="${escapeText(item.url||'')}" data-feature-item="${name}" aria-pressed="false">
-        <span><b>${display}</b>${item.added?'<small>직접 추가</small>':''}</span>
+        <span><b>${display}</b>${item.added?'<small>직접 추가</small>':''}
+        ${summary?`<span class="fr-proof">${escapeText(summary)}</span>`:''}</span>
         <span class="fr-status" data-kind="${item.status}">${statusText[item.status]}</span>
+        ${icon('m9 6 6 6-6 6',16)}
       </button>
     </div>`;
   }).join('');
-  return `<header><div><h3>${engine} <b>${items.length}</b></h3><span>화면 확인 ${found}개</span></div>
+  return `<header><div><h3>${engine} <b>${review.items.length}</b></h3><span class="fr-count" aria-live="polite">${selected.size}개 선택</span></div>
     ${locked?'':'<button type="button" data-feature-action="all">전체 선택</button>'}</header>
+    <div class="fr-filters" role="group" aria-label="기능 분류">
+      ${chip('','전체')}${categories.map(c=>chip('category:'+c,c)).join('')}${chip('selected','선택한 기능')}
+    </div>
     ${review.engine==='fallback'?'<p>AI 응답을 받지 못해 수집한 화면 이름을 표시해요.</p>':''}
     ${review.recheck_failed?'<p role="alert">화면을 다시 열지 못했어요. 연결과 테스트 계정을 확인해 주세요.</p>':''}
-    <div class="fr-grid">${rows||'<p>수집한 화면에서 기능 이름을 찾지 못했어요. 아는 기능을 직접 추가해 주세요.</p>'}</div>`;
+    <div class="fr-grid">${rows||(filter?'<p>선택한 기능이 없어요.</p>':'<p>수집한 화면에서 기능 이름을 찾지 못했어요. 아는 기능을 직접 추가해 주세요.</p>')}</div>`;
 }

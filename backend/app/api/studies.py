@@ -82,6 +82,24 @@ async def create_study(
     return await study_repo.create_study(session, user_id, body.name)
 
 
+@router.post("/samples/marketlog", response_model=StudyOut)
+async def register_marketlog(
+    session: AsyncSession = Depends(get_session),
+    user_id: int = Depends(current_user_id),
+):
+    study = await workflow_repo.register_marketlog(session, user_id)
+    meta = await workflow_repo.get(session, study.id)
+    return StudyOut(
+        id=study.id,
+        name=study.name,
+        status=study.status,
+        saved_sample="marketlog",
+        root_study_id=study.id,
+        product_id=meta.scope_json["product_id"],
+        test_title=meta.scope_json["test_title"],
+    )
+
+
 @router.get("", response_model=list[StudyOut])
 async def list_studies(
     session: AsyncSession = Depends(get_session),
@@ -102,6 +120,7 @@ async def list_studies(
                 id=item.id,
                 name=item.name,
                 status=item.status,
+                saved_sample=(meta.source_json or {}).get("saved_sample", "") if meta else "",
                 root_study_id=meta.root_study_id if meta else item.id,
                 revision=meta.revision if meta else 1,
                 product_id=(meta.scope_json or {}).get("product_id", "") if meta else "",

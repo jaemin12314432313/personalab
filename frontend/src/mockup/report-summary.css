@@ -2,7 +2,7 @@
 /* The shared report header, navigation and other review tabs keep their own styles. */
 .ur-panel .ds-main{
  --ds-ink:#192438;--mut:#60718a;--line:#e9edf4;--pad:19px;--gap:clamp(12px,1.65vh,17px);
- --row:clamp(34px,calc((100vh - 325px)/12.3),56px);--phone:clamp(252px,calc(100vh - 540px),444px);
+ --row:clamp(31px,calc((100vh - 457px)/12),56px);--phone:clamp(183px,calc(100vh - 679px),444px);
  color:var(--ds-ink);font:500 15px/1.4 'Pretendard Variable',Pretendard,var(--sans,system-ui);
  letter-spacing:-.03em;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;
 }
@@ -127,18 +127,37 @@
  .ds-main .ds-head button,.ds-main .ds-zoomtitle{font-size:12px}
  .ds-main .ds-original{flex-wrap:wrap}
 }
-@media (max-height:820px){
- .ds-main .ds-stats{padding-block:10px}
- .ds-main .ds-stats strong{font-size:23px}
- .ds-main .ds-comments{padding-block:10px 12px}
- .ds-main .ds-comments p{padding-block:8px}
- .ds-main .ds-comments>div{margin-bottom:7px}
- .ds-main .ds-head{min-height:45px;padding-block:7px}
- .ds-main .ds-original{padding-top:7px;margin-top:10px}
+@media screen and (min-width:1080px) and (max-height:1120px){
+ #liveReport .rv-root[data-review-nav] .rv-review-heading{padding-bottom:9px;margin-bottom:5px}
+ #liveReport .rv-root[data-review-nav] .rv-tabs{margin-bottom:10px}
+ .ur-panel .ds-main{--gap:11px}
+ .ds-main .ds-stats{padding-block:12px}
  .ds-main .ds-body{padding-block:10px}
- .ds-main .ds-notes .rd-crop{max-width:min(100%,calc(95px * var(--crop-ratio)))}
- .ds-main blockquote{font-size:14px}
- .ds-main .ds-face{width:26px;height:26px}
+ .ds-main .ds-head{min-height:45px;padding-block:7px}
+ .ds-main .ds-comments{padding-block:10px}
+ .ds-main .ds-comments p{padding-block:7px}
+}
+@media screen and (max-height:1000px){
+ .ds-main .ds-comments>div{margin-bottom:6px}
+ .ds-main .ds-comments p{font-size:14px}
+ .ds-main .ds-face{width:25px;height:25px}
  .ds-main .ds-row{padding-block:3px}
- .ds-main .ds-image .rd-frame img{max-height:clamp(244px,calc(100vh - 492px),325px)}
+ .ds-main .ds-notes .rd-crop{max-width:min(100%,calc(88px * var(--crop-ratio)))}
+}
+@media screen and (min-width:1080px) and (max-height:850px){
+ #liveReport .rv-root[data-review-nav] .rv-review-heading>div:first-child{display:flex;align-items:center;flex-flow:row wrap;gap:4px 21px}
+ #liveReport .rv-root[data-review-nav] .rv-review-heading{margin-bottom:3px;padding-bottom:4px}
+ #liveReport .rv-root[data-review-nav] .rv-tabs{margin-bottom:5px;padding-bottom:0}
+ .ur-panel .ds-main .ds-comments>div{display:none}
+ .ds-main .ds-stats strong{font-size:23px}
+ .ds-main blockquote{font-size:14px}
+ .ds-main .ds-original{margin:6px 0 3px;padding-top:5px}
+ .ds-main .ds-notes .rd-crop{max-width:min(100%,calc(63px * var(--crop-ratio)))}
+ .ur-panel .ds-main{--gap:7px}
+ .ur-panel .ds-main .ds-stats{padding-block:7px}
+ .ur-panel .ds-main .ds-stats>*>span{margin-bottom:1px}
+ .ur-panel .ds-main .ds-row{padding-block:2px}
+ .ur-panel .ds-main .ds-group{padding-bottom:1px;min-height:calc(var(--row)*4 + 1px)}
+ .ur-panel .ds-main .ds-comments p{padding-block:5px}
+ .ur-panel .ds-main .ds-face{width:23px;height:23px}
 }

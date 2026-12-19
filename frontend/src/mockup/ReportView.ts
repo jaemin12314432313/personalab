@@ -1,5 +1,5 @@
 import {mountIssues} from './IssueBrowser';
-import {screenDetail,personaDetail,profileContent} from './ReportDetailViews';
+import {screenDetail,personaDetail,profileContent,representativeNotes} from './ReportDetailViews';
 import {reactions} from './ReviewReactions';
 import {groupKeys,type GroupBy} from './ReportAnalysis';
 import {personaBreakdown} from './DetailReport';
@@ -15,7 +15,7 @@ import './report.css';
 import { reviewPanel, type ReviewSection } from './ReviewPanel';
 import './report-sections.css';
 import './report-summary.css';
-import {journeyStrip, reviewHealth} from './ReviewInsights';
+import {journeyStrip, reviewWarning} from './ReviewInsights';
 import {selectProof} from './ReportDashboard';
 import { printReport } from './ReportPrint';
 import { portraitMarkup, displayAttributes } from './DisplayPersona';
@@ -24,8 +24,9 @@ import { audienceTraits, traitValueLabel } from './AudienceTraits';
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 type Tab = ReviewSection | 'records' | 'interview';
 const tabNames:Record<Tab,string>={overview:'종합 결과',issues:'문제 및 개선안',screens:'화면별 분석',records:'페르소나별 분석',interview:'1대1 인터뷰'};
-type Message = {question:string; answer:string;mode?:'records'|'llm';evidence?:{log_id:number;screen_id:string;screen_label:string;quote?:string|null}[]};
+type Message = {question:string; answer:string;mode?:'records'|'llm';evidence?:{log_id:number;screen_id:string;screen_label:string;turn?:number;quote?:string|null}[]};
 export interface ReportOptions {
+  onReplayTurn?: (id:number,turn:number)=>void;
   independentInterview?:boolean;
   compact?:boolean;
   loadInterview?: (id:number)=>Promise<Message[] | {messages:Message[];llm_allowed:boolean}>;
@@ -53,7 +54,8 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
   let identity=`${initial.id}:${initial.runs?.act||0}`,epoch=0,loadRequest=0,loading=0,asking=0,errorPerson=0,errorText='';
   const loaded=new Set<number>();
   const llmAllowed=new Map<number,boolean>();
-  let interviewMode:'records'|'llm'='records',modeChosen=false; // modeChosen: 사용자가 답변 방식을 직접 골랐는지(고르기 전에는 LLM 허용 시 LLM이 기본)
+  const modeChoice=new Map<number,'records'|'llm'>();
+  const interviewMode=()=>allowsLlm()?(modeChoice.get(person)??'llm'):'records';
   const allowsLlm=()=>Boolean(options.canUseLlm?.() && llmAllowed.get(person));
   const hasRecord=()=>Boolean(result()?.act);
   const result = () => study.results.find(r=>r.id===person);
@@ -119,18 +121,18 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
   function records() {
     const people=[...study.personas.map(p=>({id:p.id,label:personaId(p),profile:`${p.attributes.profile.age}세 · ${p.attributes.profile.job_group}`})),...study.results.filter(r=>!study.personas.some(p=>p.id===r.id)).map(r=>({id:r.id,label:r.persona_id,profile:'프로필 정보 없음'}))];
     const rows=people.filter(p=>filter==='all'||outcome(study.results.find(r=>r.id===p.id))===filter);
-    return `<section class="rv-records"><div class="rv-section-heading"><div><h2>한 사람의 경로를 따라가 보세요.</h2><p>목표 도달, 탐색 중단, 시스템 종료를 구분했습니다.</p></div><label class="rv-filter">종료 상태 <select data-rv-filter><option value="all">전체 ${people.length}명</option>${(['complete','drop','system','pending'] as const).map(k=>`<option value="${k}" ${filter===k?'selected':''}>${({complete:'목표 도달',drop:'탐색 중단',system:'횟수까지 살펴봄',pending:'결과 없음'})[k]}</option>`).join('')}</select></label></div><div class="rv-record-table"><table><thead><tr><th scope="col">페르소나</th><th scope="col">탐색 경로</th><th scope="col">종료 상태</th><th scope="col"><span class="sr-only">기록 선택</span></th></tr></thead><tbody>${rows.map(p=>{const r=study.results.find(r=>r.id===p.id);return `<tr class="${person===p.id?'selected':''}"><td><div class="rv-record-person">${avatar(p.id)}<div><strong>${esc(p.label)}</strong><small>${esc(p.profile)}</small></div></div></td><td><div class="rv-table-path">${r?.act?.path.map(id=>`<span title="${esc(screenTitle(study,id))}">${esc(id)}</span>`).join('<i>→</i>') || '경로 없음'}</div><small>${r?.act?esc(screenTitle(study,r.act.end.screen)):'결과를 받지 못했습니다.'}</small></td><td>${badge(r)}${outcome(r)==='drop'?`<small>${esc(dropLabel(r?.act?.end.drop_reason))}</small>`:''}</td><td><button type="button" class="rv-text-link" data-rv-record="${p.id}" data-rv-focus="record-${p.id}" aria-label="${esc(p.label)} 기록 보기">기록 보기 ↗</button></td></tr>`;}).join('') || '<tr><td colspan="4">이 상태의 페르소나가 없습니다.</td></tr>'}</tbody></table></div></section><div class="rv-record-evidence">${evidence()}</div>`;
+    return `<section class="rv-records"><div class="rv-section-heading"><div><h2>한 사람의 경로를 따라가 보세요.</h2><p>목표 도달, 탐색 중단, 시스템 종료를 구분했습니다.</p></div><label class="rv-filter">종료 상태 <select data-rv-filter><option value="all">전체 ${people.length}명</option>${(['complete','explored','limited','drop','system','pending'] as const).filter(k=>!['explored','limited'].includes(k)||study.results.some(r=>outcome(r)===k)).map(k=>`<option value="${k}" ${filter===k?'selected':''}>${({complete:'목표 도달',explored:'탐색 마침',limited:'실행 제약',drop:'탐색 중단',system:'횟수까지 살펴봄',pending:'결과 없음'})[k]}</option>`).join('')}</select></label></div><div class="rv-record-table"><table><thead><tr><th scope="col">페르소나</th><th scope="col">탐색 경로</th><th scope="col">종료 상태</th><th scope="col"><span class="sr-only">기록 선택</span></th></tr></thead><tbody>${rows.map(p=>{const r=study.results.find(r=>r.id===p.id);return `<tr class="${person===p.id?'selected':''}"><td><div class="rv-record-person">${avatar(p.id)}<div><strong>${esc(p.label)}</strong><small>${esc(p.profile)}</small></div></div></td><td><div class="rv-table-path">${r?.act?.path.map(id=>`<span title="${esc(screenTitle(study,id))}">${esc(id)}</span>`).join('<i>→</i>') || '경로 없음'}</div><small>${r?.act?esc(screenTitle(study,r.act.end.screen)):'결과를 받지 못했습니다.'}</small></td><td>${badge(r)}${outcome(r)==='drop'?`<small>${esc(dropLabel(r?.act?.end.drop_reason))}</small>`:''}</td><td><button type="button" class="rv-text-link" data-rv-record="${p.id}" data-rv-focus="record-${p.id}" aria-label="${esc(p.label)} 기록 보기">기록 보기 ↗</button></td></tr>`;}).join('') || '<tr><td colspan="4">이 상태의 페르소나가 없습니다.</td></tr>'}</tbody></table></div></section><div class="rv-record-evidence">${evidence()}</div>`;
   }
   function interview() {
     const p=study.personas.find(p=>p.id===person), r=result(), thread=chats[person]||[];
-    return `<section class="rv-interview"><div class="rv-section-heading"><div><span class="rv-eyebrow">FOLLOW-UP</span><h2>한 사람의 경험에 집중하세요.</h2><p>탐색 당시의 화면과 원문을 바탕으로 질문을 이어갑니다.</p></div><span class="rv-badge">${interviewMode==='llm'&&allowsLlm()?'AI 인터뷰 · 토큰 사용':options.askInterview?'서버 저장 · 기록 기반':'기록 기반 · 데모'}</span></div><div class="rv-interview-layout"><aside class="rv-interview-context"><span class="rv-eyebrow">선택한 페르소나</span><div class="rv-identity">${avatar(person,true)}<div><strong>${esc(p?personaId(p):r?.persona_id||'기록 없음')}</strong><span>${p?`${p.attributes.profile.age}세 · ${esc(p.attributes.profile.job_group)}`:''}</span></div></div>${badge(r)}${fromFinding()}<p>${esc(r?.act?.path.map(id=>screenTitle(study,id)).join(' → ') || '탐색 기록 없음')}</p><button type="button" class="rv-text-link" data-rv-back-evidence>화면과 원문 보기 ↗</button><div class="rv-related"><span class="rv-eyebrow">다른 페르소나</span><div>${personButtons(study.personas.map(p=>p.id),'chat-person')}</div></div>${p?`<details class="rv-profile"><summary>페르소나 카드</summary><p>${esc(p.attributes.card_text)}</p></details>`:''}</aside><div class="rv-conversation" data-rv-conversation-person="${person}"><div class="rv-interview-controls"><label>답변 방식<select data-rv-mode ${asking?'disabled':''}><option value="records" ${interviewMode==='records'?'selected':''}>기록에서 답 찾기</option><option value="llm" ${allowsLlm()?'':'disabled'} ${interviewMode==='llm'&&allowsLlm()?'selected':''}>AI와 대화하기 · 토큰 사용</option></select></label>${thread.length?'<button type="button" class="rv-text-link" data-rv-chat-export>대화 내려받기 ↓</button>':''}</div>${!allowsLlm()?'<p class="rv-mode-note">현재는 저장된 기록으로 답합니다. 새 AI 답변은 이 실행의 모델 전송이 허용된 경우에 선택할 수 있습니다.</p>':''}<div class="rv-chat-intro"><span>대화의 기준</span><p>이 테스트에서 선택한 페르소나가 남긴 기록만 참조합니다. 보지 않은 화면이나 기록에 없는 경험을 만들어 답하지 않습니다.</p></div>${errorPerson===person?`<div class="rv-chat-error" role="alert">${esc(errorText)} <button type="button" class="rv-text-link" data-rv-retry>다시 불러오기</button></div>`:''}${Boolean(loading)&&loading===person?'<p class="rv-chat-loading" role="status">서버에 저장된 문답을 불러오고 있습니다.</p>':''}<div class="rv-messages" aria-live="polite" aria-label="기록 기반 후속 질문">${thread.map(m=>`<article class="rv-question"><span>내 질문</span><p>${esc(m.question)}</p></article><article class="rv-answer"><span>${esc(p?personaId(p):r?.persona_id)} · ${m.mode==='llm'?'로그를 근거로 생성한 AI 답변':'기록에서 찾은 답변'}</span><p>${esc(m.answer)}</p>${m.evidence?.length?`<div class="rv-answer-evidence">${m.evidence.map(ref=>`<button type="button" data-rv-citation="${esc(ref.screen_id)}" title="${esc(ref.quote||'이 화면의 탐색 근거 확인')}">근거 #${ref.log_id} · ${esc(ref.screen_id)} ${esc(ref.screen_label)} ↗</button>`).join('')}</div>`:''}</article>`).join('') || `<div class="rv-chat-empty"><strong>${hasRecord()?'기록에서 궁금했던 점이 있나요?':'탐색 기록이 아직 없습니다.'}</strong><p>${hasRecord()?'아래 질문으로 시작해 보세요.':'탐색을 마친 페르소나를 선택하면 대화를 시작할 수 있습니다.'}</p></div>`}</div><div class="rv-question-chips">${RECORD_QUESTIONS.map((q,i)=>`<button type="button" data-rv-question="${i}" ${asking||!hasRecord()||Boolean(loading)&&loading===person?'disabled':''}>${esc(q)} ↗</button>`).join('')}</div><form data-rv-form><label class="sr-only" for="${uid}-question">이 기록에 질문하기</label><textarea id="${uid}-question" data-rv-input ${asking||!hasRecord()||Boolean(loading)&&loading===person?'disabled':''} maxlength="500" rows="2" placeholder="예: 어느 화면까지 확인했나요?" required>${esc(draft[person]||'')}</textarea><button type="submit" class="btn solid" ${asking||!hasRecord()||Boolean(loading)&&loading===person?'disabled':''}>${Boolean(asking)&&asking===person?'답변을 기다리는 중…':interviewMode==='llm'&&allowsLlm()?'질문 보내기 ↑':'기록에서 답 찾기 ↑'}</button></form><p class="rv-chat-foot">${!hasRecord()?'이 페르소나의 탐색 기록이 있어야 인터뷰를 시작할 수 있습니다.':interviewMode==='llm'&&allowsLlm()?'카드와 해당 탐색 기록, 최근 문답을 모델에 보내 새 답변을 생성합니다. 토큰을 사용하며 원본 기록과 구분됩니다.':options.askInterview?'문답은 이 계정의 해당 실행에 서버 저장됩니다. 새 LLM 호출은 없습니다.':'새 LLM 호출 없이 기록을 조회합니다. 원본 결과는 바뀌지 않습니다.'}</p></div></div></section>`;
+    return `<section class="rv-interview"><div class="rv-section-heading"><div><span class="rv-eyebrow">FOLLOW-UP</span><h2>한 사람의 경험에 집중하세요.</h2><p>탐색 당시의 화면과 원문을 바탕으로 질문을 이어갑니다.</p></div><span class="rv-badge">${interviewMode()==='llm'?'AI 인터뷰 · 토큰 사용':options.askInterview?'서버 저장 · 기록 기반':'기록 기반 · 데모'}</span></div><div class="rv-interview-layout"><aside class="rv-interview-context"><span class="rv-eyebrow">선택한 페르소나</span><div class="rv-identity">${avatar(person,true)}<div><strong>${esc(p?personaId(p):r?.persona_id||'기록 없음')}</strong><span>${p?`${p.attributes.profile.age}세 · ${esc(p.attributes.profile.job_group)}`:''}</span></div></div>${badge(r)}${fromFinding()}<p>${esc(r?.act?.path.map(id=>screenTitle(study,id)).join(' → ') || '탐색 기록 없음')}</p><button type="button" class="rv-text-link" data-rv-back-evidence>화면과 원문 보기 ↗</button><div class="rv-related"><span class="rv-eyebrow">다른 페르소나</span><div>${personButtons(study.personas.map(p=>p.id),'chat-person')}</div></div>${p?`<details class="rv-profile"><summary>페르소나 카드</summary><p>${esc(p.attributes.card_text)}</p></details>`:''}</aside><div class="rv-conversation" data-rv-conversation-person="${person}"><div class="rv-interview-controls"><label>답변 방식<select data-rv-mode ${asking?'disabled':''}><option value="records" ${interviewMode()==='records'?'selected':''}>기록에서 답 찾기</option><option value="llm" ${allowsLlm()?'':'disabled'} ${interviewMode()==='llm'?'selected':''}>AI와 대화하기 · 토큰 사용</option></select></label>${thread.length?'<button type="button" class="rv-text-link" data-rv-chat-export>대화 내려받기 ↓</button>':''}</div>${!allowsLlm()?'<p class="rv-mode-note">현재는 저장된 기록으로 답합니다. 새 AI 답변은 이 실행의 모델 전송이 허용된 경우에 선택할 수 있습니다.</p>':''}<div class="rv-chat-intro"><span>대화의 기준</span><p>이 테스트에서 선택한 페르소나가 남긴 기록만 참조합니다. 보지 않은 화면이나 기록에 없는 경험을 만들어 답하지 않습니다.</p></div>${errorPerson===person?`<div class="rv-chat-error" role="alert">${esc(errorText)} <button type="button" class="rv-text-link" data-rv-retry>다시 불러오기</button></div>`:''}${Boolean(loading)&&loading===person?'<p class="rv-chat-loading" role="status">서버에 저장된 문답을 불러오고 있습니다.</p>':''}<div class="rv-messages" aria-live="polite" aria-label="기록 기반 후속 질문">${thread.map(m=>`<article class="rv-question"><span>내 질문</span><p>${esc(m.question)}</p></article><article class="rv-answer"><span>${esc(p?personaId(p):r?.persona_id)} · ${m.mode==='llm'?'로그를 근거로 생성한 AI 답변':'기록에서 찾은 답변'}</span><p>${esc(m.answer)}</p>${m.evidence?.length?`<div class="rv-answer-evidence">${m.evidence.map(ref=>`<button type="button" data-rv-citation="${esc(ref.screen_id)}" title="${esc(ref.quote||'이 화면의 탐색 근거 확인')}">근거 #${ref.log_id} · ${esc(ref.screen_id)} ${esc(ref.screen_label)} ↗</button>`).join('')}</div>`:''}</article>`).join('') || `<div class="rv-chat-empty"><strong>${hasRecord()?'기록에서 궁금했던 점이 있나요?':'탐색 기록이 아직 없습니다.'}</strong><p>${hasRecord()?'아래 질문으로 시작해 보세요.':'탐색을 마친 페르소나를 선택하면 대화를 시작할 수 있습니다.'}</p></div>`}</div><div class="rv-question-chips">${RECORD_QUESTIONS.map((q,i)=>`<button type="button" data-rv-question="${i}" ${asking||!hasRecord()||Boolean(loading)&&loading===person?'disabled':''}>${esc(q)} ↗</button>`).join('')}</div><form data-rv-form><label class="sr-only" for="${uid}-question">이 기록에 질문하기</label><textarea id="${uid}-question" data-rv-input ${asking||!hasRecord()||Boolean(loading)&&loading===person?'disabled':''} maxlength="500" rows="2" placeholder="예: 어느 화면까지 확인했나요?" required>${esc(draft[person]||'')}</textarea><button type="submit" class="btn solid" ${asking||!hasRecord()||Boolean(loading)&&loading===person?'disabled':''}>${Boolean(asking)&&asking===person?'답변을 기다리는 중…':interviewMode()==='llm'?'질문 보내기 ↑':'기록에서 답 찾기 ↑'}</button></form><p class="rv-chat-foot">${!hasRecord()?'이 페르소나의 탐색 기록이 있어야 인터뷰를 시작할 수 있습니다.':interviewMode()==='llm'?'카드와 해당 탐색 기록, 최근 문답을 모델에 보내 새 답변을 생성합니다. 토큰을 사용하며 원본 기록과 구분됩니다.':options.askInterview?'문답은 이 계정의 해당 실행에 서버 저장됩니다. 새 LLM 호출은 없습니다.':'새 LLM 호출 없이 기록을 조회합니다. 원본 결과는 바뀌지 않습니다.'}</p></div></div></section>`;
   }
 
   const excerpt=(text:string,max=190)=>text.length>max?text.slice(0,max)+'…':text;
   let savedDashboard:Element|null=null;
   let detachIssues:(()=>void)|undefined;
   let appendix:'records'|'screens'|undefined;
-  let activeControl=-1;
+  let activeControl=-1,showAllControls=false;
   function reportTabs():Tab[]{
     const tabs:Tab[]=study.runMeta?.review?['overview','issues','screens','records']:['overview','records'];
     if(!options.independentInterview)tabs.push('interview');
@@ -148,23 +150,16 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
   }
   function compactHeading(){
     const c=executionState(study),coverage=siteCoverage(study),chat=tab==='interview';
+    if(chat)return `<header class="rv-heading rv-interview-heading"><div><h1 id="${uid}-interview-title">1대1 인터뷰</h1>
+      <p>페르소나에게 왜 그렇게 행동했는지, 어떤 점이 불편했는지 물어보세요.</p></div></header>`;
     if(study.runMeta?.review&&!chat){
-      const health=reviewHealth(study.runMeta.review);
       const description=study.reportSource==='ui-mock'?'가상 테스트 예시로 화면별 문제와 개선안을 살펴볼 수 있어요.'
         :study.runMeta.engine==='rule'?'규칙 기반 탐색에서 확인한 문제와 개선안을 화면별로 볼 수 있어요.'
         :'AI 페르소나가 겪은 불편과 개선안을 화면별로 볼 수 있어요.';
       return `<header class="rv-heading rv-review-heading"><div>
-        <h1>${c.partial?'부분 실행 결과':'테스트 결과'}를 확인하세요.</h1>
+        <h1>${c.partial?'부분 실행 결과':'테스트 리포트'}</h1>
         <div class="rv-review-guide">
-          <p>${description}</p>${health.warning}
-          <details><summary>실행 정보</summary>
-            <div><strong>${esc(studyTitle(study))}</strong>
-              ${tab!=='overview'&&study.task?`<p>${esc(study.task)}</p>`:''}
-              ${study.reportSource==='ui-mock'?'':runInfo()}
-              <p>${sourceNote()} 체류 시간이나 만족도는 측정하지 않았어요.</p>
-              ${health.detail}
-            </div>
-          </details>
+          <p>${esc(description)}</p>${reviewWarning(study.runMeta.review)}
         </div>
       </div>${pdfToolbar}</header>`;
     }
@@ -180,7 +175,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     const excluded=study.runMeta?.review?.excluded_observations||[];
     const notes=event?.observations?.filter((o,i)=>o.note&&!excluded.includes(`${person}:${event.turn}:${i}`))||[];
     const comment=notes.map(n=>notes.length>1?`${n.polarity==='good'?'긍정':'불편'} · ${n.note}`:n.note).join('  /  ')||event?.reason;
-    const quote=!seen?'이 페르소나의 방문 기록이 없습니다.':comment|| (outcome(r)==='system'?'정한 횟수까지 살펴보고 마쳤습니다. 사용자 이탈로 집계하지 않습니다.':outcome(r)==='complete'?'목표 화면에 도달했습니다. 별도의 판단 문장은 기록되지 않았습니다.':'이 장면의 판단 문장은 기록되지 않았습니다.');
+    const quote=!seen?'이 페르소나의 방문 기록이 없습니다.':comment|| (r?.act?.end.screen===screen && r.act.end.reason) || (outcome(r)==='system'?'정한 횟수까지 살펴보고 마쳤습니다. 사용자 이탈로 집계하지 않습니다.':outcome(r)==='complete'?'목표 화면에 도달했습니다. 별도의 판단 문장은 기록되지 않았습니다.':'이 장면의 판단 문장은 기록되지 않았습니다.');
     return `<section class="rv-selected-evidence" aria-label="선택한 화면과 근거"><header><h2>${esc(screenTitle(study,screen))}</h2>${badge(r)}</header>${journeyStrip(study,r,eventIndex)}<button type="button" class="rv-compact-capture rv-screen-open" data-rv-detail aria-label="선택한 근거 화면 확대">${capture?`<img src="${esc(capture.image)}" alt="${esc(capture.screen.label)} · 실제 탐색 캡처">`:registered?.image?`<img src="${esc(registered.image)}" alt="${esc(registered.label)} · 등록 시안">`:`<div class="rv-compact-screen"><span>화면 설명 기반 기록</span><h3>${esc(registered?.label||'화면 기록 없음')}</h3><p>${esc(excerpt(registered?.description||'선택한 기록에서 화면을 확인하세요.',180))}</p></div>`}<span class="rv-screen-zoom">화면 확대 ↗</span></button><div class="rv-compact-quote"><div class="rv-identity">${avatar(person)}<div><strong>${esc(p?personaId(p):r?.persona_id||'기록 없음')}</strong><span>${p?`${p.attributes.profile.age}세 · ${esc(p.attributes.profile.job_group)}`:''}</span></div><span class="rv-excerpt-label">${comment?'관찰 발췌':'종료 기록'}</span></div><blockquote>${esc(excerpt(quote,100))}</blockquote><div class="rv-evidence-actions"><button type="button" class="rv-text-link" data-rv-detail>행동 원문 보기 ↗</button><button type="button" class="rv-text-link ri-interview" data-rv-interview="${person}" ${r?.act?'':'disabled'}>이 페르소나와 인터뷰하기 →</button></div></div></section>`;
   }
   // 인사이트: 문제를 표로 훑고, 고른 문제의 근거(화면·말·사람)를 오른쪽 한 장에 보여 준다
@@ -247,7 +242,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
       resetEvidence();
       options.onSelectPersona?.(person);
     }
-    const evidence=`<div class="rv-findings-layout"><section class="rv-record-list"><label class="rv-filter">종료 상태<select data-rv-filter><option value="all">전체 ${people.length}명</option>${(['complete','drop','system','pending'] as const).map(k=>`<option value="${k}" ${filter===k?'selected':''}>${({complete:'목표 도달',drop:'탐색 중단',system:'횟수까지 살펴봄',pending:'결과 없음'})[k]}</option>`).join('')}</select></label><div class="rv-person-records">${visible.map(p=>`<button type="button" data-rv-record="${p.id}" data-rv-focus="record-${p.id}" aria-pressed="${person===p.id}"><span><strong>${esc(p.label)}</strong><small>${esc(p.profile)}</small></span>${badge(study.results.find(r=>r.id===p.id))}</button>`).join('')||'<p class="rv-muted">이 상태의 기록이 없습니다.</p>'}</div>${pager('records',recordsPage,rows.length,6)}</section>${visible.length?compactEvidence():''}</div>`;
+    const evidence=`<div class="rv-findings-layout"><section class="rv-record-list"><label class="rv-filter">종료 상태<select data-rv-filter><option value="all">전체 ${people.length}명</option>${(['complete','explored','limited','drop','system','pending'] as const).filter(k=>!['explored','limited'].includes(k)||study.results.some(r=>outcome(r)===k)).map(k=>`<option value="${k}" ${filter===k?'selected':''}>${({complete:'목표 도달',explored:'탐색 마침',limited:'실행 제약',drop:'탐색 중단',system:'횟수까지 살펴봄',pending:'결과 없음'})[k]}</option>`).join('')}</select></label><div class="rv-person-records">${visible.map(p=>`<button type="button" data-rv-record="${p.id}" data-rv-focus="record-${p.id}" aria-pressed="${person===p.id}"><span><strong>${esc(p.label)}</strong><small>${esc(p.profile)}</small></span>${badge(study.results.find(r=>r.id===p.id))}</button>`).join('')||'<p class="rv-muted">이 상태의 기록이 없습니다.</p>'}</div>${pager('records',recordsPage,rows.length,6)}</section>${visible.length?compactEvidence():''}</div>`;
     if(!study.runMeta?.review)return evidence;
     return personaBreakdown(study,study.runMeta.review,visible.length?person:-1,eventIndex,compareBy,evidence);
   }
@@ -257,21 +252,28 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     const path=r?.act?.path||[],total=Math.max(path.length,study.screens.length,1),dropped=outcome(r)==='drop';
     const segs=Array.from({length:total},(_,i)=>`<i class="${i<path.length?(dropped&&i===path.length-1?'x':''):'o'}"></i>`).join('');
     const last=r?.act?screenTitle(study,r.act.end.screen||path.at(-1)||''):'';
-    const traits = a ? audienceTraits.map(scale => {
+    const review=study.runMeta?.review;
+    const pick=review&&representativeNotes(study,review,reactions(study,review));
+    const highlights=pick?(['issue','good'] as const).map(kind=>{
+      const item=pick(person,kind);
+      if(!item)return '';
+      return `<div class="studio-note ${kind}"><strong>${kind==='issue'?'불편했던 점':'좋았던 점'}</strong> <small>${esc(item.o.label)}</small><p>${esc(item.o.note||item.text)}</p></div>`;
+    }).join(''):'';
+    const traits = a ? [...audienceTraits].sort((x,y)=>Number(y.key==='digital_skills')-Number(x.key==='digital_skills')).map(scale => {
       const value = a.audience_traits?.[scale.key];
       const levels = scale.values.map(level => `<i${level === value ? ' data-current' : ''}></i>`).join('');
       return `<div class="id-trait" data-interview-trait="${scale.key}"><dt>${scale.label}</dt><dd><span class="id-trait-scale" aria-hidden="true">${levels}</span><strong>${value === undefined ? '미등록' : esc(traitValueLabel(scale, value))}</strong></dd></div>`;
     }).join('') : '';
     return `<aside class="rv-interview-context id-card" aria-labelledby="${uid}-profile-title">
-      <h2 class="id-top" id="${uid}-profile-title">페르소나 프로필</h2>
-      <label class="rv-person-select">대화할 페르소나<select data-rv-select-person>${study.personas.map(p=>`<option value="${p.id}" ${person===p.id?'selected':''} ${study.results.find(r=>r.id===p.id)?.act?'':'disabled'}>${esc(personaId(p))} · ${p.attributes.profile.age}세 · ${esc(p.attributes.profile.job_group)}</option>`).join('')}</select></label>
+      <h2 class="id-top" id="${uid}-profile-title">대화할 페르소나</h2>
+      <label class="rv-person-select"><select aria-label="대화할 페르소나" data-rv-select-person>${study.personas.map(p=>`<option value="${p.id}" ${person===p.id?'selected':''} ${study.results.find(r=>r.id===p.id)?.act?'':'disabled'}>${esc(personaId(p))} · ${p.attributes.profile.age}세 · ${esc(p.attributes.profile.job_group)}</option>`).join('')}</select></label>
       <div class="rv-identity id-who">${a?portraitMarkup(a,'id-portrait'):`<span class="id-portrait persona-no-photo">AI</span>`}<div><strong>${esc(label)}</strong><span>${p?`${p.attributes.profile.age}세${a?.profile.sex?` · ${esc(a.profile.sex)}`:''} · ${esc(p.attributes.profile.job_group)}${a?.profile.region?` · ${esc(a.profile.region)}`:''}`:''}</span></div></div>
-      ${traits ? `<dl class="id-traits" aria-label="페르소나 특성">${traits}</dl>` : ''}
+      ${traits ? `<div class="studio-traits-head"><h3>사용자 특성</h3><button type="button" data-toggle-traits aria-expanded="false">전체 보기 ›</button></div><dl class="id-traits" aria-label="페르소나 특성">${traits}</dl>` : ''}
       <section class="id-record" aria-labelledby="${uid}-path-title">
-        <div class="id-record-head"><h3 id="${uid}-path-title">탐색 기록</h3>${badge(r)}</div>
-        <div class="id-path" aria-label="탐색 경로"><div class="id-segs" aria-hidden="true">${segs}</div><small>${r?.act?`${esc(screenTitle(study,path[0]||''))} → ${esc(screenTitle(study,path.at(-1)||''))} · 기록 ${r.act.events.length}건`:'탐색 기록 없음'}</small></div>
+        <div class="id-record-head"><h3 id="${uid}-path-title">${highlights?'주요 반응':'탐색 기록'}</h3>${badge(r)}</div>
+        ${highlights}<div class="id-path" ${highlights?'hidden':''} aria-label="탐색 경로"><div class="id-segs" aria-hidden="true">${segs}</div><small>${r?.act?`${esc(screenTitle(study,path[0]||''))} → ${esc(screenTitle(study,path.at(-1)||''))} · 기록 ${r.act.events.length}건`:'탐색 기록 없음'}</small></div>
         ${fromFinding()}
-        <div class="rv-interview-last"><span>마지막 화면</span><strong>${esc(last||'탐색 기록 없음')}</strong></div>
+        <div class="rv-interview-last" ${highlights?'hidden':''}><span>마지막 화면</span><strong>${esc(last||'탐색 기록 없음')}</strong></div>
         <button type="button" class="btn id-detail-button" data-rv-detail>화면·원문 보기 ↗</button>
       </section></aside>`;
   }
@@ -281,16 +283,24 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     const face=p?portraitMarkup(displayAttributes(p.attributes),'id-face'):'';
     const answer=(m:Message)=>{
       const ai=m.mode==='llm';
-      const refs=(m.evidence||[]).map(ref=>{const shot=study.evidence?.find(e=>e.persona_id===person&&e.screen.id===ref.screen_id);return `<button type="button" class="id-evc" data-rv-citation="${esc(ref.screen_id)}" title="${esc(ref.quote||'이 화면의 탐색 근거 확인')}">${shot?.image?`<img src="${esc(shot.image)}" alt="">`:''}<span><b>${esc(ref.screen_label||ref.screen_id)}</b><small>근거 #${ref.log_id} · 장면 보기 ↗</small></span></button>`;}).join('');
-      return `<article class="rv-question"><span>내 질문</span><p>${esc(m.question)}</p></article><article class="rv-answer ${ai?'is-ai':'is-record'}">${face}<div><span class="id-name">${esc(p?personaId(p):r?.persona_id)}</span><p class="id-text">${esc(m.answer)}</p><div class="id-meta"><span class="id-src ${ai?'ai':'rec'}">${ai?'AI 생성 · 실제 사람의 답변이 아니에요':'저장된 기록 조회'}</span></div>${refs?`<div class="rv-answer-evidence">${refs}</div>`:''}</div></article>`;
+      const disclaimer='\n\n로그를 근거로 생성한 AI 응답입니다. 실제 사람의 답변이 아닙니다.';
+      const text=ai&&m.answer.endsWith(disclaimer)?m.answer.slice(0,-disclaimer.length):m.answer;
+      const refs=(m.evidence||[]).map(ref=>{
+        const turn=ref.turn;
+        const shot=study.evidence?.find(e=>e.persona_id===person&&e.screen.id===ref.screen_id&&(turn==null||e.turn+1===turn));
+        const target=turn!=null&&r?.act?.events.some(e=>e.turn===turn&&e.screen===ref.screen_id)
+          ?`data-rv-record="${person}" data-rv-record-turn="${turn}"`:`data-rv-citation="${esc(ref.screen_id)}"`;
+        return `<button type="button" class="id-evc" ${target} title="${esc(ref.quote||'이 화면의 탐색 근거 확인')}">${shot?.image?`<img src="${esc(shot.image)}" alt="">`:''}<span><b>${esc(ref.screen_label||ref.screen_id)}</b><small>${turn?turn+'번째 행동 · ':'근거 #'+esc(ref.log_id)+' · '}장면 보기 ↗</small></span></button>`;
+      }).join('');
+      return `<article class="rv-question"><span>내 질문</span><p>${esc(m.question)}</p></article><article class="rv-answer ${ai?'is-ai':'is-record'}">${face}<div><span class="id-name">${esc(p?personaId(p):r?.persona_id)}</span><p class="id-text">${esc(text)}</p><div class="id-meta"><span class="id-src ${ai?'ai':'rec'}">${ai?'AI 페르소나 답변':'저장된 기록 조회'}</span></div>${refs?`<div class="rv-answer-evidence">${refs}</div>`:''}</div></article>`;
     };
     return `<section class="rv-interview rv-interview-layout id-grid">${idCard()}
       <section class="rv-conversation" aria-labelledby="${uid}-chat-title" data-rv-conversation-person="${person}">
-        <header class="rv-chat-header"><h2 id="${uid}-chat-title">대화</h2>${llmAvailable?`<div class="rv-interview-controls"><label>답변 방식<select data-rv-mode ${asking?'disabled':''}><option value="records" ${interviewMode==='records'?'selected':''}>저장된 기록으로 답하기</option><option value="llm" ${interviewMode==='llm'?'selected':''}>AI와 대화 · 토큰 사용</option></select></label></div>`:''}</header>
-        ${interviewMode==='llm'&&llmAvailable?'<p class="rv-mode-warning">토큰 사용 · 카드·탐색 기록·최근 문답을 모델에 전송해 새 답변을 생성합니다.</p>':''}
+        <header class="rv-chat-header"><h2 id="${uid}-chat-title">${esc(study.results.find(r=>r.id===person)?.persona_id||'대화')} <small>AI 페르소나</small></h2>${llmAvailable?`<div class="rv-interview-controls"><label>답변 방식<select data-rv-mode ${asking?'disabled':''}><option value="records" ${interviewMode()==='records'?'selected':''}>저장된 기록으로 답하기</option><option value="llm" ${interviewMode()==='llm'?'selected':''}>AI와 대화 · 토큰 사용</option></select></label></div>`:''}</header>
+        ${interviewMode()==='llm'?'<p class="rv-mode-warning">토큰 사용 · 질문과 이 페르소나의 프로필, 탐색 기록, 최근 대화를 AI 모델에 전송해요.</p>':''}
         ${errorPerson===person?`<div class="rv-chat-error" role="alert">${esc(errorText)} <button type="button" class="rv-text-link" data-rv-retry>다시 불러오기</button></div>`:''}
         ${loading&&loading===person?'<p class="rv-chat-loading" role="status">문답 불러오는 중…</p>':''}
-        <div class="rv-messages" aria-live="polite" aria-label="페르소나와의 대화">${thread.map(answer).join('')||`<div class="rv-chat-empty"><strong>${recordAvailable?'어떤 선택이 궁금하세요?':'탐색 종료 기록이 없습니다.'}</strong><p>이 사람의 탐색 기록에서 대화를 이어가세요.</p></div>`}</div>
+        <div class="rv-messages" aria-live="polite" aria-label="페르소나와의 대화">${thread.map(answer).join('')||`<div class="rv-chat-empty"><strong>${recordAvailable?'어떤 선택이 궁금하세요?':'탐색 종료 기록이 없습니다.'}</strong><p>${!recordAvailable?'':interviewMode()==='llm'?'화면에서 한 행동이나 그때의 생각을 물어보세요.':loading===person?'': '저장된 탐색 기록에서 답을 찾아요. 새 AI 답변은 생성하지 않아요.'}</p></div>`}</div>
         ${!thread.length?`<div class="rv-question-chips">${RECORD_QUESTIONS.slice(0,2).map((q,i)=>`<button type="button" data-rv-question="${i}" ${disabled?'disabled':''}>${esc(q)} ↗</button>`).join('')}</div>`:''}
         <form data-rv-form><label class="sr-only" for="${uid}-question">질문</label><textarea id="${uid}-question" data-rv-input ${disabled?'disabled':''} maxlength="500" rows="1" placeholder="이 선택의 이유를 물어보세요" required>${esc(draft[person]||'')}</textarea><button type="submit" class="btn solid" ${disabled?'disabled':''}>${asking===person&&asking?'답변 중…':'보내기 ↑'}</button></form>
       </section></section>`;
@@ -306,7 +316,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     const isSection=(value:Tab):value is ReviewSection=>value!=='records'&&value!=='interview';
     const detail=review&&!appendix&&tab!=='overview'&&tab!=='interview'?reactions(study,review):null;
     const content=detail&&review
-      ?tab==='screens'?screenDetail(study,review,detail,reviewScreen,activeControl)
+      ?tab==='screens'?screenDetail(study,review,detail,reviewScreen,activeControl,showAllControls)
       :tab==='records'?personaDetail(study,review,detail)
       :'':'';
     const panel=detail?`<div class="pl-detail pl-${tab}" data-rd-part="${tab}">${content}</div>`:
@@ -328,6 +338,12 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     if(currentDashboard&&savedDashboard)currentDashboard.replaceWith(savedDashboard);
     else if(currentDashboard)savedDashboard=currentDashboard;
     if(focus?.startsWith('tab-'))host.querySelector('.rv-tabs [aria-selected=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+    const expandTraits=host.querySelector<HTMLButtonElement>('[data-toggle-traits]');
+    if(expandTraits)expandTraits.onclick=()=>{
+      const open=expandTraits.getAttribute('aria-expanded')!=='true';
+      expandTraits.setAttribute('aria-expanded',String(open));
+      expandTraits.textContent=open?'접기':'전체 보기 ›';
+    };
     if(options.compact&&tab==='interview'){const messages=host.querySelector<HTMLElement>('.rv-messages');if(messages)messages.scrollTop=oldPerson===String(person)&&!stickToBottom?chatScroll:messages.scrollHeight;}
     if(detailOpen){const dialog=host.querySelector<HTMLDialogElement>('.rv-detail-dialog');dialog?.showModal?.();dialog?.addEventListener('close',()=>{detailOpen=false;host.querySelector<HTMLElement>('[data-rv-detail]')?.focus({preventScroll:true});});}
     if(oldFocus) host.querySelector<HTMLElement>(`[data-rv-focus="${CSS.escape(oldFocus)}"]`)?.focus({preventScroll:true});
@@ -360,7 +376,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     if(!study.personas.some(p=>p.id===id)&&!study.results.some(r=>r.id===id)) return;
     if(nextTab==='records'&&study.runMeta?.review)appendix='records';
     if(nextTab==='records'&&(tab!=='records'||turn!==undefined))revealPerson(id);
-    person=id; interviewMode='records'; modeChosen=false; finding=model.findings.findIndex(f=>f.records.some(r=>r.id===id)); options.onSelectPersona?.(id); if(nextTab) {tab=nextTab; options.onTabChange?.(tab);} resetEvidence();
+    person=id; finding=model.findings.findIndex(f=>f.records.some(r=>r.id===id)); options.onSelectPersona?.(id); if(nextTab) {tab=nextTab; options.onTabChange?.(tab);} resetEvidence();
     if (turn !== undefined) {
       const events = result()?.act?.events ?? [];
       const matched = events.findIndex(event => event.turn === turn);
@@ -377,7 +393,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
   async function loadChats(force=false) {
     if(!options.loadInterview||!person||(!force&&(loaded.has(person)||loading===person)))return;
     const id=person,version=epoch,request=++loadRequest;loading=id;errorPerson=0;render();
-    try {const messages=await options.loadInterview(id);if(epoch!==version||request!==loadRequest)return;chats={...chats,[id]:Array.isArray(messages)?messages:messages.messages};llmAllowed.set(id,!Array.isArray(messages)&&messages.llm_allowed);if(!modeChosen&&person===id)interviewMode=allowsLlm()?'llm':'records';loaded.add(id);}
+    try {const messages=await options.loadInterview(id);if(epoch!==version||request!==loadRequest)return;chats={...chats,[id]:Array.isArray(messages)?messages:messages.messages};llmAllowed.set(id,!Array.isArray(messages)&&messages.llm_allowed);loaded.add(id);}
     catch(error){if(epoch===version&&request===loadRequest){errorPerson=id;errorText=error instanceof Error?error.message:'문답을 불러오지 못했습니다.';}}
     finally{if(epoch===version&&request===loadRequest){loading=0;render();}}
   }
@@ -386,7 +402,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     const id=person,version=epoch;errorPerson=0;
     try {
       let answer:Message;
-      if(options.askInterview){asking=id;render();answer=await options.askInterview(id,text,interviewMode==='llm'&&allowsLlm()?'llm':'records');if(epoch!==version)return;}
+      if(options.askInterview){asking=id;render();answer=await options.askInterview(id,text,interviewMode());if(epoch!==version)return;}
       else answer={question:text,answer:recordAnswer(study,id,text)};
       chats={...chats,[id]:[...(chats[id]||[]),answer].slice(-50)};
       draft[id]='';loaded.add(id);options.onChats?.(chats);
@@ -419,10 +435,18 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
       }
       return;
     }
+    if(b.dataset.controlMode){
+      showAllControls=b.dataset.controlMode==='all';
+      if(!showAllControls&&host.querySelector('.chart .hot[data-idle]'))activeControl=-1;
+      render();
+      host.querySelector<HTMLElement>(`[data-control-mode="${b.dataset.controlMode}"]`)?.focus({preventScroll:true});
+      host.querySelector<HTMLElement>('.chart .hot')?.scrollIntoView?.({block:'nearest'});
+      return;
+    }
     if(b.dataset.inspectControl!==undefined||b.dataset.control!==undefined||b.dataset.screen!==undefined||b.dataset.openScreen!==undefined){
       const target=b.dataset.screen??b.dataset.openScreen;
       const i=Number(b.dataset.inspectControl??b.dataset.control??b.dataset.index??-1);
-      if(target!==undefined)reviewScreen=Number(target);
+      if(target!==undefined){reviewScreen=Number(target);showAllControls=false;}
       activeControl=i;appendix=undefined;
       if(tab!=='screens'){tab='screens';options.onTabChange?.(tab);}
       const column=host.querySelector('.pl-screens .chart'),top=column?.scrollTop||0,left=column?.scrollLeft||0;
@@ -434,6 +458,10 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
       if((b.dataset.inspectControl!==undefined||b.dataset.index!==undefined)&&focus&&next){
         const head=next.querySelector('.hd')?.clientHeight||0;
         next.scrollTop+=focus.getBoundingClientRect().top-next.getBoundingClientRect().top-head;
+      }
+      if(target!==undefined&&i<0&&next){
+        const row=next.querySelector<HTMLElement>('.hot');
+        if(row)next.scrollTop=Math.max(0,row.getBoundingClientRect().top-next.getBoundingClientRect().top-next.clientHeight/2);
       }
       if(b.dataset.openScreen!==undefined){
         host.querySelector('.pl-screens')?.scrollIntoView?.({block:'start'});
@@ -512,7 +540,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     }
     if(b.dataset.riScreen!==undefined){
       if(appendix)appendix='screens';
-      activeControl=-1;
+      activeControl=-1;showAllControls=false;
       tab='screens';elementIndex=0;reviewScreen=Number(b.dataset.riScreen);options.onTabChange?.(tab);render('tab-screens');host.querySelector('.rv-tabs')?.scrollIntoView?.({block:'start'});return;
     }
     if(b.dataset.rdKey||b.dataset.rdStep||b.dataset.rdPage){selectProof(b,study);return;}
@@ -578,7 +606,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
     else if(b.hasAttribute('data-rv-close-detail')){detailOpen=false;render();host.querySelector<HTMLElement>('[data-rv-detail]')?.focus({preventScroll:true});}
     else if(b.dataset.rvJump!==undefined){host.querySelector<HTMLElement>(`#${uid}-issue-${b.dataset.rvJump}`)?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}
     else if(b.dataset.rvPage){const[k,n]=b.dataset.rvPage.split(':');if(k==='findings')findingPage=Number(n);else if(k==='records')recordsPage=Number(n);render();}
-    else if(b.dataset.rvTab){appendix=undefined;tab=b.dataset.rvTab as Tab;options.onTabChange?.(tab);render(`tab-${tab}`);if(tab==='interview')void loadChats();}
+    else if(b.dataset.rvTab){openTab(b.dataset.rvTab as Tab);options.onTabChange?.(tab);render(`tab-${tab}`);if(tab==='interview')void loadChats();}
     else if(b.dataset.rvDecide){const [sc,cd]=(b.dataset.rvDecideKey||'').split('|');if(sc&&cd){setDecision(study,sc,cd,b.dataset.rvDecide);render();}}
     else if(b.dataset.rvFinding!==undefined){finding=Number(b.dataset.rvFinding);selectPerson(model.findings[finding].records[0].id);}
     else if(b.dataset.rvPerson)selectPerson(Number(b.dataset.rvPerson));
@@ -586,7 +614,12 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
       const id=Number(b.dataset.dtPerson);
       revealPerson(id);selectPerson(id,'records');
     }
-    else if(b.dataset.rvRecord)selectPerson(Number(b.dataset.rvRecord),'records',b.dataset.rvRecordTurn === undefined ? undefined : Number(b.dataset.rvRecordTurn));
+    else if(b.dataset.rvRecord){
+      const id=Number(b.dataset.rvRecord);
+      const turn=b.dataset.rvRecordTurn === undefined ? undefined : Number(b.dataset.rvRecordTurn);
+      if(options.onReplayTurn && turn!==undefined)options.onReplayTurn(id,turn);
+      else selectPerson(id,'records',turn);
+    }
     else if(b.dataset.rvInterview){
       const id=Number(b.dataset.rvInterview);
       const event=tab==='records'&&person===id?result()?.act?.events[eventIndex]:undefined;
@@ -619,13 +652,23 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
       elementIndex=0;reviewScreen=Number(target.value);render('ar-flow');revealScreen();return;
     }
     if(target.hasAttribute('data-rv-select-person')){selectPerson(Number(target.value));return;}
-    if(target.hasAttribute('data-rv-mode')){modeChosen=true;interviewMode=target.value==='llm'&&allowsLlm()?'llm':'records';render();return;}
+    if(target.hasAttribute('data-rv-mode')){modeChoice.set(person,target.value==='llm'&&allowsLlm()?'llm':'records');render();return;}
     if(target.hasAttribute('data-rv-filter')){filter=target.value;recordsPage=0;render();host.querySelector<HTMLSelectElement>('[data-rv-filter]')?.focus({preventScroll:true});}
   };
   const input=(e:Event)=>{const t=e.target as HTMLTextAreaElement;if(t.hasAttribute('data-rv-input'))draft[person]=t.value;};
   const submit=(e:SubmitEvent)=>{if((e.target as HTMLElement).hasAttribute('data-rv-form')){e.preventDefault();ask(draft[person]||'');}};
-  const keydown=(e:KeyboardEvent)=>{const t=(e.target as Element).closest<HTMLElement>('[data-rv-tab]');if(!t||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=reportTabs();const at=tabs.indexOf(tab);tab=tabs[e.key==='Home'?0:e.key==='End'?tabs.length-1:(at+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];options.onTabChange?.(tab);render(`tab-${tab}`);if(tab==='interview')void loadChats();};
+  const keydown=(e:KeyboardEvent)=>{const t=(e.target as Element).closest<HTMLElement>('[data-rv-tab]');if(!t||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=reportTabs();const at=tabs.indexOf(tab);openTab(tabs[e.key==='Home'?0:e.key==='End'?tabs.length-1:(at+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length]);options.onTabChange?.(tab);render(`tab-${tab}`);if(tab==='interview')void loadChats();};
   host.addEventListener('click',click);host.addEventListener('change',change);host.addEventListener('input',input);host.addEventListener('submit',submit);host.addEventListener('keydown',keydown);render();
-  return { selectPersona:selectPerson, showTab(next:Tab){tab=next;render();if(tab==='interview')void loadChats();}, update(next:Study){savedDashboard=null;const nextIdentity=`${next.id}:${next.runs?.act||0}`,reset=identity!==nextIdentity;identity=nextIdentity;study=next;model=analyzeReport(study);finding=Math.min(finding,Math.max(0,model.findings.length-1));if(reset){elementIndex=0;compareBy='age';reviewIndex=reviewTurn=0;reviewScreen=-1;epoch++;loadRequest++;loaded.clear();llmAllowed.clear();interviewMode='records';modeChosen=false;loading=0;asking=0;errorPerson=0;chats={};draft={};tab='overview';filter='all';findingPage=recordsPage=0;detailOpen=false;}if(reset||!study.personas.some(p=>p.id===person)||(model.records.length>0&&!study.results.find(r=>r.id===person)?.act)){person=model.findings[finding]?.records[0]?.id||model.records[0]?.id||study.personas[0]?.id||0;resetEvidence();}render();},
+  function openTab(next:Tab){
+    appendix=undefined;
+    tab=next;
+    if(next==='screens'){
+      reviewScreen=-1;
+      activeControl=-1;
+      showAllControls=false;
+      elementIndex=0;
+    }
+  }
+  return { selectPersona:selectPerson, showTab(next:Tab){openTab(next);render();if(tab==='interview')void loadChats();}, update(next:Study){savedDashboard=null;const nextIdentity=`${next.id}:${next.runs?.act||0}`,reset=identity!==nextIdentity;identity=nextIdentity;study=next;model=analyzeReport(study);finding=Math.min(finding,Math.max(0,model.findings.length-1));if(reset){elementIndex=0;compareBy='age';reviewIndex=reviewTurn=0;reviewScreen=-1;epoch++;loadRequest++;loaded.clear();llmAllowed.clear();modeChoice.clear();loading=0;asking=0;errorPerson=0;chats={};draft={};tab='overview';filter='all';findingPage=recordsPage=0;detailOpen=false;}if(reset||!study.personas.some(p=>p.id===person)||(model.records.length>0&&!study.results.find(r=>r.id===person)?.act)){person=model.findings[finding]?.records[0]?.id||model.records[0]?.id||study.personas[0]?.id||0;resetEvidence();}render();},
     dispose(){detachIssues?.();savedDashboard=null;epoch++;loadRequest++;host.removeEventListener('click',click);host.removeEventListener('change',change);host.removeEventListener('input',input);host.removeEventListener('submit',submit);host.removeEventListener('keydown',keydown);host.innerHTML='';} };
 }
