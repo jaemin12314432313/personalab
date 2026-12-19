@@ -47,6 +47,103 @@ def norm(value):
     return "".join(value.lower().split())
 
 
+def control_key(line):
+    return norm(re.sub(r"\s*\(\d+\)\s*$", "", line))
+
+
+def related_control(feature, line):
+    """기능 이름에 화면명이 붙은 경우만 구체적인 조작 단서와 대조한다."""
+    key = control_key(line)
+    if not key:
+        return False
+    if control_key(feature) == key:
+        return True
+    # 장식어와 동작 어미를 제거해도 구체적 대상과 행동이 남아야 한다.
+    action = re.sub(r"^(?:지도에서|사장님|나의)", "", key)
+    action = re.sub(r"하기$", "", action).replace("상세정보", "정보")
+    name = norm(feature)
+    if name.endswith("사진으로상품등록") and action in {
+        "사진불러오기",
+        "상품사진등록",
+        "상품사진추가",
+    }:
+        return True
+    if name.endswith("확인") and action.startswith("등록"):
+        name = name.removesuffix("확인")
+        action = action.removesuffix("보기")
+    return (
+        len(action) >= 4
+        and name.endswith(action)
+        and bool(re.search(r"가입$|수정$|등록$|변경$|삭제$|조회$|^등록", action))
+    )
+
+
+def cross_check(source, scope, results, screens):
+    """사전 수집과 실제 세션을 독립적으로 대조한다. 라벨 조작은 기능 성공을 뜻하지 않는다."""
+    from app.schemas.report import FeatureCheck
+
+    site = source.get("site_map") or {}
+    review = site.get("feature_review") or {}
+    items = {norm(i["name"]): i for i in review.get("items", []) if i.get("name")}
+    names = list(dict.fromkeys(review.get("selected") or scope.get("priorities") or []))
+    if not names:
+        return []
+    # 사용자가 추가한 이름은 사전 수집한 원래 라벨과 정확하게 일치할 때만 연결한다.
+    collected = {norm(label): status for label, _, status in reversed(signals(site))}
+    seen, acted = {}, {}
+    labels = {}
+    for person in results:
+        if not person.act:
+            continue
+        visible = {}
+        for sid in person.act.path:
+            keys = visible.setdefault(sid, set())
+            for control in screens.get(sid, {}).get("elements") or []:
+                if control.get("in_view") is False or control.get("kind") == "select":
+                    continue
+                for line in (control.get("text") or "").splitlines():
+                    label = clean(line)
+                    if not label:
+                        continue
+                    key = control_key(label)
+                    keys.add(key)
+                    labels.setdefault(key, label)
+                    seen.setdefault(key, set()).add(person.id)
+        for event in person.act.events:
+            if event.action not in {"fill", "click", "drag", "long_press"}:
+                continue
+            sid = getattr(event, "screen", None)
+            if sid is None and len(visible) == 1:
+                sid = next(iter(visible))
+            for line in (event.target or "").splitlines():
+                key = control_key(line)
+                if key in visible.get(sid, set()):
+                    acted.setdefault(key, set()).add(person.id)
+    checks = []
+    for name in names:
+        name = clean(name)
+        if not name:
+            continue
+        item = items.get(norm(name), {})
+        status = item.get("status", collected.get(norm(name), "unknown"))
+        label = clean(item.get("label")) or name
+        keys = [k for k in labels if related_control(label, k)]
+        visitors = set().union(*(seen[k] for k in keys))
+        operated = set().union(*(acted.get(k, set()) for k in keys))
+        if status == "unknown" and keys:
+            label = labels[keys[0]]
+        checks.append(
+            FeatureCheck(
+                name=name,
+                label=label if status != "unknown" or visitors else "",
+                preflight=status if status in ("screen", "related", "control") else "unknown",
+                seen=len(visitors),
+                acted=len(operated),
+            )
+        )
+    return checks
+
+
 def signals(site):
     """Only send short labels, never page content, URLs, credentials or images."""
     rows = {}

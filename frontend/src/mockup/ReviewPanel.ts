@@ -49,7 +49,7 @@ export function reviewSummary(study:Study,review:UXReview,feedback=reactions(stu
   const target=sameFailure && controlName(firstFailure);
   const unaccounted=m.missing-[...failed.keys()].filter(id=>!study.results.some(p=>p.id===id&&p.act)).length;
   const details=`<details class="ur-stats" ${expanded?'open':''}><summary>행동 통계</summary>
-    <p>${esc(study.task)} · ${goal?`목표 도달 ${m.reached}명 · `:''}스스로 중단 ${m.abandoned}명 · 시스템 종료 ${m.stopped}명${breakdown}</p>
+    <p>${esc(study.task)} · ${goal?`목표 도달 ${m.reached}명 · `:''}${m.explored?`탐색 마침 ${m.explored}명 · `:''}${m.limited?`실행 제약 ${m.limited}명 · `:''}스스로 중단 ${m.abandoned}명 · 시스템 종료 ${m.stopped}명${breakdown}</p>
     ${feedback.rows.length?`<div class="ur-totals">
         <div class="ur-loss">불편 언급<strong>${feedback.friction}명</strong></div>
         <div class="ur-plus">긍정 언급<strong>${feedback.good}명</strong></div>

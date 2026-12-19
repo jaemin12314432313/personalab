@@ -2,7 +2,7 @@ import { DROP_LABELS, personaId } from '../studio/model';
 import type { Study, Result, Act, Observation } from '../studio/model';
 
 export type ActRecord = Result & { act: Act };
-export type Outcome = 'complete' | 'drop' | 'system' | 'pending';
+export type Outcome = 'complete' | 'explored' | 'limited' | 'drop' | 'system' | 'pending';
 export const RECORD_QUESTIONS = ['왜 이 화면에서 멈췄나요?', '어떤 경로로 이동했나요?', '어느 화면까지 확인했나요?'];
 export const reportSource = (s: Study) => s.reportSource === 'local-demo' ? 'local-demo' : s.reportSource === 'ui-mock' ? 'ui-mock' : s.source === 'demo' ? 'saved-ai-demo' : 'server-act-records';
 export const sourceTitle = (s: Study) => s.reportSource === 'local-demo' ? '로컬 연결 점검 · 가상 예시' : s.reportSource === 'ui-mock' ? 'UI 목데이터' : s.source === 'demo' ? '저장된 AI 데모' : '저장된 AI 탐색 기록';
@@ -32,14 +32,14 @@ export const screenTitle = (s: Study, id?: string | null) => {
   return (at >= 0 ? shownLabels(s.screens)[at] : '') || id || '화면 정보 없음';
 };
 // 규칙 기반 탐색(AI 없음)에서 '더 누를 곳이 없어서' 또는 '이미 본 화면으로 돌아와서' 끝난 것은 사람이 포기한 것이 아니다.
-// 사용자 이탈(문제)로 세지 않고 '탐색 마침'으로 따로 둔다.
+// 규칙이 멈춘 경우는 시스템 종료로 둔다.
 const ruleBased = (r: Result) => Boolean(r.act?.events.some(e => (e.reason || '').startsWith('규칙 기반 탐색')));
 // 같은 화면을 맴돌아 시스템이 끊은 NAVIGATION_LOST(마지막 행동이 포기가 아님)도 사람이 포기한 것이 아니다.
 // 페르소나가 직접 '길을 잃었다'며 포기(abandon)한 기록만 사용자 이탈로 센다.
 const forcedStop = (r: Result) => r.act?.end.drop_reason === 'NAVIGATION_LOST' && r.act.events.at(-1)?.action !== 'abandon';
-export const outcome = (r?: Result): Outcome => !r?.act ? 'pending' : r.act.end.result === 'complete' ? 'complete' : r.act.end.drop_reason === 'MAX_TURNS' || (r.act.end.drop_reason === 'NAVIGATION_LOST' && (ruleBased(r) || forcedStop(r))) ? 'system' : 'drop';
-export const outcomeLabel = (r?: Result) => outcome(r) === 'system' && r?.act?.end.drop_reason !== 'MAX_TURNS' ? '탐색 마침' : ({ complete:'목표 도달', drop:'탐색 중단', system:'횟수까지 살펴봄', pending:'결과 없음' })[outcome(r)];
-// 목표 화면이 있는 탐색인가. 전반 탐색에는 목표가 없어서 정해 둔 횟수까지 살펴보는 것이 정상적인 끝이다.
+export const outcome = (r?: Result): Outcome => !r?.act ? 'pending' : r.act.end.result !== 'drop' ? r.act.end.result : r.act.end.drop_reason === 'MAX_TURNS' || (r.act.end.drop_reason === 'NAVIGATION_LOST' && (ruleBased(r) || forcedStop(r))) ? 'system' : 'drop';
+export const outcomeLabel = (r?: Result) => outcome(r) === 'system' && r?.act?.end.drop_reason !== 'MAX_TURNS' ? '시스템 종료' : ({ complete:'목표 도달', explored:'탐색 마침', limited:'실행 제약', drop:'탐색 중단', system:'횟수까지 살펴봄', pending:'결과 없음' })[outcome(r)];
+// 목표 화면이 있는 탐색인가. 전반 탐색 마침은 목표 도달과 별도로 집계한다.
 export const goalFlow = (s: Study) => s.workflow?.scope.exploration === 'journey' || Boolean(s.workflow?.scope.goal_url || s.workflow?.scope.goal_text);
 export const limitNote = (s: Study) => goalFlow(s)
   ? '목표에 닿기 전에 정한 횟수가 끝난 기록이 있어요. 탐색 횟수를 늘려 다시 실행해 보세요.'
@@ -58,6 +58,8 @@ export const checkHypothesis = (code: string) => ({
 
 export function analyzeReport(study: Study) {
   const records = study.results.filter((r): r is ActRecord => Boolean(r.act));
+  const explored = records.filter(r => outcome(r) === 'explored');
+  const limited = records.filter(r => outcome(r) === 'limited');
   const complete = records.filter(r => outcome(r) === 'complete');
   const dropped = records.filter(r => outcome(r) === 'drop');
   const system = records.filter(r => outcome(r) === 'system');
@@ -94,18 +96,22 @@ export function analyzeReport(study: Study) {
   const evaluation = [...seen.values()].sort((a,b) => Number(b.polarity==='issue')-Number(a.polarity==='issue') || sevRank(b.severity)-sevRank(a.severity) || b.people.length-a.people.length);
   const coverage = study.screens.map(screen => ({screen, arrived:records.filter(r=>r.act.path.includes(screen.id)).length,
     stopped:dropped.filter(r=>r.act.end.screen===screen.id).length, system:system.filter(r=>r.act.end.screen===screen.id).length}));
-  return {records,complete,dropped,system,pending,total:ids.size,visited,findings,evaluation,coverage};
+  return {records,complete,explored,limited,dropped,system,pending,total:ids.size,visited,findings,evaluation,coverage};
 }
 
 export function recordAnswer(study: Study, id: number, question: string): string {
   const r = study.results.find(r => r.id === id), p = study.personas.find(p => p.id === id);
   if (!r?.act) return '이 페르소나의 탐색 결과가 아직 없습니다. 방문한 화면이나 중단 이유를 확인할 수 없습니다.';
-  const label = (id: string) => `${id} ${screenTitle(study,id)}`;
+  const label = (id: string) => /^W[0-9a-f]{16}$/i.test(id) ? screenTitle(study,id) : `${id} ${screenTitle(study,id)}`;
   const missing = study.screens.filter(s=>!r.act!.path.includes(s.id));
   if (/어느|어디까지|범위|미확인/.test(question) || missing.some(s => question.includes(s.id) || question.includes(s.label))) {
     return `확인한 화면은 ${r.act.path.map(label).join(', ')}입니다.\n${missing.length ? `방문하지 않은 화면: ${missing.map(s=>label(s.id)).join(', ')}. 이 화면의 경험은 기록으로 답할 수 없습니다.` : '등록된 모든 화면을 방문했지만, 모든 요소를 평가했다는 뜻은 아닙니다.'}\n\n근거: 이 페르소나의 저장된 탐색 경로.`;
   }
   if (/경로|들어|이동|눌|클릭/.test(question)) return `${p ? personaId(p) : r.persona_id}의 경로는 ${r.act.path.map(label).join(' → ')}입니다.\n${r.act.events.filter(e=>e.action==='click').map(e=>`${label(e.screen)}에서 “${e.target}” 선택${e.to ? ` → ${label(e.to)}` : ''}.`).join('\n')}\n\n근거: 저장된 이동 기록. 그 외의 행동은 기록에 없습니다.`;
+  if (['limited','explored'].includes(r.act.end.result)) {
+    const info=r.act.end.result==='limited'?'실행 환경이나 도구의 제약으로 종료했습니다.':'필요한 확인을 마치고 전반 탐색을 끝냈습니다.';
+    return [info,r.act.end.reason].filter(Boolean).join(' ');
+  }
   if (outcome(r)==='system') return r.act.end.drop_reason==='NAVIGATION_LOST'
     ? '더 이동할 곳이 없거나 같은 화면을 맴돌아 탐색이 끝났습니다. 이를 페르소나의 불편이나 자발적인 이탈로 해석하지 않습니다.\n\n근거: 종료 코드 NAVIGATION_LOST(시스템 종료). 기록의 경로와 실행 범위를 다시 확인하세요.'
     : '탐색 횟수 한도에 도달해 종료됐습니다. 이를 페르소나의 불편이나 자발적인 이탈로 해석하지 않습니다.\n\n근거: 종료 코드 MAX_TURNS. 기록의 경로와 실행 범위를 다시 확인하세요.';

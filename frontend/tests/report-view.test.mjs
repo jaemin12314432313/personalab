@@ -780,9 +780,9 @@ test('system-forced NAVIGATION_LOST is not a user drop, but a persona-chosen aba
   const click={turn:1,screen:'S1',action:'click',target:'다음',reason:'둘러보려고 눌렀어요'};
   const forced=act([click,{turn:2,screen:'S2',action:'scroll',target:null,reason:'조금 더 내려 봤어요'}],{result:'drop',screen:'S2',drop_reason:'NAVIGATION_LOST'});
   const chosen=act([click,{turn:2,screen:'S2',action:'abandon',target:null,reason:'어디로 가야 할지 모르겠어요',drop_reason:'NAVIGATION_LOST'}],{result:'drop',screen:'S2',drop_reason:'NAVIGATION_LOST'});
-  assert.equal(model.outcome(forced),'system');   // 시스템이 같은 화면 반복을 끊은 것: 탐색 마침
+  assert.equal(model.outcome(forced),'system');   // 시스템이 같은 화면 반복을 끊은 것
   assert.equal(model.outcome(chosen),'drop');     // 페르소나가 직접 포기한 것: 사용자 이탈
-  assert.equal(model.outcomeLabel(forced),'탐색 마침');
+  assert.equal(model.outcomeLabel(forced),'시스템 종료');
 }));
 
 test('comparison keeps neutral metrics neutral, flags AI noise and changed model, and uses arrivals as the denominator',async()=>withReport(async({fixture,workflow})=>{
@@ -793,7 +793,7 @@ test('comparison keeps neutral metrics neutral, flags AI noise and changed model
   const sys=(s,n)=>{s.results=s.results.map((r,i)=>i<n&&r.act?{...r,act:{...r.act,end:{result:'drop',screen:r.act.path.at(-1),drop_reason:'MAX_TURNS'}}}:r);};
   sys(a,0);sys(b,2);
   const rule=workflow.comparisonMarkup(a,b);
-  const systemCard=rule.split('<div class="cmp-card">').find(c=>c.includes('탐색 마침·횟수까지'));
+  const systemCard=rule.split('<div class="cmp-card">').find(c=>c.includes('시스템 종료'));
   assert.ok(systemCard&&!/cmp-delta (good|bad)/.test(systemCard));
   assert.ok(!rule.includes('오차 범위'));   // 규칙 기반은 같은 입력이면 같은 결과라 오차 경고가 없다
   // AI(LLM) 실행: 작은 차이는 오차 범위, 모델·프롬프트가 달라지면 조건 변경 안내
@@ -1172,6 +1172,28 @@ test('outcome summary counts forced stops separately from voluntary exits and mi
   assert.deepEqual([...root.querySelectorAll('[data-outcome] b')].map(x=>x.textContent),['1명','1명','1명','1명']);
 }));
 
+test('pending evidence stays out of the actionable list and survives empty web and PDF reports',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
+  const s=webSampleStudy(),r=s.runMeta.review;
+  const person=s.results.find(p=>p.act?.events.length),[a]=person.act.events;
+  r.issues=[];
+  r.audit_counts={confirmed:0,pending:1,excluded:2};
+  r.pending_checks=[{label:'시장 선택',title:'직접 입력 후 <확정>',reason:'후속 행동 확인 필요',
+    evidence:[{persona_id:person.id,turn:a.turn,note:'확정했는지 모르겠어요.'}]}];
+  r.feature_checks=[{name:'사진으로 등록',label:'',preflight:'unknown',acted:0,seen:0}];
+  r.task_checks={'사진 첨부':1,'상품 저장':0};
+  r.limitations={SCENARIO_GUARD:2};
+  const root=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  view.showTab('issues');
+  const paper=printer.printableReport(s);
+  for(const text of ['추가 확인 1건','제외 2건','후속 행동 확인 필요','실행기 제한','상품 저장','사진으로 등록']){
+    assert.ok(root.textContent.includes(text),text);
+    assert.ok(paper.includes(text),text);
+  }
+  assert.equal(root.querySelector('.pl-checks button').dataset.rvRecord,String(person.id));
+  assert.equal(root.querySelectorAll('.pl-issues .record').length,0);
+  assert.ok(paper.includes('&lt;확정&gt;'));
+}));
+
 test('web and PDF share evidence, audit units and only verified journey links',()=>withReport(async({webSampleStudy,dom,mount,printer})=>{
   const s=webSampleStudy(),r=s.runMeta.review,q=r.issues[0];
   const person=s.results.find(p=>p.act?.events.length>=2),[a,b]=person.act.events;
@@ -1198,4 +1220,27 @@ test('web and PDF share evidence, audit units and only verified journey links',(
   view.update(s);
   assert.equal(root.querySelector('.journey-analysis'),null);
   assert.ok(!printer.printableReport(s).includes('검색으로 경로 변경'));
+}));
+
+test('exploration endings, tool limits and withheld fixes stay separate across web and paper',()=>withReport(async({webSampleStudy,dom,mount,printer,model})=>{
+  const s=webSampleStudy(),[a,b]=s.results;
+  a.act.end={result:'explored',screen:a.act.end.screen,reason:'가격 확인 후 마침'};
+  b.act.end={result:'limited',screen:b.act.end.screen,reason:'테스트 파일 미제공 <script>',task_progress:'동일 상품 상세 미확인 <script>'};
+  const q=s.runMeta.review.issues[0];
+  q.fix=null;q.fix_status='withheld';
+  s.runMeta.review.audit_counts={fix_checked:2,fix_withheld:1};
+  const host=dom.window.document.querySelector('#a'),view=mount('a',s,{compact:true});
+  view.showTab('records');
+  assert.equal(model.outcome(a),'explored');
+  assert.equal(model.outcome(b),'limited');
+  assert.equal(model.analyzeReport(s).dropped.some(p=>p===a||p===b),false);
+  for(const key of ['explored','limited'])assert.equal(host.querySelector(`[data-outcome="${key}"] b`).textContent,'1명');
+  assert.ok(host.querySelector('.matrix').textContent.includes('가격 확인 후 마침'));
+  assert.match(host.querySelector('.matrix').textContent,/동일 상품 상세 미확인/);
+  assert.equal(host.querySelector('.matrix script'),null);
+  view.showTab('issues');
+  assert.match(host.querySelector('.plan').textContent,/보류/);
+  assert.match(host.querySelector('.audit-log').textContent,/개선안 보류 1건/);
+  const html=printer.printableReport(s);
+  for(const term of ['탐색 마침 1명','실행 제약 1명','가격 확인 후 마침','미제공 &lt;script&gt;','동일 상품 상세 미확인 &lt;script&gt;','보류'])assert.ok(html.includes(term),term);
 }));

@@ -69,6 +69,13 @@ async def context(session: AsyncSession, run_id: int, persona_id: int, user_id: 
         "screens": screens,
         "task": task.description if task else "",
         "logs": rows,
+        "notes": {
+            e.turn: {
+                k: a[k] for k in ("task_progress", "scenario_guard", "observations") if a.get(k)
+            }
+            for e in captured
+            if isinstance((a := e.action_json), dict)
+        },
         "source": source,
         "product": product.description if product else "",
         "audience": audience,

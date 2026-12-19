@@ -790,6 +790,7 @@ async def test_failed_browser_action_preserves_capture_without_success_log(monke
         )
     assert len(saved) == 1 and saved[0][2].startswith("data:image/jpeg;base64,")
     assert saved[0][3]["status"] == "failed" and saved[0][3]["error"] == "검증용 차단"
+    assert saved[0][3]["stage"] == "control"
     assert "value" not in saved[0][3] and saved[0][4] is None
 
 
@@ -1442,9 +1443,20 @@ async def test_review_is_saved_once_and_returned_by_both_report_endpoints(
     monkeypatch.setattr(runner.ux_improve, "call_llm", improve)
 
     def verify(system, contents, schema, check, **kwargs):
+        if "F1" in schema["properties"]:
+            calls.append("final")
+            assert json.loads(contents[0])["F1"]["retest"] == "선택 전에 결과 항목이 보인다"
+            assert check({"F1": "accept"}) is None
+            return {"F1": "accept"}
         calls.append("audit")
         answer = {
-            "I1": {"keep": [1, 2], "earlier": "", "assessment_ok": False, "proposal_ok": False}
+            "I1": {
+                "keep": [1, 2],
+                "earlier": "",
+                "pending": [],
+                "pending_reason": "",
+                "assessment_ok": False,
+            }
         }
         assert check(answer) is None
         return answer
@@ -1463,7 +1475,7 @@ async def test_review_is_saved_once_and_returned_by_both_report_endpoints(
     assert {e["persona_id"] for e in issue["evidence"]} == {r["id"] for r in report["results"]}
     live = (await client.get(f"/studies/{sid}/report")).json()
     assert live["meta"]["review"] == review
-    assert calls == ["evaluation", "improvement", "audit"]
+    assert calls == ["evaluation", "audit", "improvement", "final"]
     assert review["audit"] == "ready" and review["audit_counts"]["checked"] == 1
     assert issue["evidence"][0]["element"] == "결과 보기"
 
@@ -2281,3 +2293,61 @@ async def test_connect_with_login_keeps_no_credentials_and_marks_authenticated(
     finally:
         sessions.drop(sid)
         server.shutdown()
+
+
+async def test_persist_explored_and_limited_separately(client, session, monkeypatch):
+    from app.services import runner
+    from tests.test_browser_journey import click, pages
+
+    sid = (await client.post("/studies", json={"name": "전반 탐색 종료 검증"})).json()["id"]
+    src = pages(
+        '<a href="1.html">Next</a>', '<a href="2.html">Next</a>', "<h1>Plans</h1><input type=file>"
+    )
+    connected = await client.post(
+        f"/studies/{sid}/sources/html", json={"files": src["files"], "entry": src["entry"]}
+    )
+    assert connected.status_code == 200
+    await study_repo.set_product(session, sid, "요금제", ["목록"], "")
+    await study_repo.replace_personas(
+        session,
+        sid,
+        [
+            {
+                "card_text": name,
+                "profile": {"age": 30},
+                "traits": {},
+                "source": {"persona_id": name},
+            }
+            for name in ["normal", "limited"]
+        ],
+    )
+    saved = await client.post(f"/studies/{sid}/workflow", json={"scope": {"exploration": "site"}})
+    assert saved.status_code == 200
+    monkeypatch.setattr(runner, "require_persona_transmission", lambda: None)
+    original = browser.explore
+
+    def decide(persona, task, screen, image, history):
+        if len(history) < 2:
+            return click(screen, "Next")
+        assert screen["can_finish_visit"]
+        if persona["card_text"] == "normal":
+            return {"action": "explored", "reason": "필요한 요금 확인"}
+        assert screen["observed_limit"] == "테스트 파일 미제공"
+        return {"action": "limited", "reason": "첨부할 파일 없음"}
+
+    async def explore(*args, **kwargs):
+        return await original(*args, decide=decide, **kwargs)
+
+    monkeypatch.setattr(runner.browser, "explore", explore)
+    monkeypatch.setattr(settings, "heuristic_eval", False)
+    run = await run_repo.create_run(session, sid, "act")
+    await runner.execute_run(session, run.id)
+    data = (await client.get(f"/runs/{run.id}/report")).json()
+    ends = [p["act"]["end"] for p in data["results"]]
+    assert {e["result"] for e in ends} == {"explored", "limited"}
+    assert all(e["reason"] and not e["drop_reason"] for e in ends)
+    m = data["meta"]["review"]["metrics"]
+    assert m["explored"] == m["limited"] == 1
+    assert not (m["abandoned"] or m["reached"] or m["stopped"])
+    current = (await client.get(f"/studies/{sid}/report")).json()
+    assert current["results"] == data["results"]

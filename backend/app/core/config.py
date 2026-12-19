@@ -235,11 +235,13 @@ PERSONA_ID_WIDTH = 3
 TURN_NUMBER_OFFSET = 1
 
 # ── act_logs.action 값 ────────────────────────────────────────
-# click / abandon 은 LLM 응답, complete / stop 은 Agent Loop 가 남기는 종료 기록
+# complete / stop은 실행 규칙이, abandon / explored / limited는 조건을 통과한 판단이 남긴다.
 ACT_CLICK = "click"
 ACT_ABANDON = "abandon"
 ACT_COMPLETE = "complete"
 ACT_STOP = "stop"
+ACT_EXPLORED = "explored"  # 전반 탐색에서 필요한 확인을 마침
+ACT_LIMITED = "limited"  # 실행 도구나 환경의 제약으로 중단
 
 
 PERSONA_TRANSMISSION_BLOCKED = "실제 페르소나 카드의 외부 전송이 보류되어 있습니다."
@@ -271,6 +273,7 @@ BROWSER_RUN_MAX_TURNS = 80
 # 한 화면에서 AI에게 넘기는 요소 수. 요소 하나가 약 470자라 늘릴수록 호출당 입력이 커진다.
 # 60은 근거 없이 정한 값이라 실제 서비스(네이버 168개, Duolingo 86개)를 재 보고 150으로 올렸다
 BROWSER_MAX_ELEMENTS = 150
+BROWSER_MAX_SELECT_OPTIONS = 80
 BROWSER_MAX_TEXT = 6000
 BROWSER_MAX_FILES = 100
 BROWSER_UPLOAD_BYTES = 8 * 1024 * 1024
@@ -293,6 +296,7 @@ SITE_DEFAULT_MAX_TURNS = BROWSER_RUN_MAX_TURNS
 # LLM 모드에서 한 화면을 판단할 수 있는 최대 횟수. 되돌아가기·스크롤은 허용하되 같은 화면을 맴도는
 # 무한 반복과 비용을 막는다.
 BROWSER_MAX_VISITS_PER_SCREEN = 3
+SITE_MIN_DISTINCT_TRANSITIONS = 2
 # 모델에 보내는 프롬프트·응답 형식을 바꿀 때마다 올린다. 실행 기록에 남겨 회차 비교가 같은 조건인지
 # 판단하는 데 쓴다.
 # UX 관찰의 차원·방향·심각도. 이탈 사유 8개(DROP_REASONS)와 별개이며, 그 8개는 그대로 둔다.
@@ -315,8 +319,12 @@ OBS_SEVERITIES: tuple[str, ...] = (
     "moderate",
     "blocking",
 )  # blocking: 이 사람이라면 여기서 그만둘 만한 수준
-PROMPT_REVISION = "act-2026-12-16.6"
-REVIEW_REVISION = "ux-review-10"
+PROMPT_REVISION = "act-2026-12-18.4"
+REVIEW_REVISION = "ux-review-15"
+# 가상 위치가 있는 한국 시장 방문에서 멀리 떨어진 지도 선택을 구분하는 범위.
+MARKET_LOCATION_RADIUS_KM = 5
+EARTH_RADIUS_KM = 6371
+REPEATED_ALERT_LIMIT = 2
 REVIEW_JOURNEY_BATCH = 4
 REVIEW_GUIDE_LIMIT = 12
 REVIEW_GUIDE_QUERIES = 24

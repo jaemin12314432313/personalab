@@ -57,7 +57,9 @@ class ActEventOut(BaseModel):
 
 
 class ActEndOut(BaseModel):
-    result: Literal["complete", "drop"]
+    task_progress: str | None = None
+    result: Literal["complete", "drop", "explored", "limited"]
+    reason: str | None = None
     screen: str | None = None
     drop_reason: str | None = None  # 8개 카테고리 또는 MAX_TURNS
 
@@ -87,6 +89,9 @@ class ReviewEvidence(BaseModel):
     severity: str | None = None
     element: str | None = None
 
+    visible_notices: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    next_action: str = Field(default="", exclude_if=lambda v: not v)
+
 
 class ReviewFix(BaseModel):
     change: str
@@ -115,11 +120,14 @@ class ReviewIssue(BaseModel):
     guideline: "RagGuidelineRef | None" = None
     guideline_note: str = ""
     fix: ReviewFix | None = None
+    fix_status: Literal["accepted", "withheld", "unchecked", "evidence_pending"] | None = None
 
 
 class ReviewMetrics(BaseModel):
     participants: int = 0
     reached: int = 0
+    explored: int = 0
+    limited: int = 0
     abandoned: int = 0
     stopped: int = 0
     missing: int = 0
@@ -157,7 +165,33 @@ class ReviewInsight(BaseModel):
     comparable: bool | None = None
 
 
+class ReviewCheck(BaseModel):
+    page: str
+    label: str
+    title: str
+    reason: str
+    evidence: list[ReviewEvidence]
+
+
+class FeatureCheck(BaseModel):
+    name: str
+    preflight: Literal["screen", "control", "related", "unknown"]
+    label: str
+    seen: int
+    acted: int
+
+
+class FollowupCheck(BaseModel):
+    persona_id: int
+    exit_turn: int
+    actions: int = 0
+    status: str = "확인 중단"
+    checks: list[str] = []
+    last_action: str = ""
+
+
 class UXReview(BaseModel):
+    followup_checks: list[FollowupCheck] = Field(default_factory=list, exclude_if=lambda v: not v)
     rev: str
     principles: dict[str, str]
     metrics: ReviewMetrics
@@ -174,6 +208,9 @@ class UXReview(BaseModel):
     improvement: Literal["ready", "failed", "skipped"] = "skipped"
     corpus: str | None = None
     issues: list[ReviewIssue] = []
+    pending_checks: list[ReviewCheck] = Field(default_factory=list, exclude_if=lambda v: not v)
+    task_checks: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    feature_checks: list[FeatureCheck] = Field(default_factory=list, exclude_if=lambda v: not v)
     journey_evaluation: Literal["skipped", "ready", "partial", "failed"] = "skipped"
     journeys: list[JourneyFinding] = []
     journey_counts: dict[str, int] = {}

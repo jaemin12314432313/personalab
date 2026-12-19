@@ -194,6 +194,8 @@
   --outcome-system: var(--rc-flow);
   --outcome-error: #5e6c7c;
 }
+.rc-outcomes [data-result="explored"] { background: #167fa2; }
+.rc-outcomes [data-result="limited"] { background: #9a6c26; }
 .rc-outcomes [data-result="complete"] { background: var(--outcome-complete); }
 .rc-outcomes [data-result="drop"] { background: var(--outcome-drop); }
 .rc-outcomes [data-result="limit"] { background: var(--outcome-limit); }

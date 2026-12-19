@@ -239,11 +239,13 @@ export function screenDetail(s:Study,r:UXReview,f:Feedback,screen:number,control
   const links=visits.map((t,i)=>`<button type="button" data-screen="${i}" aria-pressed="${i===index}" class="${i===index?'selected':''}">${visitName(f,t)}</button>`).join('');
   const failure=v.failures.values().next().value;
   const candidates=r.issues.filter(q=>f.screens.scope(q).screens.has(v));
+  const failureKind=failure?.action.stage;
+  const failureLabel=failureKind==='decision'?'AI 행동 선택 실패':failureKind==='policy'?'실행 범위 제한':failureKind==='control'?'브라우저 조작 실패':'실행 오류';
   const excluded=[stats.unlinked&&`행동 ${stats.unlinked}건`,stats.unmatched&&`관찰 ${stats.unmatched}건`].filter(Boolean);
   return heading('화면별 분석','',links)+`<div class="split">${frame(s,f,index,rows,picked)}
     <article><div class="title"><h3>${visitName(f,v)}</h3><span>방문 <b>${v.visitors.size}명</b></span>
     ${candidates.length?`<button type="button" data-ar-jump="related">개선 후보 <b>${candidates.length}건 ↓</b></button>`:''}</div>
-    ${failure?`<div class="screen-error">실행 오류 ${v.failures.size}명 · ${esc(controlName(failure))} · ${esc(failure.action.error||'오류 내용 없음')}</div>`:''}
+    ${failure?`<div class="screen-error">실행 오류 ${v.failures.size}명 · ${failureLabel} · ${esc(controlName(failure))} · ${esc(failure.action.error||'오류 내용 없음')}</div>`:''}
     <div class="sub"><h4>요소별 행동</h4><small>분석 ${v.analyzed.size}명 기준</small></div>
     ${rows.length?controlSignals(rows,picked)+controlTable(rows,picked,v.analyzed.size,stats.reactions)+controlFocus(rows[picked],picked):hint('이 화면에는 연결된 요소 기록이 없어요.')}
     ${rows.length?hint('노출 후 미사용은 화면에 보였지만 조작하지 않은 인원, 반복 클릭은 두 번 이상 누른 인원이에요.'+(!stats.reactions?' —는 요소별 관찰 기록이 없다는 뜻이에요.':'')):''}
@@ -407,8 +409,8 @@ function individualReactions(s:Study,r:UXReview,f:Feedback){
 
 function outcomeSummary(members:{result:Study['results'][number]|undefined}[]){
   if(!members.length)return '';
-  const parts=[['complete','목표 도달','#0a9c82'],['system','시스템 종료','#566dea'],['drop','자발적 이탈','#ee7747'],['pending','기록 없음','#bbc4d3']] as const;
-  const data=parts.map(([key,label,color])=>({key,label,color,n:members.filter(m=>outcome(m.result)===key).length}));
+  const parts=[['complete','목표 도달','#0a9c82'],['explored','탐색 마침','#167fa2'],['limited','실행 제약','#9061bf'],['system','시스템 종료','#566dea'],['drop','자발적 이탈','#ee7747'],['pending','기록 없음','#bbc4d3']] as const;
+  const data=parts.map(([key,label,color])=>({key,label,color,n:members.filter(m=>outcome(m.result)===key).length})).filter(d=>d.n||!['explored','limited'].includes(d.key));
   return `<div class="outcome-summary" role="group" aria-label="종료 유형별 인원">
     <div class="end-bar" aria-hidden="true">${data.map(d=>d.n?`<i style="flex:${d.n};background:${d.color}"></i>`:'').join('')}</div>
     ${data.map(d=>`<span data-outcome="${d.key}"><i style="background:${d.color}"></i>${d.label} <b>${d.n}명</b></span>`).join('')}
@@ -431,14 +433,14 @@ export function personaDetail(s:Study,r:UXReview,f:Feedback){
     const job=person&&groupLabel(person,'job');
     const lastKey=act?.end.screen||act?.path.at(-1)||act?.events.at(-1)?.screen;
     const last=lastKey&&byScreen.get(lastKey);
-    const drop=outcome(result)==='drop',complete=outcome(result)==='complete';
+    const drop=outcome(result)==='drop',complete=outcome(result)==='complete'||outcome(result)==='explored';
     const state=drop?'자발적 이탈':reason==='MAX_TURNS'?'행동 한도 도달':outcomeLabel(result);
     return `<tr class="entry">
       <th scope="row"><div class="who">${photo(s,id)}${person?`<button type="button" data-profile-id="${id}" aria-label="${esc(label)} 페르소나 정보" aria-haspopup="dialog"><b>${esc(label)}</b></button>`:`<b>${esc(label)}</b>`}
         <small>${person?.attributes.profile.age?esc(person.attributes.profile.age)+'세':''}</small><span>${esc(job||'—')}${act?` · 행동 ${act.events.length}회`:''}</span></div></th>
       <td class="feedback negative">${act?reactionsFor(id,'issue'):'기록 없음'}</td>
       <td class="feedback positive">${act?reactionsFor(id,'good'):'기록 없음'}</td>
-      <td class="ending"><span class="${drop?'drop':complete?'complete':'normal'}">${esc(state)}</span>${last?`<b>${visitName(f,last)}</b>`:''}${drop?`<small>${esc(dropLabel(reason))}</small>`:''}</td>
+      <td class="ending"><span class="${drop?'drop':complete?'complete':'normal'}">${esc(state)}</span>${last?`<b>${visitName(f,last)}</b>`:''}${drop?`<small>${esc(dropLabel(reason))}</small>`:result?.act?.end.reason?`<small>${esc(result.act.end.reason)}</small>`:''}${act?.end.task_progress?`<small>${esc(act.end.task_progress)}</small>`:''}</td>
       <td>${interviewLink(s,id,label)}</td>
     </tr>`;
   }).join('');

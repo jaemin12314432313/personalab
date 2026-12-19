@@ -115,6 +115,10 @@ export function scopeMarkup(s:Study){
   <summary><strong>추가 설정</strong>
    <span id="scopePhotoReady" ${photo?'':'hidden'}>테스트 사진 준비됨</span>
   </summary>
+  ${source?.test_controls_allowed?`<section class="scope-resource" id="verificationScope" ${general?'':'hidden'}>
+    <label class="scope-location-toggle"><input type="checkbox" id="verifyAfterExit" ${sc.verify_after_exit?'checked':''}> 이탈 후 기능 확인</label>
+    <p class="hint">길 찾기나 절차 문제로 중단하면 남은 행동 한도에서 AI가 기능을 추가로 확인해요. 추가 사용량이 발생할 수 있어요. 결과는 이탈률과 분리해요.</p>
+  </section>`:''}
   <div class="scope-text scope-priorities">
    <div class="scope-text-head"><label class="label" for="scopePriorities">중점 관찰 항목 <span>선택</span></label></div>
    <textarea id="scopePriorities" class="textarea" rows="2" maxlength="16000" aria-describedby="scopePrioritiesHint" placeholder="예: 사진 첨부 여부를 쉽게 인지할 수 있는지">${esc((sc.priorities||[]).join('\n'))}</textarea>
@@ -193,7 +197,9 @@ export function comparisonMarkup(a:Study,b:Study){
   }
   for(const g of groups.values()){g.beforeArrived=arrived(a,am,g.screen);g.afterArrived=arrived(b,bm,g.screen);}
   // 방향이 있는 지표만 좋음/나쁨을 칠한다. 방문 페이지·참여 인원·시스템 종료는 개선의 근거가 아니라 중립으로 둔다.
-  const rows:[string,number,number,'up'|'down'|'neutral'][]=[['방문한 페이지',am.visited.size,bm.visited.size,'neutral'],['발견한 문제',am.findings.length,bm.findings.length,'down'],['목표 도달',am.complete.length,bm.complete.length,'up'],['중간에 멈춘 사람',am.dropped.length,bm.dropped.length,'down'],['탐색 마침·횟수까지',am.system.length,bm.system.length,'neutral'],['참여한 사람',am.records.length,bm.records.length,'neutral']];
+  const rows:[string,number,number,'up'|'down'|'neutral'][]=[['방문한 페이지',am.visited.size,bm.visited.size,'neutral'],['발견한 문제',am.findings.length,bm.findings.length,'down'],['목표 도달',am.complete.length,bm.complete.length,'up'],['중간에 멈춘 사람',am.dropped.length,bm.dropped.length,'down'],['시스템 종료',am.system.length,bm.system.length,'neutral'],['참여한 사람',am.records.length,bm.records.length,'neutral']];
+  if(am.explored.length||bm.explored.length) rows.push(['탐색 마침',am.explored.length,bm.explored.length,'neutral']);
+  if(am.limited.length||bm.limited.length) rows.push(['실행 제약',am.limited.length,bm.limited.length,'neutral']);
   const delta=(x:number,y:number,mode:'up'|'down'|'neutral')=>{
     const d=y-x;if(d===0)return '<em class="cmp-delta">변화 없음</em>';
     const arrow=`${d>0?'▲':'▼'} ${Math.abs(d)}`;

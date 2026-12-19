@@ -8,6 +8,7 @@ export interface Screen { image?:string|null; id: string; label: string; descrip
 export interface Persona { id: number; attributes: { profile: { age: number; sex?: string; region?: string; job_group: string }; card_text: string; traits: Record<string, string | number>; audience_traits?: Record<string, string | number>; source: { persona_id?: string; stub?: boolean; scoring_version?: string; match_level?: number; stand_in?: boolean; library_entry_id?: number; library_panel_id?: number; library_version?: string; panel_key?: string; nvidia_uuid?: string } } }
 export interface ReviewEvidence {
   persona_id: number; turn: number; screen: string; action: string; target: string; note: string;
+  visible_notices?:string[]; next_action?:string;
   observation_index?:number|null; dimension?:string; severity?:string|null; element?:string|null;
 }
 export interface ReviewIssue {
@@ -16,6 +17,7 @@ export interface ReviewIssue {
   affected: number; exposed: number; evidence: ReviewEvidence[];
   area?:'UI'|'UX'|'UI·UX'|null; element?:string; support?:'reaction'|'behavior'|'check'|null;
   guideline?: RagGuidelineRef|null; guideline_note?: string;
+  fix_status?:'accepted'|'withheld'|'unchecked'|'evidence_pending'|null;
   fix?: {change: string; steps?: string[]; retest: string; reference?: RagGuidelineRef|null}|null;
 }
 export interface JourneyFinding {
@@ -27,6 +29,10 @@ export interface ReviewInsight {
   issue?:string; page?:string; trait?:string; previous_run?:number|null; comparable?:boolean|null;
 }
 export interface UXReview {
+  pending_checks?: {page:string;label:string;title:string;reason:string;evidence:ReviewEvidence[]}[];
+  feature_checks?: {name:string;label:string;preflight:'screen'|'control'|'related'|'unknown';seen:number;acted:number}[];
+  followup_checks?: {persona_id:number;exit_turn:number;actions:number;status:string;checks:string[];last_action:string}[];
+  task_checks?: Record<string,number>;
   journey_counts?:{total?:number;checked?:number;retried?:number;recovered?:number};
   insights?:ReviewInsight[];
   synthesis?:'skipped'|'ready'|'failed';
@@ -41,7 +47,7 @@ export interface UXReview {
   evaluation: 'ready'|'partial'|'failed'|'disabled'|'empty';
   improvement: 'ready'|'failed'|'skipped'; corpus?: string|null;
   metrics: {
-    participants: number; reached: number; abandoned: number; stopped: number; missing: number;
+    participants: number; reached: number; explored?:number; limited?:number; abandoned: number; stopped: number; missing: number;
     clicks: number; fills: number; scrolls: number; repeated: number; unchecked_transitions: number;
     positive_people: number; friction_people: number; reached_with_friction?:number|null;
   };
@@ -51,7 +57,7 @@ export interface RunMeta { review?: UXReview|null; review_error?: boolean; engin
 export interface Ask { usage_intention: number; willingness_to_pay: number; concern: string; needed_features: string[]; unneeded_features: string[]; reason: string }
 export interface Observation { dimension: string; polarity: "issue" | "good"; severity?: "minor" | "moderate" | "blocking" | null; note: string; element?:string|null }
 export const OBS_DIMENSIONS = ["이해", "길찾기", "시각", "입력·피드백", "신뢰", "조작성", "인상"] as const;
-export interface Act { path: string[]; events: { turn: number; screen: string; action: "click" | "abandon" | "fill" | "scroll" | "hover" | "drag" | "long_press"; target: string | null; to?: string | null; reason?: string | null; drop_reason?: string | null; concern?: { code: string; note: string } | null; observations?: Observation[] }[]; end: { result: "complete" | "drop"; screen: string | null; drop_reason?: string | null } }
+export interface Act { path: string[]; events: { turn: number; screen: string; action: "click" | "abandon" | "fill" | "scroll" | "hover" | "drag" | "long_press"; target: string | null; to?: string | null; reason?: string | null; drop_reason?: string | null; concern?: { code: string; note: string } | null; observations?: Observation[] }[]; end: { task_progress?: string | null; result: "complete" | "drop" | "explored" | "limited"; reason?:string|null; screen: string | null; drop_reason?: string | null } }
 export type HeuristicLabel = "좋음" | "보통" | "나쁨" | "판단불가";
 export interface HeuristicPersonaResult { persona_id: number; screens: { id: string; label: string }[]; criteria: Record<string, { label: HeuristicLabel; evidence: string; importance?: string | null; importance_reason?: string | null }>; complete?: string | null; complete_reason?: string | null; drop_screen?: string | null; drop_reason?: string | null; opinions?: { screen_comments?: { screen: string; comment: string }[]; liked?: string | null; disliked?: string | null; suggestion?: string | null } | null }
 export interface Heuristic { rev: string; criteria: { key: string; name: string; description: string }[]; results: HeuristicPersonaResult[]; summary: Record<string, Record<string, number>>; failed_personas?: number }
@@ -82,9 +88,9 @@ export interface TestPhoto { name:string; mime:string; size:number }
 export interface WorkflowSource { session_expired?:boolean; test_controls_allowed?:boolean; test_location_allowed?:boolean; test_photo_allowed?:boolean; test_photo?:TestPhoto|null; needs_reconnect?:boolean; exploration?:ExplorationJob; preflight?:SourcePreflight; site_map?:SiteMap; observed_screen?:ObservedScreen;inspection?:SourceInspection; kind?: 'web'|'html'|'figma'|'manual'; url?: string; title?: string; entry?: string; preview?: string; entry_preview?: string; viewport?: string; suggestions?: {name:string;url:string}[]; restrictions?:string[] }
 export interface AudienceFilters {query:string;age_min:number|null;age_max:number|null;jobs:string[];regions:string[];digital:string[];traits?:Record<string,(string|number)[]>}
 export interface AudienceDefinition {description:string;context:string;filters:AudienceFilters;entry_ids:number[];requested_count?:number|null}
-export interface WorkflowScope { round_note?:string; product_id?:string; test_title?:string; reviewed_exploration_id?:string; exploration?:"site"|"journey"|null; priorities?:string[]; max_turns?:number|null; product_kind?:'web'|'ios'|'android'; audience?:AudienceDefinition; mode:'general'|'focused'; focus:string; goal_url:string; goal_text:string; viewport:'desktop'|'mobile'; test_confirmation_text?:string; test_location?:{latitude:number;longitude:number}|null; scenario:string }
+export interface WorkflowScope { verify_after_exit?:boolean; round_note?:string; product_id?:string; test_title?:string; reviewed_exploration_id?:string; exploration?:"site"|"journey"|null; priorities?:string[]; max_turns?:number|null; product_kind?:'web'|'ios'|'android'; audience?:AudienceDefinition; mode:'general'|'focused'; focus:string; goal_url:string; goal_text:string; viewport:'desktop'|'mobile'; test_confirmation_text?:string; test_location?:{latitude:number;longitude:number}|null; scenario:string }
 export interface Workflow { study_id:number;root_study_id:number;revision:number;source:WorkflowSource;scope:WorkflowScope }
-export interface BrowserEvidence {id:number;persona_id:number;turn:number;screen:Omit<ObservedScreen,"elements"> & {capture_ready?:boolean;exploration?:{mode:"site";entry:"assigned"|"original"};viewport?:{width:number;height:number};elements:(ObservedScreen['elements'][number]&{rect?:{x:number;y:number;width:number;height:number}})[]};image:string;action:{action?:string;direction?:'up'|'down';browser_back?:boolean;browser_alerts?:string[];browser_confirmation?:{status:'accepted'|'declined'|'blocked';message?:string;reason:string};test_confirmation_accepted?:boolean;download_started?:boolean;same_site_popup_followed?:boolean;test_photo_attached?:boolean;destination?:string;status?:'failed';stage?:'decision';error?:string;reason?:string;target?:string|null;drop_reason?:string|null}}
+export interface BrowserEvidence {id:number;persona_id:number;turn:number;screen:Omit<ObservedScreen,"elements"> & {capture_ready?:boolean;exploration?:{mode:"site";entry:"assigned"|"original"};viewport?:{width:number;height:number};elements:(ObservedScreen['elements'][number]&{rect?:{x:number;y:number;width:number;height:number}})[]};image:string;action:{action?:string;direction?:'up'|'down';browser_back?:boolean;browser_alerts?:string[];browser_confirmation?:{status:'accepted'|'declined'|'blocked';message?:string;reason:string};test_confirmation_accepted?:boolean;download_started?:boolean;same_site_popup_followed?:boolean;test_photo_attached?:boolean;destination?:string;status?:'failed';stage?:'decision'|'control'|'policy';error?:string;reason?:string;target?:string|null;drop_reason?:string|null}}
 export interface Revision {note?:string;study_id:number;revision:number;name:string;status:string;created_at?:string|null;runs:{id:number;mode:string;status:string;progress:number}[]}
 export interface WorkspaceState { display_name?:string|null; archived?:boolean; trashed?:boolean }
 export const studyTitle=(s:Study)=>s.workspace?.display_name||s.product.name||s.name;
