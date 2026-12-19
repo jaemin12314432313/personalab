@@ -111,6 +111,24 @@ def test_observations_and_suggestions_must_add_information():
     assert not evidence_rules.copy_only(fix, ["AI 추천 설명"])
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        "추천을 처음 표시할 때 ‘오늘 특별 할인’을 넣지 말아 주세요.",
+        "‘오늘 특별 할인’은 확인된 뒤에만 표시해 주세요.",
+        "‘오늘 특별 할인’을 ‘할인 확인하기’로 바꿔 표시해 주세요.",
+    ],
+)
+def test_removal_replacement_and_conditional_display_are_not_copy(step):
+    existing = ["오늘 특별 할인"]
+    issue = Row(evidence=[Row(visible_notices=existing)])
+    fix = ReviewFix(change="추천 조건 조정", steps=[step], retest="다시 확인")
+    assert not evidence_rules.copy_only(fix, existing)
+    assert not review_audit.repeats_existing_notice(issue, fix)
+    fix.steps.append("‘오늘 특별 할인’을 표시해 주세요.")
+    assert evidence_rules.copy_only(fix, existing)
+
+
 def test_feature_requires_visible_control_at_action_time():
     screens = {
         "A": {"elements": [dict(text="photo_library\n사진 불러오기")]},
@@ -149,3 +167,51 @@ def test_valid_finish_does_not_fail_for_extra_observations(monkeypatch):
         {"card_text": "가상"}, "탐색", {"elements": [], "can_finish_visit": True}, "", []
     )
     assert result["action"] == "explored" and result["observations"] == []
+
+
+def test_reading_state_is_not_a_defect_and_duplicate_safeguards_are_preserved():
+    assert evidence_rules.positive_only(
+        "영업시간이 미등록으로 보여서 먼저 이 항목을 눌러야 할지 알 수 있었다."
+    )
+    assert not evidence_rules.positive_only("미등록인 걸 알 수 있었지만 어디서 바꿀지 헷갈렸다.")
+    issue = Row(title="비밀번호 확인 미입력 상태만 보임")
+    assert evidence_rules.evidence_gap(
+        issue, Row(), "확인 칸이 비어 있어서 아직 가입이 끝난 상태가 아니라고 보였다."
+    )
+    assert not evidence_rules.evidence_gap(issue, Row(), "비어 있는 칸이 어떤 항목인지 헷갈렸다.")
+    assert evidence_rules.risky_suggestion(Row(change="중복 안내 숨기기", steps=[]), [])
+    assert evidence_rules.risky_suggestion(
+        Row(change="시장명에 지역명을 함께 표시", steps=[]), ["광주 양동시장으로 보였다."]
+    )
+
+
+def test_neutral_state_is_not_equivalent_to_missing_guidance():
+    assert evidence_rules.neutral_state(
+        "영업시간이 미등록으로 남아 있어 채워야 할 항목을 확인했다."
+    )
+    assert not evidence_rules.neutral_state(
+        "영업시간이 미등록으로 보여 어디에서 채워야 할지 모르겠다."
+    )
+    assert not evidence_rules.neutral_state("입력했는데도 계속 미등록으로 보였다.")
+
+
+def test_no_claim_of_failed_registration_before_first_attempt():
+    claim = Row(title="등록 상품 0개로 저장 결과 불명확")
+    note = "방금 등록한 과일이 들어갔는지 헷갈렸다."
+    assert evidence_rules.evidence_gap(claim, Row(submitted_before=False), note)
+    assert not evidence_rules.evidence_gap(claim, Row(submitted_before=True), note)
+    assert not evidence_rules.evidence_gap(claim, Row(), note)
+    failed = Row(submitted_before=True, saved_before=False)
+    assert evidence_rules.evidence_gap(claim, failed, note)
+    assert evidence_rules.evidence_gap(
+        Row(title="등록 완료와 0개 목록 혼동"),
+        failed,
+        "상품 등록 완료를 눌렀는데 상세 원산지 입력을 다시 요구했다.",
+    )
+    assert not evidence_rules.evidence_gap(claim, Row(saved_before=True), note)
+    assert not evidence_rules.evidence_gap(
+        Row(title="원산지 오류 안내 부족"), failed, "안내가 헷갈렸다."
+    )
+    assert evidence_rules.evidence_gap(
+        Row(title="등록 버튼 비활성"), Row(validation_after=True), "버튼이 안 눌린다."
+    )

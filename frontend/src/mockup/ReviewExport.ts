@@ -54,8 +54,10 @@ export function reviewLines(study:Study){
         ...f.evidence.map(e=>`- ${study.results.find(r=>r.id===e.persona_id)?.persona_id??e.persona_id} · ${e.turn}턴 · ${e.action} ${e.target} · ${e.note}`),
         ...(guide?[`- 기준 대조 · ${f.guideline_note}`,`- 평가 근거 · ${guide.citation} “${guide.excerpt}” ${guide.url||''}`]:[]),
         `- 원인 가설 · ${f.hypothesis}`,
+        ...(f.related_context?[`- 함께 관찰된 문제 · ${f.related_context}`]:[]),
         ...(f.fix?[`- 수정 제안 · ${f.fix.change}`,
           ...(f.fix.steps||[]).map(step=>`- 변경 방법 · ${step}`),
+          ...(ref&&f.fix.reference_action?[`- 지침 적용 범위 · ${f.fix.reference_action}`]:[]),
           same?'- 수정 근거 · 평가와 동일':ref?`- 수정 근거 · ${ref.citation} “${ref.excerpt}” ${ref.url||''}`:'- AI 자체 제안 · 직접 인용 없음',`- 재테스트 · ${f.fix.retest}`]:[])];
     }),
     ...(feedback.rows.length?['','## 페르소나가 남긴 말',...feedback.rows.map(o=>

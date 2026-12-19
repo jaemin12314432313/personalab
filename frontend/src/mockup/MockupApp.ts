@@ -1,3 +1,4 @@
+import type { Recording } from './MarketLogSample';
 import { compareSnapshots, snapshotGroups } from './SnapshotGroups';
 import type { SitePage } from '../studio/model';
 import {executionState} from './ExecutionState';
@@ -23,10 +24,8 @@ import { LANDING_ANCHORS, mountMarketing, updateMarketingAuth } from './Marketin
 import { brandMarkup } from './Brand';
 import { outcome, outcomeLabel, recordAnswer } from './ReportModel';
 import { withSampleMock } from './SampleMock';
-import { webSampleStudy } from './WebSample';
-import webSampleCapture from './web-sample-capture.json';
+import marketLogStart from '../../samples/marketlog-start.jpg';
 import { workspaceHome } from './WorkspaceHome';
-import { SAMPLE_SITE, sampleSitePayload } from './sampleSite';
 import * as api from '../api/studio';
 import { DEFAULT_SCREENS, DROP_LABELS, studyTitle, newStudy, percent, personaId, reachable, statistics, validateScreens } from '../studio/model';
 import type { Persona, Result, Screen, Study, Revision, BrowserEvidence, AudienceDefinition, WorkflowScope } from '../studio/model';
@@ -51,7 +50,7 @@ const resultViews = ['overview','report','interview','compare'];
 // 이전 버전이 자동으로 붙인 이름의 접미사만 표시할 때 정리한다.
 const testName = (value: string) => value === '새 스터디' ? '새 테스트' : value.replace(/ 스터디$/, ' 테스트');
 
-export function mountMockup(root: HTMLElement) {
+export function mountMockup(root: HTMLElement, recording?:Recording) {
   root.innerHTML = template.replaceAll('{{PERSONALAB_BRAND}}', brandMarkup).replace('{{WORKFLOW_SOURCE}}',sourceMarkup());
   const disposeMarketing = mountMarketing(root);
   const disposePeople = mountPeopleHero(root);
@@ -64,10 +63,10 @@ export function mountMockup(root: HTMLElement) {
   let studyStorage = legacyStudyStorage;
   let sessionHistory: Study[] | undefined;
   let draftWrite = 0, draftStorageFailed = false;
-  let user: api.AuthUser | null = null, authChecked = false, authBusy = false, sessionEpoch = 0;
+  let user: api.AuthUser | null = null, authChecked = !!recording, authBusy = false, sessionEpoch = 0;
   let authMode: 'login' | 'register' = 'login', restoreCounter = 0;
   function blankStudy() { const fresh = newStudy(); fresh.count = DEFAULT_PANEL_COUNT; return fresh; }
-  let study = blankStudy();
+  let study = recording?.study??blankStudy();
   let revisions:Revision[] = [], comparisonRequest=0;
   let sourceCheck:SourceCheckState={phase:'idle'},sourceCheckKey='',sourceScreenId='';
   let sourceCredentialsStudy='', sourceCredentialsUrl='';
@@ -82,7 +81,9 @@ export function mountMockup(root: HTMLElement) {
   let visualPaused = false, playTimer: ReturnType<typeof setTimeout> | undefined;
   let visualQueue: { persona: Persona; screen: string; text: string; state: string; target?: string | null }[] = [];
   const seen = new Set<string>();
-  const liveStage=mountLiveStage(el('browserExecution'));
+  const liveStage=mountLiveStage(el('browserExecution'),{
+    get recording(){return !!recording;},onFrame:evidence=>recording?.save({evidence}),
+  });
   let rotorPosition = 0, rotorTarget = 0, rotorFrame = 0;
   const media = matchMedia('(prefers-reduced-motion: reduce)');
   let workspaceChecked = false;
@@ -91,15 +92,15 @@ export function mountMockup(root: HTMLElement) {
   let workspaceScreen: 'home' | 'list' | 'trash' | 'testing' = 'home';
   const calendarRounds = new Map<number, WorkspaceRound[] | 'loading' | 'error'>();
   let calendarRequest = 0;
-  let previewOriginal: Study | null = null;
   const features=createFeatureReview({
+    savedPage:()=>recording?.state.featureUrl,onPage:featureUrl=>recording?.save({featureUrl}),
     study:()=>study,canEdit:()=>Boolean(user&&!hasExecution()&&!study.workflow?.source.needs_reconnect),
     save:()=>persist(),render:()=>renderSourceDetails(),refreshNavigation:()=>renderWorkflowContext(),
     isActive:()=>shownView==='source-review'&&location.hash==='#source-review'&&sourceCheck.phase==='idle',
     open:(frames,index)=>{captureFrames=frames;showCaptureFrame(index);},
   });
   const audienceBuilder=mountAudienceBuilder(el('audienceBuilder'),{
-    get:()=>study,key:()=>`${sessionEpoch}:${study.id}:${Boolean(user&&capabilities?.audience_builder_ready)}:${study.runs?.act||study.runs?.ask||''}`,ready:()=>Boolean(user&&serverReady&&capabilities?.audience_builder_ready),
+    get:()=>study,key:()=>`${sessionEpoch}:${study.id}:${Boolean(user&&capabilities?.audience_builder_ready)}:${study.runs?.act||study.runs?.ask||''}`,ready:()=>!!recording||Boolean(user&&serverReady&&capabilities?.audience_builder_ready),
     draft:a=>{if(user&&!study.runs?.act&&!study.runs?.ask){study.audienceDraft=a;persist();}},changed:()=>renderPanelNavigation(),
     apply:async audience=>{
       if(busy||running)throw new Error('현재 작업이 끝난 뒤 저장하세요.');
@@ -122,7 +123,10 @@ export function mountMockup(root: HTMLElement) {
   function sameSession(epoch: number, id?: string) { return Boolean(user) && sessionEpoch === epoch && (!id || study.id === id); }
   function requireSession(epoch: number, id?: string) { if (!sameSession(epoch, id)) throw new Error('로그인 상태가 변경되었습니다.'); }
   function setUser(value: api.AuthUser | null, storage = legacyStudyStorage) {
-    if(!value||(user&&user.id!==value.id))clearSourceCredentials();
+    if(!value||(user&&user.id!==value.id)){
+      clearSourceCredentials();
+      leaveSample(false);
+    }
     updateMarketingAuth(root, Boolean(value));
     input('plan').value='';document.getElementById('personalabPrintReport')?.remove();
     const guide=el<HTMLDialogElement>('workflowGuide');if(guide.open)guide.close();
@@ -205,6 +209,12 @@ export function mountMockup(root: HTMLElement) {
       const preserveView=fromWindowFocus&&sameAccount&&authChecked&&location.hash==='#'+shownView;
       authChecked=true;
       if(location.hash==='#login'||location.hash==='#register')location.hash='#workspace';
+      const saved=window.history.state;
+      if(!sameAccount&&saved?.sampleOwner===account.id&&saved.sampleProject&&sampleViews.includes(location.hash.slice(1))){
+        await probe();
+        const entry=serverStudies.find(s=>s.id===saved.sampleProject&&s.saved_sample==='marketlog'&&!s.workspace?.trashed);
+        if(entry){await task(()=>openSample(entry,location.hash.slice(1)));if(sampleContext)return;}
+      }
       if(!preserveView)route();
       void probe();
     } catch(error) {
@@ -247,11 +257,12 @@ export function mountMockup(root: HTMLElement) {
   }
   function localStudies(): Study[] {
     if (!user) return [];
-    try { return [study, ...readHistory()].filter(hasDraft).map(browserSnapshot); }
-    catch { return hasDraft(study) ? [study] : []; }
+    const current = sampleContext?.previous ?? study;
+    try { return [current, ...readHistory()].filter(hasDraft).map(browserSnapshot); }
+    catch { return hasDraft(current) ? [current] : []; }
   }
   async function archiveCurrent() {
-    if (!user || !hasDraft(study)) return;
+    if (!user || recording || !hasDraft(study)) return;
     const history = [...readHistory().filter(s => s.id !== study.id && hasDraft(s)), study];
     const backedUp = hasServerCopy(study);
     if (!await saveHistory(history, backedUp) && !backedUp) {
@@ -285,7 +296,7 @@ export function mountMockup(root: HTMLElement) {
     if(sourceNeedsReconnect(study))return {view:'product',message:'선택한 화면 크기로 다시 연결해 주세요. 캡처는 이전 크기입니다.',focus:study.workflow?.source.kind==='html'?'recaptureSource':'connectWeb'};
     if(browserSource(study)&&study.workflow?.source.inspection?.capture_ready===false)return {view:'product',message:'시작 화면 캡처를 새로고침한 뒤 진행해 주세요.',focus:'sourcePreview'};
     if(view!=='source-review'&&features.busy())return {view:'source-review',message:features.busy()};
-    if(view!=='source-review'&&features.unsaved())return {view:'source-review',message:'선택한 기능을 범위에 반영하려면 범위 확정을 눌러 주세요.',focus:'featureReviewSave'};
+    if(view!=='source-review'&&features.unsaved())return {view:'source-review',message:'다음 단계로 이동하면 선택한 기능이 저장돼요.',focus:'sourceReviewContinue'};
     if(view!=='source-review'&&browserSource(study)&&explorationBlock(study))return {view:'source-review',message:explorationBlock(study),focus:'explorationJob'};
     if(!study.screens.length)return {view:'product',message:'살펴볼 화면을 먼저 연결해 주세요.',focus:'sourceUrl'};
     if(view==='source-review')return null;
@@ -419,6 +430,21 @@ export function mountMockup(root: HTMLElement) {
     if (!user) { location.hash = '#login'; return; }
     if(busy&&!fromTask){notice('현재 저장·연결 작업이 끝나면 새 테스트를 열 수 있어요.',true);return;}
     if (running||study.status==='running') { notice('현재 실행이 끝나거나 취소된 뒤 새 테스트를 시작해 주세요.', true); return; }
+    if(copy && sampleContext){
+      const from=sampleContext.id;
+      const create=async()=>{
+        const owner=sessionEpoch;
+        const created=await api.createRevision(from,note);
+        requireSession(owner);
+        await probe();
+        requireSession(owner);
+        await openStudy(undefined,created.id);
+        location.hash='#product';
+      };
+      if(fromTask)return create();
+      void task(create);
+      return;
+    }
     if(copy && study.serverId && capabilities?.workflow_ready){const work=async()=>{const owner=sessionEpoch,id=study.id;const created=await api.createRevision(study.serverId!,note);requireSession(owner,id);await openStudy(undefined,created.id);location.hash='#product';notice('이전 기록을 보존하고 같은 테스트의 새 수정 회차를 만들었습니다.');};if(fromTask)return work();void task(work);return;}
     const owner = sessionEpoch, previousId = study.id;
     if(!fromTask)busy=true;
@@ -455,6 +481,9 @@ export function mountMockup(root: HTMLElement) {
     }));
     if (sameSession(owner) && request === calendarRequest && workspaceScreen === 'testing' && getWorkspaceTab() === 'cal') renderWorkspace();
   }
+  function isMarketLog(id:number){
+    return serverStudies.some(row=>row.id===id&&row.saved_sample==='marketlog');
+  }
   async function ensureServerDetail(key: string) {
     const entry = workspaceEntries.get(key), id = entry?.server;
     const cached = id ? serverDetail.get(id) : undefined;
@@ -470,10 +499,16 @@ export function mountMockup(root: HTMLElement) {
         if (prior) { try { src = await api.getStudy(prior.study_id); srcId = prior.study_id; } catch { /* 이 회차의 사람들로 둔다 */ } }
       }
       const latestAct = [...(src.runs || [])].filter(run => run.mode === 'act').sort((a, b) => b.id - a.id)[0];
-      const report = latestAct ? await api.getRunReport(latestAct.id) : await api.getReport(srcId);
+      const sampleRound=revisions.find(r=>isMarketLog(r.study_id));
+      const saved=sampleRound ? await (await import('./MarketLogSample')).marketLogRecord() : undefined;
+      const useSaved=!!saved&&!latestAct&&!src.personas.length;
+      if(useSaved)srcId=sampleRound!.study_id;
+      const report=useSaved ? {results:saved.results,engine:'llm'}
+        : latestAct ? await api.getRunReport(latestAct.id) : await api.getReport(srcId);
       if (!sameSession(owner)) return;
-      const screens = src.prototype?.screens || [];
-      const people: WorkspacePerson[] = src.personas.slice(0, 200).map(p => {
+      const screens=useSaved?saved.screens:src.prototype?.screens||[];
+      const participants=useSaved?saved.personas:src.personas;
+      const people: WorkspacePerson[] = participants.slice(0, 200).map(p => {
         const attributes = displayAttributes(p.attributes), res = report.results.find(r => r.id === p.id), act = res?.act, last = act?.events[act.events.length - 1];
         const lane = act ? (['complete','explored'].includes(act.end.result) ? 2 : 3) : latestAct && ['running', 'pending'].includes(latestAct.status) ? 1 : latestAct?.status === 'failed' ? 3 : 0;
         return { studyId: srcId, pid: p.id, code: act?.end.drop_reason || undefined, state: res?.act ? outcome(res) : 'pending' as const, id: personaId(p), age: attributes.profile.age, job: attributes.profile.job_group, face: portraitMarkup(attributes, 'ws-face-img'), lane: lane as 0 | 1 | 2 | 3, quote: last?.reason || last?.drop_reason || act?.end.drop_reason || '', screen: screens.find(x => x.id === (last?.screen || act?.end.screen))?.label || '', actions: act?.events.length || 0, refs: new Set(act?.events.map(e => e.screen)).size };
@@ -481,6 +516,14 @@ export function mountMockup(root: HTMLElement) {
       // 회차마다 저장된 결과를 모아 '쌓이는' 추이를 만든다
       const statsOf = async (r: Revision): Promise<WorkspaceRound['stats']> => {
         const act = [...r.runs].filter(x => x.mode === 'act' && x.status === 'done').sort((a, b) => b.id - a.id)[0];
+        if(saved && r.study_id===sampleRound?.study_id){
+          const review=saved.runMeta?.review;
+          if(!review)return undefined;
+          const m=review.metrics;
+          return {llm:true,total:saved.results.length,complete:m.reached,drop:m.abandoned,
+            explored:m.explored,limited:m.limited,system:m.stopped,
+            visited:Object.keys(review.page_labels||{}).length,problems:review.issues.length};
+        }
         if (!act) return undefined;
         try { const rep = act.id === latestAct?.id ? report : await api.getRunReport(act.id); const rows = rep.results.filter(x => x.act); if (!rows.length) return undefined; const o = rows.map(x => outcome(x)); const issues = new Set(rows.filter(x => outcome(x) === 'drop').map(x => `${x.act!.end.screen}|${x.act!.end.drop_reason}`)); return { llm: rep.engine === 'llm', total: rows.length, complete: o.filter(k => k === 'complete').length, drop: o.filter(k => k === 'drop').length, system: o.filter(k => k === 'system').length, explored:o.filter(k=>k==='explored').length, limited:o.filter(k=>k==='limited').length, visited: new Set(rows.flatMap(x => x.act!.path)).size, problems: issues.size }; } catch { return undefined; }
       };
@@ -494,8 +537,8 @@ export function mountMockup(root: HTMLElement) {
       const sortedRevisions = [...revisions].sort((a, b) => a.revision - b.revision);
       const allStats = await Promise.all(sortedRevisions.map(statsOf));
       if (!sameSession(owner)) return;
-      const roundList: WorkspaceRound[] = sortedRevisions.map((r, i) => { const [state, stateLabel] = roundState(r.status); return { label: `R${i + 1}`, state, stateLabel, date: r.created_at?.slice(0, 10) || undefined, studyId: r.study_id, note: r.note || undefined, stats: allStats[i], site: siteRound }; });
-      serverDetail.set(id, { people, roundList, at: Date.now(), screens: screens.length, personas: src.personas.length });
+      const roundList: WorkspaceRound[] = sortedRevisions.map((r, i) => { const [state, stateLabel] = roundState(r.status); return { label: `R${i + 1}`, state, stateLabel, date: r.created_at?.slice(0, 10) || undefined, studyId: r.study_id, note: r.note || undefined, stats: allStats[i], site: isMarketLog(r.study_id)||siteRound }; });
+      serverDetail.set(id, { people, roundList, at: Date.now(), screens:useSaved?Object.keys(saved.runMeta?.review?.page_labels||{}).length:screens.length, personas:participants.length });
       renderWorkspace();
     } catch { /* leave the board empty; opening the test shows the actual error */ } finally { serverDetailLoading.delete(id); }
   }
@@ -556,7 +599,9 @@ export function mountMockup(root: HTMLElement) {
       const management=remote?.workspace||s.workspace;
       rows.set(key, {productId:s.productId||remote?.product_id||s.workflow?.scope?.product_id||undefined,testTitle:s.testTitle||remote?.test_title||s.workflow?.scope?.test_title||undefined,note:s.roundNote??remote?.round_note??s.workflow?.scope?.round_note??undefined,key,archived:management?.archived,trashed:management?.trashed,manageable:!s.serverId||Boolean(capabilities?.workspace_management_ready&&serverReady),server:s.serverId,rounds:root?serverStudies.filter(r=>(r.root_study_id||r.id)===root).length||1:1, name: management?.display_name||(remote&&capabilities?.workspace_management_ready?remote.name:s.product.name||testName(s.name)), description: s.task || s.product.description || '제품 소개부터 이어서 작성하세요.', context: s.product.description || undefined, state: ((st: Study['status']) => st === 'draft' && s.personas.length ? 'ready' : st)(remote?.status && remote.status !== 'draft' ? remote.status as Study['status'] : s.status), local: s.id, screens: s.screens.length, personas: s.personas.length, records: s.results.filter(r => r.act).length, personaIds: s.personas.slice(0,3).map(p => personaId(p)), people: s.personas.slice(0, 12).map(p => { const act = s.results.find(r => r.id === p.id)?.act; const last = act?.events[act.events.length - 1]; const lane = act ? (['complete','explored'].includes(act.end.result) ? 2 : 3) : (s.status === 'running' ? 1 : s.status === 'failed' ? 3 : 0); const label = s.screens.find(x => x.id === (last?.screen || act?.end.screen))?.label || ''; return { id: personaId(p), age: p.attributes.profile.age, job: p.attributes.profile.job_group, face: portraitMarkup(p.attributes, 'ws-face-img'), lane: lane as 0 | 1 | 2 | 3, quote: last?.reason || last?.drop_reason || act?.end.drop_reason || '', screen: label, actions: act?.events.length || 0, refs: new Set(act?.events.map(e => e.screen)).size }; }), kind: ({ web: '웹 서비스', ios: 'iOS 앱', android: 'Android 앱' } as Record<string, string>)[s.workflow?.scope?.product_kind || ''] || undefined, created: s.created, startedAt: s.runStartedAt, step: hasExecution(s) ? undefined : Math.max(0, ['product', 'source-review', 'panel', 'personas', 'scope', 'run'].indexOf(({ proto: 'source-review' } as Record<string, string>)[resumeSetup(s)] || resumeSetup(s))), source: s.reportSource === 'local-demo' ? '로컬 가상 예시' : s.reportSource === 'ui-mock' ? 'UI 목데이터' : s.serverId ? '서버에 연결됨' : '이 브라우저에 저장됨' });
     }
-    for (const s of [...serverStudies].sort((a,b)=>(b.revision||1)-(a.revision||1))) if (!rows.has(`server:${s.root_study_id||s.id}`)) rows.set(`server:${s.root_study_id||s.id}`, { productId:s.product_id||undefined,testTitle:s.test_title||undefined,note:s.round_note||undefined,key:`server:${s.root_study_id||s.id}`,archived:s.workspace?.archived,trashed:s.workspace?.trashed,manageable:Boolean(capabilities?.workspace_management_ready&&serverReady),rounds:serverStudies.filter(r=>(r.root_study_id||r.id)===(s.root_study_id||s.id)).length,name:s.workspace?.display_name||testName(s.name), description: '서버에 저장된 테스트입니다. 열어서 화면과 탐색 기록을 확인하세요.', state: s.status, server: s.id, source: '서버에 저장됨' });
+    for (const s of [...serverStudies].sort((a,b)=>(b.revision||1)-(a.revision||1))) if (!rows.has(`server:${s.root_study_id||s.id}`)) rows.set(`server:${s.root_study_id||s.id}`, { productId:s.product_id||undefined,testTitle:s.test_title||undefined,note:s.round_note||undefined,key:`server:${s.root_study_id||s.id}`,archived:s.workspace?.archived,trashed:s.workspace?.trashed,manageable:Boolean(capabilities?.workspace_management_ready&&serverReady),rounds:serverStudies.filter(r=>(r.root_study_id||r.id)===(s.root_study_id||s.id)).length,name:s.workspace?.display_name||testName(s.name), ...(s.saved_sample==='marketlog'
+        ? {description:'마켓로그 샘플 · 전반 탐색',personas:10,records:10}
+        : {description:'서버에 저장된 테스트입니다. 열어서 화면과 탐색 기록을 확인하세요.'}), state: s.status, server: s.id, source: '서버에 저장됨' });
     for (const row of rows.values()) {
       const extra = row.server ? serverDetail.get(row.server) : undefined;
       if (extra) { if (extra.people.length) { row.people = extra.people; row.records = extra.people.filter(p => p.state && p.state !== 'pending').length; } if (extra.roundList.length) row.roundList = extra.roundList; if (extra.screens) row.screens = extra.screens; if (extra.personas) row.personas = extra.personas; }
@@ -564,13 +609,12 @@ export function mountMockup(root: HTMLElement) {
       else if (row.startedAt) { const last = row.roundList[row.roundList.length - 1]; last.date = row.startedAt; last.dateKind = 'started'; }
     }
     if (demoEnabled()) demoEntries().forEach(e => rows.set(e.key!, e)); // 실제 테스트는 그대로 두고 예시를 뒤에 덧붙인다
-    rows.set('web-ui-sample', {key:'web-ui-sample',name:'모아북 · 웹 UI 예시',description:'데스크톱 웹사이트의 탐색 과정과 결과를 보는 가상 예시입니다.',state:'done',personas:5,records:5,kind:'웹 서비스',source:'UI 목데이터'});
     const query = input('workspaceSearch').value.trim().toLocaleLowerCase('ko-KR');
     workspaceEntries=rows;
-    const activeTests=[...rows.values()].filter(r=>r.key!=='web-ui-sample'&&!r.archived&&!r.trashed);
+    const activeTests=[...rows.values()].filter(r=>!r.archived&&!r.trashed);
     el('workspaceCount').textContent=String(activeTests.length);el('workspaceNavCount').textContent=String(new Set(activeTests.map(r=>r.productId||r.key)).size);
     root.querySelectorAll<HTMLElement>('[data-wm-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.wmView===workspaceView)));
-    el('workspaceSideList').innerHTML = workspaceSideList([...rows.values()].filter(row => row.key !== 'web-ui-sample'), query, input('workspaceSort').value, workspaceView, input('workspaceFilter').value, !workspaceChecked);
+    el('workspaceSideList').innerHTML = workspaceSideList([...rows.values()], query, input('workspaceSort').value, workspaceView, input('workspaceFilter').value, !workspaceChecked);
     const listScreen = workspaceScreen === 'list' || workspaceScreen === 'trash';
     el('v-workspace').dataset.workspaceScreen = workspaceScreen;
     el('workspaceHome').hidden = workspaceScreen !== 'home'; el('workspaceList').hidden = !listScreen; el('workspaceStudies').hidden = listScreen || workspaceScreen === 'home';
@@ -579,7 +623,7 @@ export function mountMockup(root: HTMLElement) {
     input('workspaceListView').hidden = workspaceScreen === 'trash';
     root.querySelector<HTMLElement>('.ws-list-create')!.hidden = workspaceScreen === 'trash';
     el('workspaceListRows').innerHTML = workspaceTable([...rows.values()], query, input('workspaceSort').value, workspaceView, !workspaceChecked, user?.email);
-    const projects = [...rows.values()].filter(row => row.key !== 'web-ui-sample');
+    const projects = [...rows.values()];
     const projectDetail = el('workspaceStudies');
     const focused = projectDetail.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const tabFocus = focused?.dataset.wsTab;
@@ -641,6 +685,13 @@ export function mountMockup(root: HTMLElement) {
   async function openStudy(localId?: string, serverId?: number, runId?: number) {
     const owner = sessionEpoch; requireSession(owner);
     if (running) throw new Error('현재 실행이 끝난 뒤 다른 테스트를 열어 주세요.');
+    const sample=serverId && serverStudies.find(s=>s.id===serverId && s.saved_sample==='marketlog');
+    if(sample){
+      if(sample.workspace?.trashed)throw new Error('휴지통에서 먼저 복원하세요.');
+      await openSample(sample);
+      return;
+    }
+    leaveSample();
     const cached = localId ? localStudies().find(s => s.id === localId) : undefined;
     if (localId && !cached) throw new Error('이 브라우저에서 테스트를 찾지 못했습니다.');
     let restored: Study;
@@ -668,7 +719,11 @@ export function mountMockup(root: HTMLElement) {
     if(restored.serverId && capabilities?.workflow_ready) await hydrateWorkflow(restored);
     requireSession(owner); await archiveCurrent(); requireSession(owner); study = restored;runRefreshPaused=false; clearPlayback(); persist(); syncInputs(); lockInputs();
     el('startRun').textContent = study.runs?.ask || study.runs?.act ? '실행 상태 확인' : '실행 시작';
-    workspaceSidebar.show('tests'); location.hash = `#${resumeView(study)}`; notice('');
+    workspaceSidebar.show('tests');
+    const destination='#'+resumeView(study);
+    if(location.hash===destination)route();
+    else location.hash=destination;
+    notice('');
     if(study.runs?.act&&study.status==='running')void refreshStoredRun();
   }
   let noticeTimer=0;
@@ -688,7 +743,7 @@ export function mountMockup(root: HTMLElement) {
   }
   function persist() {
     renderStudioContext();renderPanelNavigation();
-    if (!user || previewOriginal) return;
+    if (!user || recording) return;
     const owner = sessionEpoch, id = study.id, request = ++draftWrite;
     const saved = (ok: boolean) => {
       if (!sameSession(owner, id) || request !== draftWrite) return;
@@ -764,7 +819,7 @@ export function mountMockup(root: HTMLElement) {
       }
       if(study.runs?.act&&!study.execution&&!running&&!runRefreshPaused)await refreshStoredRun();
       renderLibraryControls(); renderTransmissionState();renderStudioContext();renderFigmaConnection();
-      if(panelViews.includes(location.hash.slice(1)))void loadCarry();
+      if(location.hash==='#product'||panelViews.includes(location.hash.slice(1)))void loadCarry();
       el('engineStatus').textContent = (libraryPanels.length || capabilities.persona_ready) && capabilities.agent_engine === 'rule' ? '새 실행은 규칙 기반 · 비용 없음' : (libraryPanels.length || capabilities.persona_ready) && capabilities.llm_ready ? cap.persona_transmission_allowed === false ? '연결됨 · 카드 전송 보류' : '엔진 연결됨' : '서버 연결 · 준비 필요';
       el('connectionContents').innerHTML = `<p>서버와 DB 연결 확인</p><p>페르소나 보관함 ${libraryPanels.reduce((n,p) => n+p.count,0)}명 · ${escape(cap.provider)} · ${escape(cap.model || '서버 설정 모델')}</p><ul>${cap.missing.map(m => `<li>${escape(m)}</li>`).join('') || '<li>저장된 페르소나와 LLM이 연결되어 있습니다.</li>'}</ul><p>웹 탐색 기본 상한은 페르소나당 ${DEFAULT_BROWSER_TURNS}회입니다. 한도에 도달한 기록은 사용자 이탈과 구분합니다.</p>`;
     } catch (error) {
@@ -778,6 +833,7 @@ export function mountMockup(root: HTMLElement) {
   function renderTransmissionState() {
     renderRunControls();
   }
+  let photoPreview:{study:string;url:string;image:string}|undefined;
   function renderRunControls() {
     const executed=hasExecution(),records=hasActRecords(),hasRun=Boolean(study.runs?.act),state=executionState(study);
     el('v-run').classList.toggle('execution-started',executed);
@@ -785,7 +841,7 @@ export function mountMockup(root: HTMLElement) {
     runActions?.append(el('cancelRun'),el('pauseBtn'));
     const issue=navigationIssue('run');
     const unavailable=!serverReady?'실행 서버에 연결하지 못했습니다. 연결 상태를 확인해 주세요.':!hasRun&&capabilities?.agent_engine!=='rule'&&capabilities?.persona_transmission_allowed===false?'실제 페르소나 카드의 외부 전송이 보류되어 있어요. 설정을 저장하고 기존 결과를 살펴볼 수 있습니다.':!hasRun&&capabilities?.agent_engine!=='rule'&&!capabilities?.llm_ready?'새 탐색을 시작하려면 모델 연결이 필요합니다. 연결 상태를 확인해 주세요.':'';
-    const reason=hasRun?unavailable:issue?.message||unavailable;
+    const reason=recording?'':hasRun?unavailable:issue?.message||unavailable;
     el('transmissionStatus').hidden=!reason;
     // 규칙 기반 엔진이면 비용이 없다는 것과 결과가 체험용이라는 것을 실행 전에 알린다
     el('engineNotice').hidden=capabilities?.agent_engine!=='rule'||running||executed;
@@ -800,21 +856,31 @@ export function mountMockup(root: HTMLElement) {
     }
     el('transmissionStatus').textContent=reason;
     const button=el<HTMLButtonElement>('startRun');button.disabled=running||Boolean(reason);
-    el('runPreviewBanner').hidden=!previewOriginal;
     button.textContent=running?'실행 상태 확인 중…':hasRun?'상태 새로고침':'탐색 시작 →';button.classList.toggle('solid',!records);button.hidden=hasRun&&state.canReport;
     const actionTitle=el('runActionTitle');
     actionTitle.hidden=!executed;
     actionTitle.textContent=state.partial?'부분 실행 기록':state.final?'탐색 종료':'실행 관찰';
     const actionState=el('runActionState');
-    actionState.textContent=reason||(runRefreshPaused?'서버 실행 상태를 다시 확인하세요. 연결 지연으로 완료 여부를 판단하지 않습니다.':'')||(executed?state.message:'');
+    actionState.textContent=recording?'저장된 행동을 재생합니다. 새로운 AI 실행 비용은 들지 않아요.':reason||(runRefreshPaused?'서버 실행 상태를 다시 확인하세요. 연결 지연으로 완료 여부를 판단하지 않습니다.':'')||(executed?state.message:'');
     actionState.hidden=!actionState.textContent;
-    el('runTitle').textContent=!executed?'실행 전 확인':study.status==='running'?'페르소나가 화면을 살펴보고 있어요.':study.status==='failed'?'실행 상태를 확인해 주세요.':records?'탐색 기록이 저장됐어요.':'실행이 종료됐어요.';
-    el('runDescription').textContent=!executed?'지금까지 설정한 내용을 확인하고 탐색을 시작하세요.':study.status==='running'?'저장된 행동과 화면이 순서대로 쌓입니다. 화면을 나가도 서버 실행은 계속됩니다.':study.status==='failed'?'완료하지 못한 실행입니다. 남은 기록을 확인하고, 다시 탐색하려면 수정 회차를 만들어 주세요.':records?'보고서에서 발견한 지점과 원문을 확인하고, 같은 페르소나와 대화를 이어가세요.':'실행은 종료됐지만 저장된 탐색 기록이 없습니다. 연결 상태를 확인하거나 수정 회차에서 다시 시작하세요.';
+    el('runTitle').textContent=!executed?'테스트 설정을 확인하세요.':study.status==='failed'?'실행 상태를 확인해 주세요.':'테스트 실행';
+    el('runDescription').textContent=!executed?'수정할 항목을 선택하면 해당 단계로 돌아가요.':study.status==='running'?'저장된 행동과 화면이 순서대로 쌓입니다. 화면을 나가도 서버 실행은 계속됩니다.':study.status==='failed'?'완료하지 못한 실행입니다. 남은 기록을 확인하고, 다시 탐색하려면 수정 회차를 만들어 주세요.':records?'페르소나가 어떤 화면에서 무엇을 보고 어떻게 행동했는지 살펴보세요.':'실행은 종료됐지만 저장된 탐색 기록이 없습니다. 연결 상태를 확인하거나 수정 회차에서 다시 시작하세요.';
     const resultLink=el('runResultLink');
     resultLink.hidden=!executed;
     resultLink.setAttribute('aria-disabled',String(!state.canReport));
     resultLink.textContent=state.canReport?'리포트 보기 →':'탐색 종료 후 리포트 보기';
-    el('runBackLink').textContent='← 이전 · 탐색 범위';el('runBackLink').hidden=executed;
+    el('runBackLink').textContent='← 이전 · 탐색 설정';el('runBackLink').hidden=executed&&!recording;
+    if(recording){
+      const confirm=location.hash==='#review';
+      el<HTMLAnchorElement>('runBackLink').href=confirm?'#scope':'#review';
+      el('runBackLink').textContent=confirm?'← 이전 · 탐색 설정':'← 이전 · 최종 확인';
+      resultLink.setAttribute('href',confirm?'#run':'#report');
+      if(confirm){
+        el('runTitle').textContent='테스트 설정을 확인하세요.';
+        el('runDescription').textContent='샘플 설정을 확인하고 저장된 실행을 살펴보세요.';
+        resultLink.textContent='샘플 실행하기 →';
+      }
+    }
     el('runPreparation').classList.toggle('is-compact',executed);
     const chip=el('runStateChip'),recorded=study.results.filter(r=>r.act).length,people=study.personas.length;
     const live=study.status==='running';
@@ -827,7 +893,7 @@ export function mountMockup(root: HTMLElement) {
     el('cancelRun').hidden=!capabilities?.workflow_ready||!hasRun||study.status!=='running';
     el<HTMLButtonElement>('cancelRun').disabled=cancelRequestedRun===study.runs?.act;
     el('cancelRun').textContent=cancelRequestedRun===study.runs?.act?'취소 요청됨':'실행 취소';
-    root.querySelectorAll<HTMLButtonElement>('[data-create-revision],#newConnectedStudy').forEach(b=>b.disabled=(b.id==='newConnectedStudy'?!study.serverId:!executed)||running||state.phase==='running'||state.phase==='checking');
+    root.querySelectorAll<HTMLButtonElement>('[data-create-revision],#newConnectedStudy').forEach(b=>b.disabled=(b.id==='newConnectedStudy'?!study.serverId&&!sampleContext:!executed)||running||state.phase==='running'||state.phase==='checking');
     if(browserSource(study))liveStage.update(study);
   }
   function libraryLabel(panel: api.LibraryPanel) {
@@ -863,7 +929,7 @@ export function mountMockup(root: HTMLElement) {
   }
   function renderPanel() {
     audienceBuilder.sync();
-    closePersonaPrompt();el('workflowScope').innerHTML=scopeMarkup(study);
+    closePersonaPrompt();el('workflowScope').innerHTML=scopeMarkup(study);renderScopeTestPhoto();
     el('tickets').innerHTML = study.personas.length ? study.personas.map(p => {
       const profile = p.attributes.profile;
       const fromLibrary = Boolean(p.attributes.source.library_entry_id);
@@ -945,6 +1011,7 @@ export function mountMockup(root: HTMLElement) {
     finally { if (sameSession(owner, draftId)) { running = false; renderStudioContext(); lockInputs(); } }
   }
   async function refreshStoredRun(){
+    if(recording)return;
     const owner=sessionEpoch,draftId=study.id,run=study.runs?.act,request=++runRefresh;
     if(!run||running)return;
     runRefreshPaused=false;
@@ -965,7 +1032,7 @@ export function mountMockup(root: HTMLElement) {
     finally{if(sameSession(owner,draftId)&&request===runRefresh){lockInputs();renderStudioContext();}}
   }
   function currentReport() { const owner=sessionEpoch,draftId=study.id;return (study.runs?.act ? api.getRunReport(study.runs.act) : api.getReport(study.serverId!)).then(report=>{requireSession(owner,draftId);study.reportSource=report.source==='local-demo'?'local-demo':undefined;if(!study.reportSource&&!report.meta?.review){const m=withSampleMock(study,report.results);if(m.mocked){study.reportSource='ui-mock';return {...report,results:m.results};}}return report;}); }
-  function lockInputs() { const locked = Boolean(study.runs?.ask || study.runs?.act); document.querySelectorAll<HTMLInputElement>('#v-product input,#v-product textarea,#v-product button:not([data-source-zoom]):not([data-recognition-tab]):not([data-recognition-page]):not([data-recognition-open]):not([data-recognition-state]):not([data-exploration-show]):not([data-exploration-action]),#v-proto input,#v-proto textarea,#v-proto select,#screenEditor button:not([data-edit-screen]),#screenJson,#v-panel select,#workflowScope input,#workflowScope textarea').forEach(i => { i.disabled = locked || Boolean(sourceCheck.phase==='loading'&&i.closest('#v-product')); }); el<HTMLButtonElement>('samplePanel').disabled = locked; el<HTMLButtonElement>('applyScreens').disabled = locked; renderTransmissionState(); renderFigmaConnection(); }
+  function lockInputs() { const locked = Boolean(study.runs?.ask || study.runs?.act); document.querySelectorAll<HTMLInputElement>('#v-product input,#v-product textarea,#v-product button:not([data-source-zoom]):not([data-recognition-tab]):not([data-recognition-page]):not([data-recognition-open]):not([data-recognition-state]):not([data-exploration-show]):not([data-exploration-action]),#v-proto input,#v-proto textarea,#v-proto select,#screenEditor button:not([data-edit-screen]),#screenJson,#v-panel select,#workflowScope input,#workflowScope textarea').forEach(i => { i.disabled = locked || Boolean(sourceCheck.phase==='loading'&&i.closest('#v-product')); }); if(sampleContext)sampleButton.disabled=false; el<HTMLButtonElement>('samplePanel').disabled = locked; el<HTMLButtonElement>('applyScreens').disabled = locked; renderTransmissionState(); renderFigmaConnection(); }
   function replayReport() {
     if (!study.results.some(r=>r.act)) { notice('재생할 기록이 없습니다.',true); return; }
     if(browserSource(study)){liveStage.replay();location.hash='#run';return;}
@@ -975,8 +1042,9 @@ export function mountMockup(root: HTMLElement) {
     renderWorkflowContext();
     const title=studyTitle(study);
     el('studioTestName').textContent=title;el('studioContextName').textContent=title+((study.testTitle??study.workflow?.scope.test_title)?` · ${study.testTitle??study.workflow?.scope.test_title}`:'')+((study.workflow?.revision||1)>1?` · ${study.workflow!.revision}차`:'')+((study.roundNote??study.workflow?.scope.round_note)?` · ${study.roundNote??study.workflow?.scope.round_note}`:'');
-    el('studioSaveState').textContent=draftStorageFailed?'이 탭에서만 유지 중':study.runs?.act?'실행 기록 보관 중':study.serverId?'자동 저장됨':'임시 저장';
-    el('studioReadonly').hidden=!['product','source-review','proto',...panelViews].includes(location.hash.slice(1))||!hasExecution();
+    el('studioSaveState').hidden=!recording&&!draftStorageFailed;
+    el('studioSaveState').textContent=recording?(location.hash==='#interview'?'샘플 · 기록 기반 인터뷰':'마켓로그 샘플 · 읽기 전용'):draftStorageFailed?'이 탭에서만 유지 중':study.runs?.act?'실행 기록 보관 중':study.serverId?'자동 저장됨':'임시 저장';
+    el('studioReadonly').hidden=!!recording||!['product','source-review','proto',...panelViews].includes(location.hash.slice(1))||!hasExecution();
     renderRunPreparation();
   }
   function renderRunPreparation(){
@@ -992,7 +1060,9 @@ export function mountMockup(root: HTMLElement) {
     const minimum=filters?.age_min,maximum=filters?.age_max;
     const age=minimum!=null&&maximum!=null?`${minimum}~${maximum}세`
       :minimum!=null?`${minimum}세 이상`:maximum!=null?`${maximum}세 이하`:'';
-    const priorities=scope?.priorities?.length||0;
+    const tracked=new Set(source?.site_map?.feature_review?.selected);
+    const notes=recording?[]:(scope?.priorities||[]).filter(name=>!tracked.has(name));
+    const priorities=notes.length;
     const scopeDetails=[
       web&&!site?scope?.scenario:'',
       priorities?`중점 관찰 ${priorities}개`:'',
@@ -1001,30 +1071,55 @@ export function mountMockup(root: HTMLElement) {
     ].filter(Boolean).join(' · ');
     const checks=[
       {label:'화면 연결',ok:connected,value:connected?study.product.name||source?.title||'화면 연결됨':'화면 연결 필요',detail:web&&connected?productKindLabel(study)+(source?.inspection?.authenticated?' · 로그인 전부터 시작':''):'',href:'product'},
-      {label:'화면 확인',ok:reviewed,value:reviewed?`화면 ${screenCount}개 확인`:'화면 확인 필요',detail:'',href:'source-review'},
+      {label:'기능 확인',ok:reviewed,value:reviewed?(source?.site_map?.feature_review?`선택한 기능 ${source.site_map.feature_review.selected.length}개`:`화면 ${screenCount}개 확인`):'기능 확인 필요',detail:'',href:'source-review'},
       {label:'대상 사용자',ok:Boolean(audience?.description),value:audience?.description||'대상 사용자 설명 없음',detail:audience?.context,href:'panel'},
       {label:'참여 구성',ok:Boolean(study.personas.length),value:`페르소나 ${study.personas.length}명`,detail:[age,...(filters?.jobs||[])].filter(Boolean).join(' · '),href:'personas'},
-      {label:'탐색 범위',ok:panelScopeReady(),value:web?(site?'사이트 전반 탐색':'특정 흐름 확인'):study.task||'확인할 흐름 설정 필요',detail:scopeDetails,href:'scope'},
+      {label:'탐색 설정',ok:panelScopeReady(),value:web?(site?'전반 탐색':'특정 목표 탐색'):study.task||'확인할 흐름 설정 필요',detail:scopeDetails,href:'scope'},
     ];
     const executed=hasExecution();
+    const review=source?.site_map?.feature_review;
+    const groups=new Map<string,string[]>();
+    for(const item of review?.items||[]){
+      if(!review?.selected.includes(item.name))continue;
+      const category=item.category||'기능';
+      if(!groups.has(category))groups.set(category,[]);
+      groups.get(category)!.push(item.name);
+    }
+    const features=Array.from(groups,([category,names])=>`<div class="confirm-category">
+      <b>${escape(category)} <small>${names.length}</small></b>
+      <ul>${names.map(name=>`<li>${escape(name)}</li>`).join('')}</ul></div>`).join('');
+    const image=source?.entry_preview||source?.preview||study.screens[0]?.image;
+    const portraits=study.personas.slice(0,12).map(p=>portraitMarkup(displayAttributes(p.attributes),'confirm-portrait')).join('');
+    const extra:Record<string,string>={
+      product:image?`<img class="confirm-preview" src="${escape(image)}" alt="시작 화면">`:'',
+      'source-review':(recording?`<p>나중에 수집한 기능 목록이에요. 리포트는 최초 실행에서 추적한 ${study.runMeta?.review?.feature_checks?.length||0}개 기능을 기준으로 해요.</p>`:'')+features,
+      personas:`<div class="confirm-people">${portraits}</div>`,
+      scope:[scope?.goal_text,recording?'':scope?.focus,...notes].filter(Boolean).map(v=>`<p>${escape(v)}</p>`).join('')
+    };
     const rows=checks.map(({label,ok,value,detail,href})=>`
-      <a href="#${href}" class="${ok?'is-ready':''}">
+      <a href="#${href}" data-confirm="${href}" class="${ok?'is-ready':''}">
         <span>${label}</span>
         <div><strong>${escape(value)}</strong>${detail?`<p>${escape(detail)}</p>`:''}</div>
-        <small>${executed?'설정 보기':ok?'확인 / 수정':'설정하기'} ↗</small>
+        <small>${executed?'설정 보기':ok?'수정':'설정하기'} ↗</small>
+        ${extra[href]||''}
       </a>`).join('');
-    const turns=scope?.max_turns??(web&&!executed?DEFAULT_BROWSER_TURNS:capabilities?.max_turns);
+
+    const turns=scope?.max_turns;
     const replay=hasActRecords()?'<button type="button" class="btn sm" data-replay-records>저장된 기록 재생 ▷</button>':'';
     el('runPreparation').innerHTML=`<div class="studio-run-checks">${rows}</div>
-      ${turns||replay?`<div class="studio-run-meta">${turns?`<span>페르소나당 최대 ${turns}회 행동</span>`:''}${replay}</div>`:''}`;
+      ${replay?`<div class="studio-run-meta">${turns?`<span>페르소나당 최대 ${turns}회 행동</span>`:''}${replay}</div>`:''}`;
   }
   function renderReport() {
     if (reportView) reportView.update(study);
     else reportView=mountReport(el('liveReport'),study,{independentInterview:true,compact:true,
-      onTabChange:tab=>{const next=tab==='interview'?'#interview':'#report';if(location.hash!==next)location.hash=next;},
+      onTabChange:tab=>{
+        if(recording&&['overview','issues','screens','records'].includes(tab))recording.save({tab:tab as 'overview'|'issues'|'screens'|'records'});
+        const next=tab==='interview'?'#interview':'#report';if(location.hash!==next)location.hash=next;},
+      ...(recording?recording.report:{
       canUseLlm:()=>capabilities?.persona_transmission_allowed===true&&capabilities?.interview_llm_ready===true&&study.reportSource!=='local-demo'&&study.reportSource!=='ui-mock',
       loadInterview:async id=>{const owner=sessionEpoch,draftId=study.id,run=study.runs?.act;if(!run||study.reportSource==='ui-mock')return [];const response=await api.getInterview(run,id);requireSession(owner,draftId);return response;},
       askInterview:async(id,question,mode='records')=>{if(study.reportSource==='ui-mock')return {question,answer:recordAnswer(study,id,question),mode:'records' as const};const owner=sessionEpoch,draftId=study.id,run=study.runs?.act;if(!run)throw new Error('탐색 기록을 먼저 저장해 주세요.');if(mode==='llm'&&(capabilities?.persona_transmission_allowed!==true||!capabilities?.interview_llm_ready))throw new Error('이 실행은 새 AI 답변 전송이 허용되지 않았습니다.');const answer=await api.askInterview(run,id,question,mode);requireSession(owner,draftId);return answer;},
+      }),
     });
   }
   let shownView = '';
@@ -1035,17 +1130,85 @@ export function mountMockup(root: HTMLElement) {
     root.querySelector<HTMLElement>('[data-studio-sidebar-toggle]')!.setAttribute('aria-expanded', String(open));
     if (open) el('studioSidebar').querySelector<HTMLElement>('[data-studio-sidebar-close]')?.focus();
   }
+  // The active draft stays in its own storage slot. Recording IDs belong only
+  // to the archive and must never become live run or study API identifiers.
+  type ConnectionDraft={url:string;figma:string;tab:'web'|'figma'};
+  let sampleContext:{id:number;previous:Study;form:ConnectionDraft;detach:()=>void}|undefined;
+  const sampleViews=['product','source-review','panel','personas','scope','review','run','report','interview'];
+  const sampleButton=el<HTMLButtonElement>('connectSample');
+  const sampleLabel=sampleButton.innerHTML;
+  function leaveSample(sync=true){
+    if(!sampleContext)return;
+    const {form}=sampleContext;
+    if(window.history.state?.sampleProject)window.history.replaceState(null,'',location.href);
+    sampleContext.detach();
+    study=sampleContext.previous;
+    sampleContext=undefined;
+    recording=undefined;
+    reportView?.dispose();reportView=undefined;
+    liveStage.pause();
+    root.classList.remove('studio-recording');
+    sampleButton.innerHTML=sampleLabel;
+    if(sync){
+      clearPlayback();syncInputs();
+      input('sourceUrl').value=form.url;
+      input('sourceFigmaUrl').value=form.figma;
+      switchSource(form.tab);
+      lockInputs();
+    }
+  }
+  async function openSample(existing?:api.StudyListEntry,view='report'){
+    if(!user||running||sourceCheck.phase==='loading')return;
+    const owner=sessionEpoch, accountId=user.id, previous=sampleContext?.previous??study, start=location.hash;
+    const registering=!existing;
+    sampleButton.disabled=true;
+    try{
+      const {loadMarketLogSample}=await import('./MarketLogSample');
+      requireSession(owner);
+      const next=await loadMarketLogSample(String(accountId));
+      requireSession(owner);
+      if(location.hash!==start)return;
+      const registered=existing??await api.registerMarketLog();
+      const entry=serverStudies.find(s=>s.id===registered.id&&s.saved_sample==='marketlog')??registered;
+      requireSession(owner);
+      if(!entry.id||entry.saved_sample!=='marketlog')throw new Error('마켓로그 샘플을 등록하지 못했어요.');
+      serverStudies=[...serverStudies.filter(s=>s.id!==entry.id),entry];
+      if(location.hash!==start){renderWorkspace();return;}
+      sampleContext?.detach();
+      const form:ConnectionDraft=sampleContext?.form??{
+        url:input('sourceUrl').value,figma:input('sourceFigmaUrl').value,
+        tab:root.querySelector('[data-source-tab="figma"][aria-pressed="true"]')?'figma':'web',
+      };
+      sampleContext={id:entry.id,previous,form,detach:next.bindReport(root)};
+      reportView?.dispose();reportView=undefined;
+      recording=next;
+      study=next.study;
+      study.productId=entry.product_id;study.testTitle=entry.test_title;
+      study.product.name=entry.workspace?.display_name||entry.name;
+      study.product.description='전통시장 상인이 점포를 등록하고 상품을 판매하는 모바일 웹이에요.';
+      revisions=[];clearPlayback();
+      root.classList.add('studio-recording');
+      sampleButton.querySelector('small')!.textContent='내 프로젝트에 1회차로 등록됐어요.';
+      sampleButton.querySelector('b')!.textContent='원래 화면으로 돌아가기';
+      syncInputs();
+      const destination=registering?'product':view;
+      if(location.hash==='#'+destination)route();
+      else location.hash='#'+destination;
+    }finally{sampleButton.disabled=false;}
+  }
   function route() {
+    if(sampleContext&&!sampleViews.includes(location.hash.slice(1).split('/')[0]))leaveSample();
+    recording?.route();
+    if(sampleContext&&user)window.history.replaceState({...window.history.state,sampleProject:sampleContext.id,sampleOwner:user.id},'');
     closeAccountMenus();
     const key = location.hash.slice(1) || 'landing';
-    if (previewOriginal && !['run','report','interview'].includes(key)) { study=previewOriginal; previewOriginal=null; clearPlayback(); syncInputs(); lockInputs(); }
     const landingAnchor = LANDING_ANCHORS.includes(key);
-    let view = landingAnchor ? 'landing' : key === 'register' ? 'login' : panelViews.includes(key)?key:el('root').querySelector(`#v-${CSS.escape(key)}`) ? key : 'landing';
+    let view = recording&&key==='review'?'run':landingAnchor ? 'landing' : key === 'register' ? 'login' : panelViews.includes(key)?key:el('root').querySelector(`#v-${CSS.escape(key)}`) ? key : 'landing';
     if ((steps.includes(view) || view === 'workspace') && !authChecked) view = 'auth-loading';
-    else if ((steps.includes(view) || view === 'workspace') && !user) view = 'login';
+    else if ((steps.includes(view) || view === 'workspace') && !user && !recording) view = 'login';
     // 설정 중에 잠긴 탭(실행·리포트 등)을 누르면 비어 있는 단계로 끌고 가지 않고, 지금 단계에 머물며 먼저 할 일만 알려 준다
     const stay=shownView&&setupViews.includes(shownView)&&steps.includes(view)&&shownView!==view?shownView:'';
-    const stepName=(v:string)=>({product:'화면 연결','source-review':'화면 확인',panel:'대상 사용자',personas:'참여 구성',scope:'탐색 범위'} as Record<string,string>)[v]||'';
+    const stepName=(v:string)=>({product:'화면 연결','source-review':'기능 확인',panel:'대상 사용자',personas:'참여 구성',scope:'탐색 설정'} as Record<string,string>)[v]||'';
     if(user&&resultViews.includes(view)&&!hasExecution()){
       const go=resumeSetup(study);
       if(stay){notice(go==='run'?'아직 열 수 없어요. 탐색을 실행하고 나면 열려요.':go===stay?'아직 열 수 없어요. 지금 단계를 먼저 마쳐 주세요.':`아직 열 수 없어요. 먼저 ‘${stepName(go)||'설정'}’ 단계를 마쳐 주세요.`,true);view=stay;}else view=go;
@@ -1060,23 +1223,37 @@ export function mountMockup(root: HTMLElement) {
     if (!steps.includes(view) || !steps.includes(shownView)) setStudioSidebar(false);
     shownView=view;
     // 화면마다 탭 제목이 같으면 여러 탭을 열었을 때 구분이 안 된다
-    { const names:Record<string,string>={workspace:'워크스페이스',product:'화면 연결','source-review':'화면 확인',panel:'대상 사용자',personas:'참여 구성',scope:'탐색 범위',run:'실행',report:'리포트',interview:'1대1 인터뷰',compare:'회차 비교',login:'로그인',sample:'샘플 결과',demo:'체험'};
-      if(names[view])document.title=`${names[view]} · PersonaLab`;else if(view==='landing')document.title='PersonaLab — 화면은 같아도, 경험은 다르니까'; }
+    { const names:Record<string,string>={workspace:'워크스페이스',product:'화면 연결','source-review':'기능 확인',panel:'대상 사용자',personas:'참여 구성',scope:'탐색 설정',run:'실행',report:'리포트',interview:'1대1 인터뷰',compare:'회차 비교',login:'로그인',sample:'샘플 결과',demo:'체험'};
+      if(names[view])document.title=`${names[view]} · Persona Studio`;else if(view==='landing')document.title='Persona Studio — 화면은 같아도, 경험은 다르니까'; }
     if(returnAfterRunCheck&&!['run',returnAfterRunCheck.view].includes(view))returnAfterRunCheck=undefined;
     if (view === 'login') { if (user) { location.hash = '#workspace'; return; } setAuthMode(authBusy?authMode:key === 'register' ? 'register' : 'login'); }
     if (view !== 'workspace') workspaceSidebar.close();
     document.querySelectorAll<HTMLElement>('.view').forEach(v => v.classList.toggle('on', v.id === `v-${panelViews.includes(view)?'panel':view}`)); el('apphead').hidden = !steps.includes(view);el('studioContext').hidden=!steps.includes(view);root.classList.toggle('studio-active',steps.includes(view));renderStudioContext();
     el('liveNotice').hidden = !(steps.includes(view)||view==='workspace') || !el('liveNotice').textContent;
     if(view!=='workspace')el('workspaceToast').hidden=true;
-    if (!previewOriginal) rememberSetup(view);
+    rememberSetup(view);
     if (view === 'workspace') { renderWorkspace(); void probe(); }
+    if(view==='product')void loadCarry();
     if(view==='overview'){renderOverview();void loadRevisions();}
     if(view==='compare'){void loadComparison();}
     if(view==='source-review'){renderSourceDetails();el('sourceReviewTitle').focus({preventScroll:true});}
-    if(panelViews.includes(view)){audienceBuilder.sync();el('workflowScope').innerHTML=scopeMarkup(study);renderPanelNavigation();void loadCarry();}
+    if(panelViews.includes(view)){audienceBuilder.sync();el('workflowScope').innerHTML=scopeMarkup(study);renderScopeTestPhoto();
+      if(recording)el('workflowScope').querySelectorAll<HTMLInputElement>('input,textarea,select,button').forEach(control=>control.disabled=true);
+      renderPanelNavigation();void loadCarry();}
     renderWorkflowContext();
+    if(recording&&view==='run')renderRunControls();
+    if (view === 'run'&&recording&&key!=='review')renderBrowserEvidence(recording.state.evidence);
+    else if(recording)liveStage.pause();
     if (view === 'run') {drawRotor(rotorPosition); play(); if (!running && !visualQueue.length && !playTimer) el('think').textContent = study.results.some(r=>r.act) ? '저장된 기록 재생을 누르면 탐색 경로를 다시 볼 수 있습니다.' : '페르소나를 선택하고 실행하면 탐색 경로가 여기에 나타납니다.'; }
-    if (view === 'report'||view === 'interview') { const target=view==='interview'?el('interviewReportSlot'):el('v-report').querySelector<HTMLElement>('.rv-live-page')!;target.append(el('liveReport'));renderReport();if(view==='interview'){reportView?.showTab('interview');if(pendingInterviewPersona){reportView?.selectPersona(pendingInterviewPersona,'interview');pendingInterviewPersona=0;}}else if(el('liveReport').querySelector('[data-report-tab="interview"]'))reportView?.showTab('records'); if (study.serverId && !running) { const owner = sessionEpoch, draftId = study.id; void currentReport().then(r => { if (!sameSession(owner, draftId)) return; study.results = r.results; persist(); renderReport(); }).catch(error => { if (sameSession(owner, draftId)) notice(message(error), true); }); } }
+    if (view === 'report'||view === 'interview') { const target=view==='interview'?el('interviewReportSlot'):el('v-report').querySelector<HTMLElement>('.rv-live-page')!;target.append(el('liveReport'));renderReport();
+      if(recording && view==='report'){
+        reportView?.showTab(recording.state.tab||'overview');
+        recording.restoreReport(el('liveReport'));
+      }else if(recording && view==='interview'){
+        const selected=pendingInterviewPersona||recording.state.interview||study.results[0].id;
+        pendingInterviewPersona=0;
+        reportView?.selectPersona(selected,'interview');
+      }else if(view==='interview'){reportView?.showTab('interview');if(pendingInterviewPersona){reportView?.selectPersona(pendingInterviewPersona,'interview');pendingInterviewPersona=0;}}else if(el('liveReport').querySelector('[data-report-tab="interview"]'))reportView?.showTab('records'); if (study.serverId && !running) { const owner = sessionEpoch, draftId = study.id; void currentReport().then(r => { if (!sameSession(owner, draftId)) return; study.results = r.results; persist(); renderReport(); }).catch(error => { if (sameSession(owner, draftId)) notice(message(error), true); }); } }
     lockInputs();
     if(blocked?.focus){const target=document.getElementById(blocked.focus);target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});}
     if (landingAnchor) el(key).scrollIntoView({ behavior: media.matches ? 'auto' : 'smooth', block: 'start' }); else if(!blocked?.focus)window.scrollTo(0,0);
@@ -1276,16 +1453,28 @@ export function mountMockup(root: HTMLElement) {
     if(button.hasAttribute('data-create-revision')){askRevision();return;}
     if(button.dataset.carryApply){applyCarry(button.dataset.carryApply);return;}
     if(button.dataset.openRevision){void task(()=>openStudy(undefined,Number(button.dataset.openRevision)));return;}
-    if(button.hasAttribute('data-open-web-sample')){
-      if(previewOriginal||running)return;
-      previewOriginal=structuredClone(study);study=webSampleStudy();
-      clearPlayback();visualPaused=false;syncInputs();renderRoster();renderRunControls();renderWorkflowContext();ingest(study.results,0);location.hash=button.hasAttribute('data-web-interview')?'#interview':button.hasAttribute('data-web-result')?'#report':'#run';return;
+    if (button.hasAttribute('data-marketlog-preview')) {
+      if(sampleContext){
+        window.history.replaceState(null,'','#product');
+        leaveSample();route();
+      }else if(user&&location.hash==='#product')void task(()=>openSample());
+      return;
     }
-    if(button.id==='exitRunPreview'||button.id==='exitReportPreview'){
-      if(!previewOriginal)return;
-      study=previewOriginal;previewOriginal=null;clearPlayback();syncInputs();renderRoster();renderRunControls();renderWorkflowContext();if(location.hash!=='#run')location.hash='#run';else route();return;
+    if(button.id==='cancelRun'){
+      const owner=sessionEpoch,id=study.id,run=study.runs?.act;
+      if(recording||!user||!run||study.status!=='running'||cancelRequestedRun===run)return;
+      cancelRequestedRun=run;
+      renderRunControls();
+      void api.cancelRun(run).then(()=>{
+        if(sameSession(owner,id))notice('취소를 요청했습니다. 진행 중인 행동이 끝나면 기록을 보존하고 멈춥니다.');
+      }).catch(error=>{
+        if(!sameSession(owner,id))return;
+        cancelRequestedRun=0;
+        renderRunControls();
+        notice(message(error),true);
+      });
+      return;
     }
-    if(button.id==='cancelRun'){const owner=sessionEpoch,id=study.id,run=study.runs?.act;if(!run||cancelRequestedRun===run)return;cancelRequestedRun=run;renderRunControls();void api.cancelRun(run).then(()=>{if(sameSession(owner,id))notice('취소를 요청했습니다. 진행 중인 행동이 끝나면 기록을 보존하고 멈춥니다.');}).catch(error=>{if(sameSession(owner,id)){cancelRequestedRun=0;renderRunControls();notice(message(error),true);}});return;}
     if (button.id === 'startRun') void task(execute);
     if (button.id === 'pauseBtn') { visualPaused = !visualPaused; button.textContent = visualPaused ? '화면 이어보기' : '화면 일시정지'; if (!visualPaused) play(); }
     if (button.id === 'applyScreens') { try { if (study.runs?.ask || study.runs?.act) throw new Error('실행한 테스트의 화면은 변경할 수 없습니다.'); const parsed = JSON.parse(input('screenJson').value); const screens = Array.isArray(parsed) ? parsed : parsed.screens; validateScreens(screens); setManualSource();study.screens = screens; study.results = []; if (!screens.some((s: Screen) => s.id === study.goal)) study.goal = screens.at(-1).id; persist(); syncInputs(); notice(`${screens.length}개 화면의 연결을 적용했습니다.`); } catch(error) { notice(message(error), true); } }
@@ -1306,6 +1495,20 @@ export function mountMockup(root: HTMLElement) {
       return;
     }
     const href = button.getAttribute('href');
+    if(button.id==='sourceReviewContinue'&&location.hash==='#source-review'&&features.unsaved()){
+      event.preventDefault();
+      if(features.busy())return;
+      const before=study;
+      void task(async()=>{
+        await features.saveSelection();
+        if(study!==before||location.hash!=='#source-review'||features.unsaved())return;
+        const issue=navigationIssue('panel');
+        if(issue){notice(issue.message,true);return;}
+        await ensureDraft();
+        if(study===before&&location.hash==='#source-review'){location.hash='#panel';notice('');}
+      });
+      return;
+    }
     if(href?.startsWith('#')&&button.closest('#workflowProgress')){
       const gate=sourceGate(href.slice(1));
       if(gate){
@@ -1347,12 +1550,22 @@ export function mountMockup(root: HTMLElement) {
     requireSession(owner,draftId);
     if(study.workflow?.source.url!==source.url)return;
     study.workflow.source.test_photo=result.test_photo;
+    photoPreview=image?{study:draftId,url:source.url,image}:undefined;
     renderScopeTestPhoto();
     persist();
     notice(result.test_photo?'테스트 사진을 준비했어요.':'테스트 사진을 제거했어요.');
   }
 
+
   function renderScopeTestPhoto(){
+    const thumb=root.querySelector<HTMLImageElement>('.studio-test-image');
+    if(thumb){
+      const current=photoPreview;
+      const src=recording?.testImage||(current&&current.study===study.id&&current.url===study.workflow?.source.url?current.image:'');
+      thumb.hidden=!src||!study.workflow?.source.test_photo;
+      if(src)thumb.src=src;
+      else thumb.removeAttribute('src');
+    }
     const photo=study.workflow?.source.test_photo;
     const status=root.querySelector('#scopeTestPhotoStatus');
     const remove=root.querySelector<HTMLElement>('[data-remove-test-photo]');
@@ -1390,7 +1603,12 @@ export function mountMockup(root: HTMLElement) {
         latitude.checkValidity()&&longitude.checkValidity()
         ?{latitude:latitude.valueAsNumber,longitude:longitude.valueAsNumber}:null;
     }
-    const priorities=document.getElementById('scopePriorities') as HTMLTextAreaElement|null;if(priorities)scope.priorities=priorities.value.split('\n').map(v=>v.trim()).filter(Boolean);
+    const priorities=document.getElementById('scopePriorities') as HTMLTextAreaElement|null;if(priorities){
+      // The API stores chosen features and free-form observations in one array.
+      const selected=study.workflow.source.site_map?.feature_review?.selected||[];
+      const notes=priorities.value.split('\n').map(v=>v.trim()).filter(Boolean);
+      scope.priorities=[...new Set([...selected,...notes])];
+    }
     const focus=document.getElementById('scopeFocus') as HTMLTextAreaElement|null;
     if(focus){scope.focus=focus.value.trim();scope.mode=scope.focus?'focused':'general';}
     const purpose=document.getElementById('scopePurpose') as HTMLInputElement|null;
@@ -1412,6 +1630,8 @@ export function mountMockup(root: HTMLElement) {
   function renderSourceRecognition(){
     if(sourceCheckKey!==study.id){sourceCheckKey=study.id;sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};}
     el('sourcePreview').innerHTML=sourceRecognitionMarkup(study,sourceCheck,sourceScreenId);
+    el('sourcePreview').dataset.viewport=study.workflow?.scope.viewport||'mobile';
+    el('resetConnection').hidden=hasExecution()||!!study.screens.length||!!study.workflow?.source.url;
     renderSourceDetails();
     el('sourceRecognition').setAttribute('aria-busy',String(sourceCheck.phase==='loading'));
     const disabled=sourceCheck.phase==='loading'||Boolean(study.runs?.act||study.runs?.ask);
@@ -1443,7 +1663,7 @@ export function mountMockup(root: HTMLElement) {
   function renderSourceDetails(){
     const detail=el('sourceDetails');
     if (!study.screens.length && !study.workflow?.source.preview && sourceCheck.phase === 'idle') {
-      detail.innerHTML=`<div class="sr-example"><div class="sr-example-head"><div><span class="sr-example-badge">화면 구성 예시</span><h2>연결한 화면을 이렇게 확인해요</h2><p>아직 연결된 화면이 없어 예시를 보여드리고 있어요. 화면을 연결하면 실제 수집 내용으로 바뀝니다.</p></div><a href="#product">화면 연결하기 →</a></div><div class="sr-example-body"><div class="sr-example-preview"><div class="sr-example-browser"><span></span><span></span><span></span><small>데스크톱 화면 예시</small></div><img src="${webSampleCapture}" alt="독서 기록 웹사이트의 예시 화면"></div><div class="sr-example-info"><span>미리보기</span><h3>시작 화면</h3><p>연결한 첫 화면의 모습과 메뉴, 이동할 수 있는 영역을 이곳에서 확인할 수 있어요.</p><div><span>홈</span><span>메뉴</span><span>시작하기</span></div><small>위 내용은 이해를 돕기 위한 예시이며 이 프로젝트에서 수집한 화면이 아닙니다.</small></div></div></div>`;
+      detail.innerHTML=`<div class="sr-example"><div class="sr-example-head"><div><span class="sr-example-badge">화면 구성 예시</span><h2>연결한 화면을 이렇게 확인해요</h2><p>아직 연결된 화면이 없어 예시를 보여드리고 있어요. 화면을 연결하면 실제 수집 내용으로 바뀝니다.</p></div><a href="#product">화면 연결하기 →</a></div><div class="sr-example-body"><div class="sr-example-preview"><div class="sr-example-browser"><span></span><span></span><span></span><small>마켓로그 · 모바일</small></div><img src="${marketLogStart}" alt="마켓로그 판매자 로그인 화면"></div><div class="sr-example-info"><span>미리보기</span><h3>시작 화면</h3><p>연결한 첫 화면의 모습과 메뉴, 이동할 수 있는 영역을 이곳에서 확인할 수 있어요.</p><div><span>판매자</span><span>로그인</span><span>회원가입</span></div><small>위 내용은 이해를 돕기 위한 예시이며 이 프로젝트에서 수집한 화면이 아닙니다.</small></div></div></div>`;
       detail.hidden=false;detail.setAttribute('aria-busy','false');return;
     }
     const source=study.workflow?.source;
@@ -1493,7 +1713,11 @@ export function mountMockup(root: HTMLElement) {
   function syncWorkflow(){
     const source=study.workflow?.source;
     const webUrl=source?.kind==='web'?source.url||'':'';
-    if(user&&sourceCredentialsStudy!==study.id){
+    if(recording){
+      input('sourceLoginUser').value='';input('sourceLoginPass').value='';
+      sourceCredentialsStudy='';sourceCredentialsUrl='';
+      setSourceUrl(webUrl);
+    }else if(user&&sourceCredentialsStudy!==study.id){
       if(sourceCredentialsStudy)clearSourceCredentials();
       sourceCredentialsStudy=study.id;
       setSourceUrl(webUrl);
@@ -1506,7 +1730,7 @@ export function mountMockup(root: HTMLElement) {
     input('editorFigmaUrl').value=figmaUrl;
     syncSourceViewport();
     renderSourceRecognition();
-    el('workflowScope').innerHTML=scopeMarkup(study);
+    el('workflowScope').innerHTML=scopeMarkup(study);renderScopeTestPhoto();
     const kind=source?.kind;
     switchSource(kind==='figma'||(kind==='manual'&&study.screens.length>0)?'figma':'web');
     renderOverview();renderBrowserEvidence();
@@ -1516,22 +1740,22 @@ export function mountMockup(root: HTMLElement) {
     const state=audienceBuilder.state(),locked=hasExecution();
     const page=panelViews.includes(location.hash.slice(1))?location.hash.slice(1):'panel';
     const pageInfo:Record<string,{title:string;description:string;eyebrow:string;back:string;backLabel:string;next:string}>={
-      panel:{title:'어떤 사용자의 경험을 살펴볼까요?',description:'누가 어떤 상황에서 서비스를 쓰는지 적어 주세요.',eyebrow:'03 / YOUR AUDIENCE',back:'source-review',backLabel:'화면 확인',next:'참여 구성'},
-      personas:{title:'이번 테스트에 어떤 시선을 모을까요?',description:'참여 조건과 인원을 정하면 구성을 추천해요. 확인한 뒤 필요한 사람만 교체하세요.',eyebrow:'04 / BUILD YOUR GROUP',back:'panel',backLabel:'사용자 설명',next:'탐색 범위'},
-      scope:{title:'어디까지 살펴볼까요?',description:browserSource(study)?'주요 화면을 둘러보거나 한 가지 흐름을 확인할 수 있어요.':'확인할 흐름과 목표 화면을 살펴보세요.',eyebrow:'05 / EXPLORATION SCOPE',back:'personas',backLabel:'참여 구성',next:'실행'},
+      panel:{title:'누구의 경험을 살펴볼까요?',description:'테스트할 사용자와 사용 상황을 알려주세요.',eyebrow:'03 / YOUR AUDIENCE',back:'source-review',backLabel:'기능 확인',next:'참여 구성'},
+      personas:{title:'어떤 페르소나가 참여할까요?',description:'조건을 바꾸고 다시 추천받거나, 한 명씩 교체할 수 있어요.',eyebrow:'04 / BUILD YOUR GROUP',back:'panel',backLabel:'대상 사용자',next:'탐색 설정'},
+      scope:{title:'어떻게 탐색할까요?',description:browserSource(study)?'페르소나의 탐색 방식과 테스트 환경을 설정하세요.':'확인할 흐름과 목표 화면을 살펴보세요.',eyebrow:'05 / EXPLORATION SCOPE',back:'personas',backLabel:'참여 구성',next:'최종 확인'},
     };const info=pageInfo[page];
     el('panelPageTitle').textContent=info.title;el('panelPageDescription').textContent=info.description;el('panelPageEyebrow').textContent=info.eyebrow;
     el<HTMLAnchorElement>('panelBackLink').href='#'+info.back;el('panelBackLink').textContent='← 이전 · '+info.backLabel;
     el('audienceBuilder').hidden=page==='scope';audienceBuilder.showPage(page==='personas'?'personas':'people');el('workflowScope').hidden=page!=='scope';
-    el('panelActionSelection').textContent=page==='panel'?'3 대상 사용자':page==='personas'?`4 참여 구성 ${state.selected}명`:'5 탐색 범위';
-    el('panelActionState').textContent=panelContinuing||state.saving?'설정을 저장하고 있어요.':locked?'실행한 회차의 설정입니다.':page==='panel'?'작성한 설명은 이전 화면으로 이동해도 유지돼요.':page==='personas'?state.loading?'조건과 구성을 확인하고 있어요.':!state.selected?'참여 조건과 인원을 정하고 구성을 추천받으세요.':state.dirty?'선택한 구성을 저장하고 다음으로 이동합니다.':'선택한 페르소나로 탐색 범위를 설정하세요.':!panelScopeReady()?'선택한 탐색 방식과 핵심 확인 항목을 확인해 주세요.':'탐색 범위를 지정하고 실행 화면으로 이동합니다.';
+    el('panelActionSelection').textContent=page==='panel'?'3 대상 사용자':page==='personas'?`4 참여 구성 ${state.selected}명`:'5 탐색 설정';
+    el('panelActionState').textContent=panelContinuing||state.saving?'설정을 저장하고 있어요.':locked?'실행한 회차의 설정입니다.':page==='panel'?'작성한 설명은 이전 화면으로 이동해도 유지돼요.':page==='personas'?state.loading?'조건과 구성을 확인하고 있어요.':!state.selected?'참여 조건과 인원을 정하고 구성을 추천받으세요.':state.dirty?'선택한 구성을 저장하고 다음으로 이동합니다.':'선택한 페르소나로 탐색 방식을 설정하세요.':!panelScopeReady()?'선택한 탐색 방식과 핵심 확인 항목을 확인해 주세요.':'탐색 범위를 지정하고 실행 화면으로 이동합니다.';
     const button=el<HTMLButtonElement>('panelContinue');button.disabled=panelContinuing||state.saving||(page==='personas'&&state.loading);
-    button.textContent=panelContinuing||state.saving?'저장 중…':page==='scope'&&!locked?'실행 전 확인 →':'다음 · '+info.next+' →';renderRunControls();renderCarryOffer();
+    button.textContent=panelContinuing||state.saving?'저장 중…':info.next+' →';renderRunControls();renderCarryOffer();
   }
   /* 수정 회차는 새 앱·웹처럼 비어 있게 시작한다. 이전 회차에 적어 둔 내용은 버튼을 눌러야만 가져온다 */
-  let carrySource:{key:string;prev?:{revision:number;scope:WorkflowScope}}|undefined;
+  let carrySource:{key:string;prev?:{revision:number;scope:WorkflowScope;url?:string}}|undefined;
   const carryKey=()=>`${sessionEpoch}:${study.id}`;
-  const scopeHasContent=(s:WorkflowScope)=>Boolean(s.focus||s.priorities?.length||s.scenario||s.goal_url||s.goal_text||s.mode==='focused');
+  const scopeHasContent=(s:WorkflowScope)=>Boolean(s.focus||s.scenario||s.goal_url||s.goal_text||s.mode==='focused');
   async function loadCarry(){
     const rev=study.workflow?.revision||1,key=carryKey();
     if(!study.serverId||rev<2||hasExecution()||!capabilities?.workflow_ready){carrySource=undefined;renderCarryOffer();return;}
@@ -1540,13 +1764,41 @@ export function mountMockup(root: HTMLElement) {
     try{
       const list=await api.getRevisions(study.serverId);
       const prev=[...list].filter(r=>r.revision<rev).sort((a,b)=>b.revision-a.revision)[0];
-      if(prev&&carryKey()===key){const flow=await api.getWorkflow(prev.study_id,false);if(carryKey()===key)carrySource={key,prev:{revision:prev.revision,scope:flow.scope}};}
-    }catch{/* 이전 내용을 읽지 못해도 새로 입력할 수 있다 */}
+      if(prev&&carryKey()===key){
+        const flow=await api.getWorkflow(prev.study_id,false);
+        const tracked=new Set(flow.source?.site_map?.feature_review?.selected);
+        let scope={...flow.scope,priorities:(flow.scope.priorities||[]).filter(item=>!tracked.has(item))};
+        let url=flow.source?.kind==='web'?flow.source.url:undefined;
+        if(isMarketLog(prev.study_id)||flow.source?.saved_sample==='marketlog'){
+          const saved=await (await import('./MarketLogSample')).marketLogRecord();
+          const original=saved.workflow;
+          if(original){
+            // Use library IDs resolved on this server, never IDs from the recorded run.
+            const audience={...(flow.scope.audience??emptyAudience()),description:original.scope.audience?.description||'',context:original.scope.audience?.context||''};
+            scope={...scope,focus:original.scope.focus,audience};
+            if(capabilities?.local_tools_enabled&&original.source.url?.startsWith('/rehearsal.html?')){
+              url=new URL(original.source.url,'http://localhost:3000').href;
+            }
+          }
+        }
+        if(carryKey()===key)carrySource={key,prev:{revision:prev.revision,scope,url}};
+      }
+    }catch{if(carryKey()===key)carrySource=undefined;}
     renderCarryOffer();
   }
   function renderCarryOffer(){
     const box=document.getElementById('carryOffer');if(!box)return;
     const page=location.hash.slice(1),prev=carrySource?.key===carryKey()?carrySource.prev:undefined;
+    const connection=el('carryConnection');
+    const reuseAddress=page==='product'&&!!prev?.url&&!hasExecution()&&!study.workflow?.source.url&&!study.screens.length;
+    connection.hidden=!reuseAddress;
+    sampleButton.closest<HTMLElement>('.wf-sample')!.hidden=reuseAddress;
+    if(reuseAddress){
+      connection.querySelector('span')!.textContent=prev.revision+'회차 시작 주소';
+      const button=connection.querySelector('button')!;
+      button.disabled=!!input('sourceUrl').value.trim();
+      button.textContent=input('sourceUrl').value===prev.url?'입력 완료':'이전 주소 그대로 입력';
+    }
     const reuseLocation=root.querySelector<HTMLButtonElement>('[data-carry-apply="location"]');
     const history=root.querySelector<HTMLElement>('#scopeLocationHistory');
     if(reuseLocation&&history){
@@ -1558,13 +1810,28 @@ export function mountMockup(root: HTMLElement) {
       history.textContent=matches?`R${prev!.revision}과 동일`:'';
     }
     const a=prev?.scope.audience,cur=study.audienceDraft||study.workflow?.scope.audience;
-    const show=Boolean(prev)&&panelViews.includes(page)&&!hasExecution()&&(page==='panel'?Boolean(a?.description?.trim()||a?.context?.trim())&&!cur?.description?.trim()&&!cur?.context?.trim():page==='personas'?Boolean(a?.entry_ids?.length)&&!(cur?.entry_ids?.length||study.personas.length):scopeHasContent(prev!.scope)&&!scopeHasContent(study.workflow?.scope||defaultScope()));
-    box.hidden=!show;
-    box.innerHTML=show?`<span>R${prev!.revision}에 적어 둔 내용이 있어요.</span><button type="button" class="btn" data-carry-apply="${page}">이전 회차 내용 가져오기</button>`:'';
+    const current=study.workflow?.scope;
+    const selected=new Set(study.workflow?.source.site_map?.feature_review?.selected);
+    const notes=current?.priorities?.filter(name=>!selected.has(name));
+    const offer=page==='panel'&&(a?.description?.trim()||a?.context?.trim())&&!cur?.description?.trim()&&!cur?.context?.trim()
+      ?'대상 사용자와 사용 상황'
+      :page==='personas'&&a?.entry_ids?.length&&!cur?.entry_ids?.length&&!study.personas.length
+      ?'참여 구성 '+a.entry_ids.length+'명'
+      :page==='scope'&&prev&&(scopeHasContent(prev.scope)||prev.scope.priorities?.length)&&!notes?.length&&(!current||!scopeHasContent(current))
+      ?'탐색 설정':'';
+    box.hidden=!offer||!prev||hasExecution();
+    box.innerHTML=box.hidden?'':`<span>${prev!.revision}회차 · ${offer}</span><button type="button" class="btn" data-carry-apply="${page}">이전 회차 그대로 입력</button>`;
   }
   function applyCarry(part:string){
     const prev=carrySource?.key===carryKey()?carrySource.prev:undefined;
     if(!prev||hasExecution())return;
+    if(part==='product'){
+      if(location.hash!=='#product'||!prev.url||input('sourceUrl').value.trim())return;
+      setSourceUrl(prev.url);
+      renderCarryOffer();
+      input('sourceUrl').focus({preventScroll:true});
+      return;
+    }
     const locationValue=study.workflow?.source.test_location_allowed?prev.scope.test_location:null;
     if(part==='location'){
       if(!locationValue||location.hash!=='#scope')return;
@@ -1584,14 +1851,18 @@ export function mountMockup(root: HTMLElement) {
       if(locationValue&&!study.workflow.scope.test_location&&!root.querySelector<HTMLInputElement>('#scopeLocationEnabled')?.checked){
         study.workflow.scope.test_location={...locationValue};
       }
-      Object.assign(study.workflow.scope,{mode:p.mode,exploration:p.exploration,priorities:[...(p.priorities||[])],focus:p.focus||'',goal_url:p.goal_url||'',goal_text:p.goal_text||'',scenario:p.scenario||''});
-      persist();el('workflowScope').innerHTML=scopeMarkup(study);
+      const selected=study.workflow.source.site_map?.feature_review?.selected||[];
+      const priorities=[...new Set([...selected,...(study.workflow.scope.priorities||[]),...(p.priorities||[])])];
+      Object.assign(study.workflow.scope,{mode:p.mode,exploration:p.exploration,priorities,focus:p.focus||'',goal_url:p.goal_url||'',goal_text:p.goal_text||'',scenario:p.scenario||''});
+      persist();el('workflowScope').innerHTML=scopeMarkup(study);renderScopeTestPhoto();
+      const advanced=root.querySelector<HTMLDetailsElement>('#scopeAdvancedSettings');
+      if(advanced&&p.focus)advanced.open=true;
     }
     renderPanelNavigation();notice(`R${prev.revision}의 내용을 가져왔어요. 필요하면 고쳐 쓰세요.`);
   }
   async function continuePanel(){
     if(busy||panelContinuing)return;const from=location.hash;
-    if(hasExecution()){location.hash=from==='#panel'?'#personas':from==='#personas'?'#scope':'#run';return;}
+    if(hasExecution()){location.hash=from==='#panel'?'#personas':from==='#personas'?'#scope':recording?'#review':'#run';return;}
     if(from==='#panel'){if(audienceBuilder.validateDescription()){location.hash='#personas';notice('');}return;}
     panelContinuing=true;renderPanelNavigation();
     try{
@@ -1616,26 +1887,28 @@ export function mountMockup(root: HTMLElement) {
     }finally{panelContinuing=false;renderPanelNavigation();}
   }
   function renderWorkflowContext(){
-    const view=location.hash.slice(1),executed=hasExecution(),setup=!executed&&setupViews.includes(view);
+    const view=location.hash.slice(1),executed=hasExecution(),setup=!!recording&&view==='review'||(!executed||!!recording&&view!=='run')&&setupViews.includes(view);
     const source=study.workflow?.source;
     const resizeSavedHtml=source?.kind==='html'&&sourceNeedsReconnect(study);
     el('recaptureBox').hidden=executed||!(source?.needs_reconnect||resizeSavedHtml);
     el('stepper').hidden=false; // 실행 전에도 같은 메뉴를 보여 주고, 아직 못 가는 곳은 잠금으로 표시한다
-    { const carry=el('carryNote'),revisionNo=study.workflow?.revision||1; carry.hidden=executed||!setupViews.includes(view)||revisionNo<2||Boolean(study.workflow?.source.needs_reconnect); carry.textContent=`R${revisionNo} · 수정 회차`; }
     const state=executionState(study),settings=['product','source-review','proto','panel','personas','scope'];
     for(const a of root.querySelectorAll<HTMLAnchorElement>('#stepper a')){
       const destination=a.hash.slice(1),issue=navigationIssue(destination),badge=a.querySelector<HTMLElement>('[data-stage-status]');
       a.hidden=false;a.setAttribute('aria-disabled',String(Boolean(issue)));if(issue)a.title=issue.message;else a.removeAttribute('title');
-      const active=destination==='product'?settings.includes(view):destination===view||destination==='report'&&['overview','compare'].includes(view);
+      const active=destination==='product'?settings.includes(view)||setup&&(view==='run'||view==='review'):destination===view&&!setup||destination==='report'&&['overview','compare'].includes(view);
       a.classList.toggle('is-current',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
       if(badge)badge.textContent=destination==='product'?executed?'확인':'':destination==='run'?state.phase==='running'?'진행 중':state.final?'종료':state.partial?'중단':issue?'잠금':'':destination==='report'?state.partial?'부분 기록':issue?'잠금':state.final?'완료':'':issue?'잠금':'';
     }
     root.querySelector<HTMLElement>('.wf-sidebar-settings')!.hidden=true;
-    el('newConnectedStudy').hidden=!executed;el<HTMLButtonElement>('newConnectedStudy').disabled=!study.serverId||state.phase==='running'||state.phase==='checking';
+    const hasNewRound=sampleContext&&serverStudies.some(s=>s.root_study_id===sampleContext?.id&&(s.revision||1)>1);
+    const revise=el<HTMLButtonElement>('newConnectedStudy');
+    revise.hidden=!executed||Boolean(recording&&(!sampleContext||hasNewRound));
+    revise.disabled=(!study.serverId&&!sampleContext)||state.phase==='running'||state.phase==='checking';
     root.querySelector<HTMLElement>('.studio-test-label')!.textContent='현재 테스트';
     for(const a of root.querySelectorAll<HTMLAnchorElement>('#v-report .report-document-actions a[href="#interview"]')){a.setAttribute('aria-disabled',String(!state.canInterview));if(!state.canInterview)a.title='종료 기록이 있는 페르소나가 있어야 인터뷰를 열 수 있어요.';else a.removeAttribute('title');}
     el('workflowProgress').hidden=!setup;
-    el('workflowProgress').innerHTML=[['product','화면 연결'],['source-review','화면 확인'],['panel','대상 사용자'],['personas','참여 구성'],['scope','탐색 범위'],['run','실행']].map(([id,label],i,all)=>{const current=all.findIndex(([x])=>x===view||x==='product'&&view==='proto'),done=current>=0&&i<current;return `<a href="#${id}" class="${done?'done':''}" ${i===current?'aria-current="step"':''}><b aria-hidden="true">${done?'✓':i+1}</b><span>${label}</span></a>`;}).join('');
+    el('workflowProgress').innerHTML=[['product','화면 연결'],['source-review','기능 확인'],['panel','대상 사용자'],['personas','참여 구성'],['scope','탐색 설정'],[recording?'review':'run','최종 확인']].map(([id,label],i,all)=>{const current=all.findIndex(([x])=>x===view||x==='product'&&view==='proto'),done=current>=0&&i<current;return `<a href="#${id}" class="${done?'done':''}" ${i===current?'aria-current="step"':''}><b aria-hidden="true">${done?'✓':i+1}</b><span>${label}</span></a>`;}).join('');
     for(const a of root.querySelectorAll<HTMLAnchorElement>('#workflowProgress a')){
       const gate=sourceGate(a.hash.slice(1));
       if(gate){a.setAttribute('aria-disabled','true');a.title=gate.message;}
@@ -1644,15 +1917,16 @@ export function mountMockup(root: HTMLElement) {
     root.querySelectorAll<HTMLAnchorElement>('#v-product [data-step-next],#v-proto [data-step-next]').forEach(a=>{
       a.href='#source-review';
       a.setAttribute('aria-disabled',String(Boolean(connectIssue)));
-      a.textContent='다음 · 화면 확인 →';
+      a.textContent='다음 · 기능 확인 →';
     });
     el('sourceContinueHint').textContent=executed?'실행 당시 연결한 화면입니다.':connectIssue?.message||
-      (study.workflow?.source.exploration?.status==='ready'?'화면 확인으로 이동하면 수집을 시작해요.':'다음 단계에서 연결한 화면을 확인하세요.');
-    el('sourceReviewContinue').setAttribute('aria-disabled',String(Boolean(reviewIssue)));
-    el('sourceReviewContinueHint').textContent=executed?'실행 당시 탐색 자료입니다.':reviewIssue?.message||'';
+      (study.workflow?.source.exploration?.status==='ready'?'기능 확인으로 이동하면 수집을 시작해요.':'다음 단계에서 연결한 화면을 확인하세요.');
+    el('sourceReviewContinue').setAttribute('aria-disabled',String(Boolean(reviewIssue&&reviewIssue.focus!=='sourceReviewContinue')));
+    el('sourceReviewContinueHint').textContent=recording?'로그인 전후 수집 화면과 기존 실행 기록을 함께 표시해요.':executed?'실행 당시 탐색 자료입니다.':reviewIssue?.message||'';
     renderPanelNavigation();
     el('v-run').classList.toggle('wf-browser-mode',browserSource(study));
     el('v-run').classList.toggle('wf-no-execution',!executed);
+    el('v-run').classList.toggle('studio-preview-confirm',view==='review');
     el('pauseBtn').hidden=browserSource(study)||!hasActRecords();
   }
   function renderOverview(){el('workflowOverview').innerHTML=overviewMarkup(study,revisions);}
@@ -1694,7 +1968,7 @@ export function mountMockup(root: HTMLElement) {
     study.evidence=[...new Map([...(study.evidence||[]),...items].map(e=>[e.id,e])).values()].sort((a,b)=>a.id-b.id);mergeEvidenceScreens(study);renderBrowserEvidence();
   }
   function renderBrowserEvidence(selected?:number){
-    liveStage.update(study,selected);
+    liveStage.update(study,selected??recording?.state.evidence);
     if(browserSource(study))for(const record of study.evidence||[]){
       const key=`evidence:${study.runs?.act}:${record.id}`;if(seen.has(key))continue;seen.add(key);
       const p=study.personas.find(p=>p.id===record.persona_id);
@@ -1820,7 +2094,7 @@ export function mountMockup(root: HTMLElement) {
     }
   }
 
-  async function connectSource(kind:'web'|'sample'|'recapture'){
+  async function connectSource(kind:'web'|'recapture'){
     const owner=sessionEpoch,id=study.id;
     if(study.runs?.act||study.runs?.ask)throw new Error('수정 회차를 만든 뒤 연결하세요.');
     sourceCheckKey=study.id;sourceCheck={phase:'loading'};renderSourceRecognition();
@@ -1849,9 +2123,6 @@ export function mountMockup(root: HTMLElement) {
           requireSession(owner,id);
         }
         result=await api.recaptureSource(server);
-      }else if(kind==='sample'){
-        const sample=sampleSitePayload();
-        result=await api.connectHtml(server,sample.files,sample.entry,viewport,productKind);
       }else{
         result=await api.connectWeb(server,url,viewport,productKind,login);
       }
@@ -1860,11 +2131,10 @@ export function mountMockup(root: HTMLElement) {
         throw new Error('로그인 후 화면을 확인하지 못했어요. 테스트 계정을 확인하고 다시 연결해 주세요.');
       }
       requireSession(owner,id);
-      if(kind==='sample')clearSourceCredentials();
       study.workflow=result;study.screens=result.screens;study.evidence=[];study.task=result.scope.scenario||'주요 화면을 살펴보세요.';study.goal='__browser_goal__';study.status='draft';
       if(kind==='web')saveSourceCredentials();
       fillProductFromScreens();if(!study.product.features.length)study.product.features=[study.task];
-      sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice('시작 화면이 연결됐어요. 화면 확인으로 이동하면 수집을 시작해요.');
+      sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice('시작 화면이 연결됐어요. 기능 확인으로 이동하면 수집을 시작해요.');
     }catch(error){if(sameSession(owner,id)){sourceCheck={phase:'error',error:message(error)};renderSourceRecognition();}throw error;}
   }
 
@@ -1909,7 +2179,7 @@ export function mountMockup(root: HTMLElement) {
         previousSource?.test_photo_allowed!==saved.source.test_photo_allowed||
         (previousScope?.test_location===undefined&&saved.scope.test_location)
       )){
-        el('workflowScope').innerHTML=scopeMarkup(study);
+        el('workflowScope').innerHTML=scopeMarkup(study);renderScopeTestPhoto();
       }
       renderScopeTestPhoto();
       if(reconnected||!study.screens.length)study.screens=[saved.source.observed_screen!];
@@ -1979,7 +2249,7 @@ export function mountMockup(root: HTMLElement) {
   async function loadComparison(){
     if(!study.serverId||!capabilities?.workflow_ready){el('comparisonResult').textContent='서버에 저장된 두 회차가 있어야 비교할 수 있습니다.';return;}
     await loadRevisions();
-    const options=revisions.filter(r=>r.runs.some(x=>x.mode==='act'&&x.status==='done'));
+    const options=revisions.filter(r=>isMarketLog(r.study_id)||r.runs.some(x=>x.mode==='act'&&x.status==='done'));
     if(options.length<2){el('comparisonControls').innerHTML='';el('comparisonResult').textContent='완료된 실행이 있는 두 회차를 선택하면 비교할 수 있습니다.';return;}
     const select=(id:string,index:number)=>`<label>${id==='compareBefore'?'이전 회차':'이후 회차'}<select class="select" id="${id}">${options.map((r,i)=>`<option value="${r.study_id}" ${i===index?'selected':''}>${r.revision}차 · ${escape(r.name)}</option>`).join('')}</select></label>`;
     const current=options.findIndex(r=>r.study_id===study.serverId);
@@ -1992,7 +2262,9 @@ export function mountMockup(root: HTMLElement) {
     const before=Number(input('compareBefore').value),after=Number(input('compareAfter').value);
     if(before===after){el('comparisonResult').textContent='서로 다른 회차를 선택하세요.';return;}
     el('comparisonResult').textContent='각 회차의 기록과 조건을 불러오고 있습니다.';
-    const load=async(sid:number)=>{const [detail,report,workflow]=await Promise.all([api.getStudy(sid),api.getReport(sid),api.getWorkflow(sid,false)]);const s=newStudy();s.serverId=sid;s.workflow=workflow;s.task=detail.task?.description||'';s.goal=detail.task?.goal_screen_id||'';s.product.description=detail.product?.description||'';s.screens=detail.prototype?.screens||[];s.personas=detail.personas;s.results=report.results;s.runMeta=report.meta??null;s.heuristic=report.heuristic??null;s.prescriptions=report.prescriptions??[];s.runs={act:report.act_run_id||undefined};if(s.runs.act){s.evidence=await api.getEvidence(s.runs.act);mergeEvidenceScreens(s);}return s;};
+    const load=async(sid:number)=>{
+      if(isMarketLog(sid))return (await import('./MarketLogSample')).marketLogRecord();
+      const [detail,report,workflow]=await Promise.all([api.getStudy(sid),api.getReport(sid),api.getWorkflow(sid,false)]);const s=newStudy();s.serverId=sid;s.workflow=workflow;s.task=detail.task?.description||'';s.goal=detail.task?.goal_screen_id||'';s.product.description=detail.product?.description||'';s.screens=detail.prototype?.screens||[];s.personas=detail.personas;s.results=report.results;s.runMeta=report.meta??null;s.heuristic=report.heuristic??null;s.prescriptions=report.prescriptions??[];s.runs={act:report.act_run_id||undefined};if(s.runs.act){s.evidence=await api.getEvidence(s.runs.act);mergeEvidenceScreens(s);}return s;};
     try{const [a,b]=await Promise.all([load(before),load(after)]);requireSession(owner,id);if(request===comparisonRequest)el('comparisonResult').innerHTML=comparisonMarkup(a,b);}
     catch(error){if(sameSession(owner,id)&&request===comparisonRequest)el('comparisonResult').textContent=message(error);}
   }
@@ -2038,9 +2310,21 @@ export function mountMockup(root: HTMLElement) {
     }
     if(target.id==='closeSourceCapture'){el<HTMLDialogElement>('sourceCaptureDialog').close();el<HTMLImageElement>('sourceCaptureImage').removeAttribute('src');return;}
     if(target.dataset.sourceTab==='web'||target.dataset.sourceTab==='figma')switchSource(target.dataset.sourceTab);
-    if(target.id==='connectSample'){const d=input('pdesc');if(!d.value.trim()){d.value=SAMPLE_SITE.description;readInputs();}void task(()=>connectSource('sample'));}
     if(target.id==='newTestNoteReuse'){const box=input('newTestNote');box.value=target.dataset.note||'';box.focus();return;}
     if(target.id==='recaptureSource')void task(()=>connectSource('recapture'));
+    if(target.id==='resetConnection'&&!hasExecution()&&!study.screens.length&&!study.workflow?.source.url){
+      clearSourceCredentials();
+      setSourceUrl('');
+      input('sourceFigmaUrl').value='';
+      if(study.workflow)study.workflow.scope.viewport=DEFAULT_SOURCE_VIEWPORT;
+      syncSourceViewport();
+      switchSource('web');
+      sourceCheck={phase:'idle'};
+      renderSourceRecognition();
+      readInputs();persist();
+      input('sourceUrl').focus({preventScroll:true});
+      return;
+    }
     if(target.id==='connectWeb')void task(()=>connectSource('web'));
     if(target.dataset.browserEvidence)renderBrowserEvidence(Number(target.dataset.browserEvidence));
     if(target.id==='compareRounds')void task(compareRounds);
@@ -2055,6 +2339,7 @@ export function mountMockup(root: HTMLElement) {
     }
   });
   input('sourceUrl').addEventListener('input',()=>{
+    renderCarryOffer();
     if(sourceCredentialsUrl&&input('sourceUrl').value.trim()!==sourceCredentialsUrl)clearSourceCredentials();
     else saveSourceCredentials();
   });
@@ -2083,9 +2368,11 @@ export function mountMockup(root: HTMLElement) {
   const sessionExpired = () => { restoreCounter++; authBusy=false;updateAuthBusy(); setUser(null); authChecked = true; location.hash = '#login'; route(); authError('로그인이 만료되었습니다. 다시 로그인해 주세요.'); };
   const sessionSync = (event: StorageEvent) => { if (event.key === STORAGE_PREFIX + ':auth-sync') void restoreSession();else if(user&&event.key===KEY+':management-sync'&&!busy)void probe(); };
   const focusSession = () => { void restoreSession(true); };
-  window.addEventListener('personalab:session-expired', sessionExpired);
-  window.addEventListener('storage', sessionSync);
-  window.addEventListener('focus', focusSession);
+  if(!recording){
+    window.addEventListener('personalab:session-expired', sessionExpired);
+    window.addEventListener('storage', sessionSync);
+    window.addEventListener('focus', focusSession);
+  }
   const screenEditor = mountScreenEditor(el('screenEditor'), () => ({screens:study.screens,locked:Boolean(study.runs?.ask || study.runs?.act)}), screens => {
     setManualSource();study.screens = screens; study.results = []; study.status = study.personas.length?'ready':'draft';
     if (!screens.some(s => s.id === study.goal)) study.goal = screens.at(-1)!.id;
@@ -2115,6 +2402,14 @@ export function mountMockup(root: HTMLElement) {
     });
   });
   const storedRunWatcher=setInterval(()=>{if(user&&!busy&&!running&&!runRefreshPaused&&study.runs?.act&&(!study.execution||study.status==='running')&&['run','report','interview'].includes(location.hash.slice(1)))void task(refreshStoredRun);},1800);
-  syncInputs(); lockInputs(); route(); void restoreSession();
+  if(recording){
+    recording.bind(root);
+    recording.route();
+    root.classList.add('studio-recording');
+    root.querySelectorAll<HTMLElement>('.studio-account,[data-studio-sidebar-toggle],.wf-sample').forEach(node=>node.style.setProperty('display','none','important'));
+    root.querySelector<HTMLElement>('#v-source-review .qdesc')!.textContent='기능을 선택하면 수집한 화면이나 실행 당시의 장면을 볼 수 있어요.';
+  }
+  syncInputs(); lockInputs(); route();
+  if(!recording)void restoreSession();
   return () => { liveStage.dispose();clearInterval(storedRunWatcher);clearInterval(explorationWatcher); audienceBuilder.dispose();workspaceManager.dispose();workspaceSidebar.dispose(); root.removeEventListener('click', closeWorkspaceAccount); document.removeEventListener('keydown', workspaceKeys); reportView?.dispose(); disposePeople(); disposeMarketing(); disposeDemo(); screenEditor.dispose(); restoreCounter++; sessionEpoch++; user = null; clearTimeout(playTimer); visualQueue = []; cancelAnimationFrame(rotorFrame); resizeObserver.disconnect(); window.removeEventListener('hashchange', route); window.removeEventListener('personalab:session-expired', sessionExpired); window.removeEventListener('storage', sessionSync); window.removeEventListener('focus', focusSession); };
 }

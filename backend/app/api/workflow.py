@@ -87,6 +87,12 @@ async def get_workflow(
     session: AsyncSession = Depends(get_session),
 ):
     out = output(await repo.get(session, study.id), study.id)
+    if out.source.get("saved_sample") == "marketlog":
+        # Old sample registrations also resolve to the current local library.
+        entries = await repo.marketlog_panel(session)
+        if entries:
+            out.scope.audience.entry_ids = entries
+            out.scope.audience.requested_count = len(entries)
     return out if images else without_images(out)
 
 

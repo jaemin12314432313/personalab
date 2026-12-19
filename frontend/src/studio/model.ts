@@ -12,13 +12,14 @@ export interface ReviewEvidence {
   observation_index?:number|null; dimension?:string; severity?:string|null; element?:string|null;
 }
 export interface ReviewIssue {
+  related_context?:string;
   key: string; page: string; label: string; title: string; kind: string; principle: string;
   hypothesis: string; priority: '우선 수정'|'개선 권장'|'추가 검토'; basis: string;
   affected: number; exposed: number; evidence: ReviewEvidence[];
   area?:'UI'|'UX'|'UI·UX'|null; element?:string; support?:'reaction'|'behavior'|'check'|null;
   guideline?: RagGuidelineRef|null; guideline_note?: string;
   fix_status?:'accepted'|'withheld'|'unchecked'|'evidence_pending'|null;
-  fix?: {change: string; steps?: string[]; retest: string; reference?: RagGuidelineRef|null}|null;
+  fix?: {change: string; steps?: string[]; retest: string; reference?: RagGuidelineRef|null; reference_action?: string}|null;
 }
 export interface JourneyFinding {
   persona_id:number; turn:number; observation_index:number; later_turn:number;
@@ -30,7 +31,10 @@ export interface ReviewInsight {
 }
 export interface UXReview {
   pending_checks?: {page:string;label:string;title:string;reason:string;evidence:ReviewEvidence[]}[];
-  feature_checks?: {name:string;label:string;preflight:'screen'|'control'|'related'|'unknown';seen:number;acted:number}[];
+  feature_checks?: {name:string;label:string;preflight:'screen'|'control'|'related'|'unknown';seen:number;acted:number;
+    success?:string;confirmed?:number|null;
+    records?:{persona_id:number;state:'unseen'|'seen'|'attempted'|'confirmed';turn?:number;proof?:string}[];
+  }[];
   followup_checks?: {persona_id:number;exit_turn:number;actions:number;status:string;checks:string[];last_action:string}[];
   task_checks?: Record<string,number>;
   journey_counts?:{total?:number;checked?:number;retried?:number;recovered?:number};
@@ -74,8 +78,9 @@ export interface SnapshotAction {
   status:'form'|'pending'|'skipped'|'depth'|'failed'|'missing'|'popup'|'file'|'dialog'|'protected'|'duplicate'|'unchanged'|'confirmation'|'captured';
 }
 export interface FeatureReview {
+  recorded?:boolean;
   engine:'ai'|'rules'|'fallback';
-  items:{name:string;status:'screen'|'control'|'related'|'unknown';url:string|null;label:string;added:boolean;condition:string}[];
+  items:{name:string;status:'screen'|'control'|'related'|'unknown';url:string|null;label:string;added:boolean;condition:string;category?:string;description?:string;success?:string;requires?:string;origin?:'screen_rule'}[];
   selected:string[];last_request:string[];recheck_failed:boolean;
 }
 export interface SiteMap {feature_review?:FeatureReview;actions?:SnapshotAction[];pending_actions?:number;discovery_limited?:boolean;mode?:"snapshot";clicks?:number;time_limited?:boolean;collection_seconds?:number;pages:SitePage[];edges:{from:string;to:string;label:string}[];excluded_count:number;limit_reached:boolean;max_pages:number;max_discovered:number;scanned_at:string}
@@ -85,7 +90,7 @@ export interface PreflightTransition {from:string;to:string|null;action:string;p
 export interface SourcePreflight {navigation?:PreflightNavigation[];base_state_limit?:number;navigation_reserve?:number;states:PreflightState[];transitions:PreflightTransition[];skipped:{label:string;reason:string}[];attempts:number;clicks:number;input_fills:number;limited:boolean;status:"done"|"partial"|"unavailable";error?:string;max_states:number;max_attempts:number;max_depth:number;timeout_seconds:number;scanned_at:string}
 export interface ExplorationJob { mode?:"snapshot";id:string;status:'ready'|'queued'|'running'|'pausing'|'paused'|'limited'|'done'|'failed';phase:'pages'|'screens'|'complete';version:number;budget:{states:number;attempts:number;clicks:number;seconds:number;pages:number};elapsed_seconds:number;states:number;pending_actions:number;pages_found:number;pages_checked:number;pages_failed:number;attempts:number;clicks:number;reason?:string|null;error?:string|null;updated_at:string }
 export interface TestPhoto { name:string; mime:string; size:number }
-export interface WorkflowSource { session_expired?:boolean; test_controls_allowed?:boolean; test_location_allowed?:boolean; test_photo_allowed?:boolean; test_photo?:TestPhoto|null; needs_reconnect?:boolean; exploration?:ExplorationJob; preflight?:SourcePreflight; site_map?:SiteMap; observed_screen?:ObservedScreen;inspection?:SourceInspection; kind?: 'web'|'html'|'figma'|'manual'; url?: string; title?: string; entry?: string; preview?: string; entry_preview?: string; viewport?: string; suggestions?: {name:string;url:string}[]; restrictions?:string[] }
+export interface WorkflowSource { saved_sample?:string; session_expired?:boolean; test_controls_allowed?:boolean; test_location_allowed?:boolean; test_photo_allowed?:boolean; test_photo?:TestPhoto|null; needs_reconnect?:boolean; exploration?:ExplorationJob; preflight?:SourcePreflight; site_map?:SiteMap; observed_screen?:ObservedScreen;inspection?:SourceInspection; kind?: 'web'|'html'|'figma'|'manual'; url?: string; title?: string; entry?: string; preview?: string; entry_preview?: string; viewport?: string; suggestions?: {name:string;url:string}[]; restrictions?:string[] }
 export interface AudienceFilters {query:string;age_min:number|null;age_max:number|null;jobs:string[];regions:string[];digital:string[];traits?:Record<string,(string|number)[]>}
 export interface AudienceDefinition {description:string;context:string;filters:AudienceFilters;entry_ids:number[];requested_count?:number|null}
 export interface WorkflowScope { verify_after_exit?:boolean; round_note?:string; product_id?:string; test_title?:string; reviewed_exploration_id?:string; exploration?:"site"|"journey"|null; priorities?:string[]; max_turns?:number|null; product_kind?:'web'|'ios'|'android'; audience?:AudienceDefinition; mode:'general'|'focused'; focus:string; goal_url:string; goal_text:string; viewport:'desktop'|'mobile'; test_confirmation_text?:string; test_location?:{latitude:number;longitude:number}|null; scenario:string }

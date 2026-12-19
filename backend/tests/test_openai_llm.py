@@ -176,3 +176,65 @@ def test_refusal_is_not_parsed_as_a_persona_response(transport):
     with pytest.raises(llm.LLMError, match="응답하지 못"):
         llm.call_llm("rules", ["persona"], {"type": "object"})
     assert len(calls) == 1
+
+
+def test_reasoning_only_when_requested(transport):
+    calls, responses = transport
+    responses.append(success({"ok": True}))
+    llm.call_llm(
+        "rules",
+        ["persona"],
+        {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+        deliberate=True,
+    )
+    assert json.loads(calls[0].content)["reasoning"] == {"effort": "low"}
+
+
+def test_only_structured_final_message_is_parsed(transport):
+    calls, responses = transport
+    body = success({"ok": True}).json()
+    body["output"][0]["phase"] = "final_answer"
+    body["output"].insert(
+        0,
+        {
+            "type": "message",
+            "phase": "commentary",
+            "content": [{"type": "output_text", "text": "intermediate"}],
+        },
+    )
+    responses.append(httpx.Response(200, json=body))
+    assert llm.call_llm("rules", ["persona"], {"type": "object"}) == {"ok": True}
+    assert len(calls) == 1
+
+
+def test_invalid_action_json_reprompts_without_executing_or_disclosing_it(transport):
+    calls, responses = transport
+    bad = success({}).json()
+    bad["output"][0]["content"][0]["text"] = "private and incomplete"
+    responses.extend([httpx.Response(200, json=bad), success({"action": "scroll"})])
+    checked = []
+    result = llm.call_llm(
+        "rules",
+        ["persona"],
+        {"type": "object", "properties": {"action": {"type": "string"}}},
+        checked.append,
+        feedback_on_retry=True,
+    )
+    assert result == {"action": "scroll"} and checked == [result]
+    assert len(calls) == 2 and b"private" not in calls[1].content
+    assert json.loads(calls[1].content)["reasoning"]["effort"] == "low"
+
+
+def test_service_unavailable_respects_wait_and_retry_limit(transport, monkeypatch):
+    calls, responses = transport
+    sleeps = []
+    monkeypatch.setattr(llm.time, "sleep", sleeps.append)
+    responses.extend(
+        [
+            httpx.Response(503, json={}),
+            httpx.Response(503, headers={"Retry-After": "17"}, json={}),
+            success({"ok": True}),
+        ]
+    )
+    assert llm.call_llm("rules", ["screen"], {"type": "object"}) == {"ok": True}
+    assert sleeps == [4, 17] and len(calls) == 3

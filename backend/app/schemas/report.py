@@ -78,6 +78,7 @@ class PersonaResultOut(BaseModel):
 
 
 class ReviewEvidence(BaseModel):
+    generated_at: int | None = Field(default=None, exclude_if=lambda v: v is None)
     persona_id: int
     turn: int
     screen: str
@@ -94,6 +95,7 @@ class ReviewEvidence(BaseModel):
 
 
 class ReviewFix(BaseModel):
+    reference_action: str = Field(default="", exclude_if=lambda v: not v)
     change: str
     retest: str
     reference: "RagGuidelineRef | None" = None
@@ -102,6 +104,7 @@ class ReviewFix(BaseModel):
 
 
 class ReviewIssue(BaseModel):
+    related_context: str = Field(default="", exclude_if=lambda v: not v)
     key: str
     page: str
     label: str
@@ -179,6 +182,9 @@ class FeatureCheck(BaseModel):
     label: str
     seen: int
     acted: int
+    success: str = ""
+    confirmed: int | None = None
+    records: list[dict] = Field(default_factory=list)
 
 
 class FollowupCheck(BaseModel):
@@ -205,6 +211,8 @@ class UXReview(BaseModel):
     excluded_observations: list[str] = []
     audit: Literal["skipped", "ready", "partial", "failed"] = "skipped"
     audit_counts: dict[str, int] = {}
+    # 미반영 관찰 번호와 제한된 사유만 기록한다. 발언과 화면은 기존 원본에 둔다.
+    audit_omissions: dict[str, str] = Field(default_factory=dict, exclude_if=lambda v: not v)
     improvement: Literal["ready", "failed", "skipped"] = "skipped"
     corpus: str | None = None
     issues: list[ReviewIssue] = []
@@ -312,7 +320,7 @@ class HeuristicOut(BaseModel):
 
 
 class RagGuidelineRef(BaseModel):
-    """4대 한국형 UI·UX 표준(KRDS · 토스 · 당근 SEED · 라인 LDS)에서 검색된 개별 처방 근거."""
+    """디자인 및 사람과 AI의 상호작용 지침에서 검색된 개별 근거."""
 
     id: str
     source: str

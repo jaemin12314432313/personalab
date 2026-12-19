@@ -8,7 +8,27 @@ AI 페르소나 기반 UI·UX 탐색과 후속 인터뷰 플랫폼
 같은 페르소나와의 1대1 인터뷰로 그 이유를 더 살펴보는 서비스를 만듭니다.
 기본 방향은 전반 탐색이며, 특별히 확인하고 싶은 부분을 선택적으로 추가합니다.
 
-현재는 수동 화면·연결 등록과 기존 단일 흐름 실행 코드가 있으며, 전반 탐색·페르소나 보관함·후속 인터뷰는 구현 예정입니다. 기획 의견을 묻는 기존 Ask는 새 제품 흐름에서 제외할 대상입니다.
+## 마켓로그 샘플 바로 보기
+
+Node.js 22.12 이상을 준비하고 저장소 루트에서 실행하세요. 이 브랜치를 처음 받는 경우 `git clone --branch feat/studio-report-interviews https://github.com/jaemin12314432313/personalab.git`으로 내려받고 `cd personalab`을 실행하세요.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+[샘플 시작](http://127.0.0.1:5173/?sample=marketlog#product) · [실행 재생](http://127.0.0.1:5173/?sample=marketlog#run) · [테스트 리포트](http://127.0.0.1:5173/?sample=marketlog#report) · [기록 조회](http://127.0.0.1:5173/?sample=marketlog#interview)
+
+터미널에 다른 포트가 표시되면 링크의 5173을 해당 포트로 바꾸세요. 샘플은 로그인이나 API 키 없이 AI 페르소나 10명의 저장된 화면과 행동을 보여줍니다. 샘플에서 설정을 바꿔도 재생할 기록은 같습니다. [샘플 구성과 기록 기준](frontend/samples/README.md)
+
+## 새 테스트와 AI 인터뷰
+
+1. 아래 DB 명령으로 PostgreSQL을 먼저 시작하세요. 백엔드 설정에서 루트의 `.env.example`을 `.env`로 복사하고 DB 주소와 계정 정보를 맞추세요.
+2. 새 AI 실행을 원하면 `LLM_PROVIDER=openai`, `LLM_API_KEY`, `LLM_MODEL`, `AGENT_ENGINE=llm`을 설정하세요. 프로필·화면과 행동 기록을 모델에 보내도 되는 테스트에서만 `ALLOW_PERSONA_TRANSMISSION=true`로 설정하세요. 호출 비용은 해당 키 계정에 청구됩니다. 개인 키는 각 PC의 `.env`에만 보관하세요.
+3. 백엔드 설치, DB 마이그레이션, Chromium 설치와 기본 패널 가져오기를 마치고 프론트와 백엔드를 각각 실행하세요. [서버 상태](http://127.0.0.1:8000/capabilities)에서 `library_count`, `persona_transmission_allowed`, `interview_llm_ready`를 확인하세요.
+4. [워크스페이스](http://127.0.0.1:5173/)에서 로컬 계정을 만들고 테스트할 앱의 접속 가능한 URL을 연결하세요. 마켓로그를 새로 탐색하려면 마켓로그 앱 서버도 따로 필요합니다. 저장된 10명 샘플에는 실제 앱 서버와 로그인 계정이 포함되지 않습니다.
+5. 새 테스트를 완료한 뒤 페르소나를 선택하고 1대1 인터뷰에서 ‘AI와 대화’를 고르세요. 같은 실행의 프로필, 방문 기록, 최근 문답을 바탕으로 답변합니다. 기존 팀원의 로컬 DB와 개인 대화는 복사되지 않습니다.
 
 ---
 
@@ -37,8 +57,11 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-cp ../.env.example ../.env       # 값 채우기
+# 최초 설정 때만 .env.example을 복사하고 위 안내대로 값을 채우세요.
+# 기존 .env가 있다면 그대로 사용하세요.
+python -m playwright install chromium
 alembic upgrade head
+python scripts/import_persona_library.py --directory ../data/persona_engine/outputs --source-commit 9d64262608388f794abb765d8400ad1c34a2c71f
 uvicorn app.main:app --reload
 ```
 
@@ -46,7 +69,7 @@ uvicorn app.main:app --reload
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -62,19 +85,7 @@ docker run -d --name personalab-db \
 
 ### 받아서 처음 실행할 때 알아둘 것
 
-저장소에는 **코드와 화면만** 들어 있습니다. 아래는 올라가지 않으므로 각자 준비해야 합니다.
-
-| 준비물 | 이유 | 없으면 |
-| --- | --- | --- |
-| `.env` (`.env.example`을 복사해 채움) | API 키는 저장소에 올리지 않습니다 | AI 실행을 못 합니다. 규칙 기반(`AGENT_ENGINE=rule`)은 키 없이 됩니다 |
-| 페르소나 원본·패널 파일 (`data/raw/`, `panel_*.parquet`) | 용량과 이용 조건 때문에 제외됩니다. 팀에서 따로 받으세요 (가져오는 법은 `data/persona_engine/README.md`) | 페르소나 보관함이 비어 패널을 만들 수 없습니다. `/capabilities`의 `library_count`로 확인합니다 |
-| PostgreSQL + `alembic upgrade head` | 계정·테스트·실행 기록을 저장합니다 | 백엔드가 뜨지 않습니다 |
-| Playwright 크로미움 (`playwright install chromium`) | 실제 브라우저로 화면을 탐색합니다 | 웹·HTML 탐색 실행이 안 됩니다 |
-
-- 프론트만 띄우면 **랜딩과 공개 샘플 리포트**는 볼 수 있습니다(서버가 필요 없는 저장된 데모).
-- 로그인 후의 **리포트 지표·분포, 실행 화면**은 서버와 실행 기록이 있어야 보입니다.
-- 실제 AI 실행은 유료 호출입니다. 개발 중에는 페르소나 3~6명, 최대 6턴 안쪽으로 시험하세요.
-- 발견에 남기는 "수정 예정/보류/해당 없음" 결정은 **그 브라우저에만** 저장됩니다.
+기본 패널 4개 파일과 뷰어가 포함돼 있어 초기 400명을 가져올 수 있습니다. 추가로 구축한 로컬 패널은 별도로 준비하세요. 기본 패널을 교체했다면 가져오기 명령에 해당 데이터의 커밋 ID와 실제 인원수(`--expected-total`)를 지정하세요. AI 호출 없이 개발할 때는 `AGENT_ENGINE=rule`을 사용할 수 있습니다.
 
 ---
 

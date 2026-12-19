@@ -1,4 +1,4 @@
-"""공공·기업 UI·UX 가이드(KRDS 2025.08 · 토스 · 당근 SEED · 라인 LDS) 하이브리드 RAG 검색기.
+"""공공·기업 디자인 시스템과 사람·AI 상호작용 지침을 검색하는 하이브리드 RAG 검색기.
 
 외부 벡터DB나 네트워크 호출 없이 `app/data/uiux_rag_corpus.json`(2,552개 공식 처방 청크)을
 메모리 역색인(BM25 + 휴리스틱/이탈코드/화면 구조 신호 가중치 + 출처 다양성 재순위화)으로 검색한다.
@@ -13,8 +13,9 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
-from app.core.config import REVIEW_CANDIDATES, REVIEW_GUIDE_EXCERPT
+from app.core.config import GUIDE_POOL_FACTOR, REVIEW_CANDIDATES, REVIEW_GUIDE_EXCERPT
 from app.schemas.report import PersonaResultOut, RagGuidelineRef, RagPrescriptionOut
+from app.services import guide_matching
 
 CORPUS_PATH = Path(__file__).resolve().parents[1] / "data" / "uiux_rag_corpus.json"
 TOKEN_RE = re.compile(r"[가-힣]{2,}|[a-zA-Z0-9]{2,}")
@@ -80,10 +81,17 @@ def _tokenize(text: str) -> list[str]:
 
 def design_material(chunk: dict) -> bool:
     """가이드 원본은 보존하고 배포·연동 문서는 검색에서 제외한다."""
-    if chunk.get("source") == "toss" and "/design/" not in chunk.get("url", ""):
-        return False
+    if chunk.get("source") == "toss":
+        url = chunk.get("url", "")
+        if "/design/" not in url and not url.endswith("/8-writing-principles-of-toss"):
+            return False
+        if "/design/prepare/" in url or chunk.get("title", "").startswith(
+            ("디자인 도구", "토스 디자인 시스템 (TDS)")
+        ):
+            return False
     return not re.search(
-        r"\bSDK\b|\bAPI\b|콘솔 설정|설치 방법|개발 환경|출시 검수",
+        r"\bSDK\b|\bAPI\b|콘솔 설정|설치 방법|개발 환경|출시 검수|피그마|\bFigma\b|"
+        r"Publish 버튼|디자인 도구",
         chunk.get("title", "") + " " + chunk.get("content", ""),
         re.I,
     )
@@ -175,7 +183,9 @@ def review_topic(query):
 
 def issue_candidates(title, element, reason, limit):
     """UI 문제 내용과 본문이 겹치는 후보만 남긴다. 출처 선택은 다음 단계에서 한다."""
-    query = f"{title} {element} {reason}"
+    if limit <= 0:
+        return []
+    context = query = f"{title} {element} {reason}"
     terms = set(_tokenize(query)) - {
         "사용",
         "사용자",
@@ -201,12 +211,45 @@ def issue_candidates(title, element, reason, limit):
         query = f"{topic[1]} {query}"
     # 평가와 개선의 반환 수가 달라도 같은 범위에서 문맥이 맞는 문서를 찾는다.
     candidates = get_index().search(
-        query, top_k=max(REVIEW_CANDIDATES, limit) * 8, diversify_sources=False
+        query, top_k=max(REVIEW_CANDIDATES, limit) * GUIDE_POOL_FACTOR, diversify_sources=False
     )
+    vector = guide_matching.concepts(title, element, reason)
+    # 검색 결과, 개인정보 수집 목적 등 명시된 맥락은 일반적인 '다음 단계'나
+    # '입력 필드'보다 우선한다. 이때도 기존 본문 일치 조건을 그대로 적용한다.
+    specific = re.search(
+        r"검색 결과|재검색|검색창|검색어|검색칸|선택.{0,8}탭|탭.{0,12}(?:구분|선택|활성)|"
+        r"수집|(?:닉네임|프로필).{0,20}(?:공개|노출)|"
+        r"(?:이메일|연락처|휴대폰|전화번호).{0,22}(?:왜|이유|용도)|"
+        r"(?:비밀번호|아이디|입력).{0,12}(?:조건|형식|자릿수|규칙)",
+        title or reason,
+    )
+    if vector and not (specific and topic):
+        ranked = guide_matching.rank(get_index(), vector, context, candidates, limit)
+        if ranked or not topic:
+            return ranked
     refs = []
     for c in candidates:
+        if not guide_matching.compatible(c["title"], context):
+            continue
         ref = to_guideline_ref(c, excerpt_limit=REVIEW_GUIDE_EXCERPT)
         content = ref.excerpt
+        if (
+            re.search(r"선택.{0,8}탭|탭.{0,12}(?:구분|선택|활성)", title or reason)
+            and "탭" not in content
+        ):
+            continue
+        if re.search(
+            r"수집|(?:이메일|연락처|휴대폰|전화번호).{0,22}(?:왜|이유|용도)", title or reason
+        ) and not re.search(r"수집|필요한 이유|입력.{0,16}(?:목적|이유)", content):
+            continue
+        if re.search(r"전화번호|생년월일|성별", content[:110]) and not re.search(
+            r"전화번호|생년월일|성별|연락처|휴대폰", context
+        ):
+            continue
+        if re.search(r"비밀번호.{0,12}(?:조건|규칙|형식)", title or reason) and not re.search(
+            r"비밀번호|입력 조건|입력 규칙|입력 형식", content
+        ):
+            continue
         if topic and not re.search(topic[2], content):
             continue
         if not topic and len(terms.intersection(_tokenize(content))) < 2:
@@ -343,6 +386,17 @@ def get_index() -> _RagIndex:
     if not CORPUS_PATH.is_file():
         return _RagIndex({"version": "empty", "sources": {}, "chunks": []})
     payload = json.loads(CORPUS_PATH.read_text(encoding="utf-8"))
+    supplement = CORPUS_PATH.with_name("review_principles.json")
+    if supplement.is_file():
+        for item in json.loads(supplement.read_text(encoding="utf-8")):
+            payload["chunks"].append(
+                dict(item, domain="UI·UX", page=None, heuristics=[], drop_reasons=[])
+            )
+            source = payload["sources"].setdefault(
+                item["source"], {"name": item["authority"], "chunks": 0}
+            )
+            source["chunks"] += 1
+        payload["version"] += "+principles.1"
     return _RagIndex(payload)
 
 
@@ -404,7 +458,7 @@ def retrieve_guidelines(
 
 
 def format_rag_context_for_journey(task: str, screens: list[dict], top_k: int = 5) -> str:
-    """휴리스틱 평가(services/heuristic.py) 프롬프트에 주입할 화면 맞춤 4대 표준 처방 컨텍스트."""
+    """휴리스틱 평가 프롬프트에 전달할 화면별 지침."""
     idx = get_index()
     if not idx.chunks or not screens:
         return ""
@@ -476,7 +530,7 @@ def prescriptions_for_results(
     screens_meta: list[dict] | None = None,
     max_items: int = 6,
 ) -> list[RagPrescriptionOut]:
-    """리포트 응답(ReportOut.prescriptions)에 실어 보낼 화면·문제별 4대 표준 RAG 처방 목록."""
+    """리포트 응답(ReportOut.prescriptions)에 실어 보낼 화면·문제별 지침."""
     idx = get_index()
     if not idx.chunks or not results:
         return []

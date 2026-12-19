@@ -25,7 +25,7 @@ const markerKind=(e:BrowserEvidence,last:boolean,result?:string)=>e.action.statu
 const imageSource=(value?:string)=>value&&(/^(data:image\/(jpeg|png|webp);base64,|\/api\/runs\/\d+\/evidence\/\d+\/image(?:\?|$))/.test(value))?value:'';
 const IMAGE_WAIT_MS=7000,REPLAY_MS=1500;
 type Frame={node:HTMLElement;image:HTMLImageElement;buffer:HTMLImageElement;requested:string;record?:BrowserEvidence;pending?:BrowserEvidence;loading:boolean;error:boolean;token:number;timer?:ReturnType<typeof setTimeout>};
-export function mountLiveStage(host:HTMLElement){
+export function mountLiveStage(host:HTMLElement, options:{recording?:boolean;onFrame?:(id:number)=>void}={}){
  let study:Study|null=null,key='',selected=0,person=0,personPinned=false,follow=true,playing=false,disposed=false;
  let replayTimer:ReturnType<typeof setTimeout>|undefined,liveTimer:ReturnType<typeof setTimeout>|undefined;
  let activeFrame:Frame|undefined;
@@ -45,6 +45,7 @@ export function mountLiveStage(host:HTMLElement){
   <div class="ls-stats" role="status" aria-label="진행 현황"></div>
   <div class="ls-workspace">
    <div class="ls-people">
+    <div class="studio-roster"></div>
     <label for="observedPersona">관찰할 페르소나</label>
     <select id="observedPersona" class="select" data-ls-person-select></select>
    </div>
@@ -75,7 +76,9 @@ export function mountLiveStage(host:HTMLElement){
     </div>
    </section>
    <div class="ls-history">
-    <div class="ls-playback" role="group" aria-label="저장된 행동 재생">
+    <input class="studio-seek" type="range" min="0" max="0" step="1" aria-label="행동 순서">
+    <button type="button" class="studio-speed" aria-label="재생 속도">1×</button>
+    <div class="ls-playback" role="group"  aria-label="저장된 행동 재생">
      <button type="button" data-ls-previous aria-label="이전 행동">←</button>
      <button type="button" data-ls-play aria-pressed="false">처음부터 다시 보기</button>
      <button type="button" data-ls-next aria-label="다음 행동">→</button>
@@ -122,7 +125,7 @@ export function mountLiveStage(host:HTMLElement){
    if(activeFrame?.error)return;
    const next=personEvents().find(e=>e.id>selected);
    if(next){selected=next.id;draw();}
-  },REPLAY_MS);
+  },REPLAY_MS/speed);
  }
  const personLabel=(id:number)=>study?.personas.find(p=>p.id===id)?.attributes.source.persona_id||`P${id}`;
  function stop(){playing=false;clearTimeout(replayTimer);replayTimer=undefined;}
@@ -250,14 +253,28 @@ export function mountLiveStage(host:HTMLElement){
     el('[data-ls-sub]').textContent=[study.product?.name||study.name||'테스트',...outcomes].filter(Boolean).join(' · ');
     const bar=el('.ls-progress');bar.setAttribute('aria-valuenow',String(pct));bar.querySelector<HTMLElement>('i')!.style.width=`${pct}%`; }
   const picker=el<HTMLSelectElement>('[data-ls-person-select]');
-  const options=study.personas.map(p=>{
+  const personaOptions=study.personas.map(p=>{
    const profile=p.attributes.profile;
    const label=[personLabel(p.id),`${profile.age}세`,profile.job_group].filter(Boolean).join(' · ');
    return `<option value="${p.id}">${esc(label)}</option>`;
   }).join('');
-  if(picker.innerHTML!==options)picker.innerHTML=options;
+  if(picker.innerHTML!==personaOptions)picker.innerHTML=personaOptions;
   picker.value=String(person);
   picker.disabled=!study.personas.length;
+  const roster=el('.studio-roster');
+  const rosterMarkup=`<h3>AI 페르소나 <b>${study.personas.length}명</b></h3>`+study.personas.map(p=>{
+    const end=study!.results?.find(r=>r.id===p.id)?.act?.end;
+    const label=personLabel(p.id);
+    return `<button type="button" data-observe="${p.id}" aria-pressed="${p.id===person}">
+      ${portraitMarkup(p.attributes,'ls-portrait-img')}
+      <span><b>${esc(label)}</b><small>${p.attributes.profile.age}세 · ${esc(p.attributes.audience_traits?.digital_skills?'디지털 '+p.attributes.audience_traits.digital_skills:p.attributes.profile.job_group)}</small></span>
+      ${end?.result==='drop'?'<em>이탈</em>':''}</button>`;
+  }).join('');
+  if(roster.innerHTML!==rosterMarkup){
+    const focused=roster.querySelector<HTMLElement>('button:focus')?.dataset.observe;
+    roster.innerHTML=rosterMarkup;
+    if(focused)roster.querySelector<HTMLElement>(`[data-observe="${focused}"]`)?.focus({preventScroll:true});
+  }
   const frame=ensureFrame(person);
   loadFrame(frame,active);
   frame.node.querySelector('.ls-frame-top strong')!.textContent=person?personLabel(person):'탐색 화면';
@@ -278,6 +295,7 @@ export function mountLiveStage(host:HTMLElement){
   const shown=frame.record;
   const previousEvidence=host.dataset.evidence;
   host.dataset.evidence=String(shown?.id||0);
+  if(shown && previousEvidence!==host.dataset.evidence)options.onFrame?.(shown.id);
   const eventCard=el('.ls-event-card');
   eventCard.dataset.waiting=String(!shown);
   const waiting=items.filter(e=>e.id>selected).length;host.dataset.pending=String(waiting);
@@ -329,11 +347,24 @@ export function mountLiveStage(host:HTMLElement){
   const keep=log.scrollTop;
   renderButtons(log,logMarkup,'data-ls-log');
   log.scrollTop=keep;
+  if(options.recording && previousEvidence!==host.dataset.evidence){
+   const current=log.querySelector('li.on')?.getBoundingClientRect();
+   const viewport=log.getBoundingClientRect();
+   if(current && (current.top<viewport.top || current.bottom>viewport.bottom)){
+    log.scrollTop+=current.top-viewport.top-(viewport.height-current.height)/2;
+   }
+  }
   const mineAt=items.findIndex(e=>e.id===selected);
+  const seek=el<HTMLInputElement>('.studio-seek');
+  seek.disabled=items.length<2;
+  seek.max=String(Math.max(0,items.length-1));
+  seek.value=String(Math.max(0,mineAt));
+  seek.setAttribute('aria-valuetext',mineAt<0?'행동 없음':(mineAt+1)+'번째 행동');
   el<HTMLButtonElement>('[data-ls-previous]').disabled=mineAt<=0;
   el<HTMLButtonElement>('[data-ls-next]').disabled=mineAt<0||mineAt>=items.length-1;
   el<HTMLButtonElement>('[data-ls-play]').disabled=!items.length;
-  el('[data-ls-play]').textContent=playing?'멈추기 Ⅱ':'처음부터 다시 보기 ▷';
+  el('[data-ls-play]').textContent=playing?'멈추기 Ⅱ':options.recording && mineAt<items.length-1
+    ? (mineAt>0?'이어서 재생 ▷':'재생 ▷') : '처음부터 다시 보기 ▷';
   el('[data-ls-play]').setAttribute('aria-pressed',String(playing));
   el('[data-ls-position-person]').textContent=profile?personLabel(person):'';
   const shownIndex=items.findIndex(e=>e.id===shown?.id);
@@ -362,7 +393,7 @@ export function mountLiveStage(host:HTMLElement){
    if(activeFrame?.error||personEvents().at(-1)?.id===selected){stop();draw();return;}
    move(1);
    schedule();
-  },REPLAY_MS);
+  },REPLAY_MS/speed);
  }
  function replay(){
   const first=personEvents()[0];
@@ -382,11 +413,20 @@ export function mountLiveStage(host:HTMLElement){
   clearLiveTimer();
   person=id;
   personPinned=true;
-  follow=true;
-  latest();
+  follow=!options.recording;
+  if(options.recording) selected=personEvents()[0]?.id||0;
+  else latest();
   draw();
  }
  function click(event:Event){const b=(event.target as HTMLElement).closest<HTMLButtonElement>('button');if(!b||b.disabled)return;
+  if(b.matches('.studio-speed')){
+    speed=speed===1?1.5:speed===1.5?2:1;
+    b.textContent=speed+'×';
+    b.setAttribute('aria-label','재생 속도 '+speed+'배');
+    if(playing)schedule();
+    return;
+  }
+  if(b.dataset.observe){picker.value=b.dataset.observe;changePerson();return;}
   if(b.hasAttribute('data-ls-zoom')){stop();follow=false;el<HTMLDialogElement>('.ls-screen-dialog').showModal();draw();return;}
   else if(b.hasAttribute('data-ls-close-screen')){el<HTMLDialogElement>('.ls-screen-dialog').close();return;}
   else if(b.hasAttribute('data-ls-reason')){stop();follow=false;draw();el<HTMLDialogElement>('.ls-reason-dialog').showModal();return;}
@@ -395,11 +435,21 @@ export function mountLiveStage(host:HTMLElement){
   else if(b.hasAttribute('data-ls-follow')){stop();follow=!follow;if(follow)latest();}
   else if(b.hasAttribute('data-ls-previous')){stop();move(-1);return;}
   else if(b.hasAttribute('data-ls-next')){stop();move(1);return;}
-  else if(b.hasAttribute('data-ls-play')){if(playing)stop();else{replay();return;}}
+  else if(b.hasAttribute('data-ls-play')){
+   if(playing)stop();
+   else if(options.recording && selected && selected!==personEvents().at(-1)?.id){
+    clearLiveTimer();follow=false;playing=true;schedule();
+   }else{replay();return;}
+  }
   else if(b.hasAttribute('data-ls-retry')&&activeFrame){activeFrame.requested='';activeFrame.error=false;}
   else return;draw();
  }
  const picker=el<HTMLSelectElement>('[data-ls-person-select]');
+ let speed=1;
+ el<HTMLInputElement>('.studio-seek').oninput=event=>{
+   const frame=personEvents()[(event.target as HTMLInputElement).valueAsNumber];
+   if(frame){stop();selected=frame.id;follow=false;draw();}
+ };
  picker.addEventListener('change',changePerson);
  host.addEventListener('click',click);
  return {
@@ -418,7 +468,7 @@ export function mountLiveStage(host:HTMLElement){
    }
    draw();
   },
-  replay,
+  replay,pause:stop,
   dispose(){disposed=true;stop();resetView();picker.removeEventListener('change',changePerson);host.removeEventListener('click',click);host.replaceChildren();}
  };
 }

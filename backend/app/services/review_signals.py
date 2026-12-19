@@ -14,7 +14,7 @@ from app.core.config import (
 )
 from app.schemas.report import PersonaResultOut, ReviewEvidence, ReviewMetrics, UXReview
 from app.services.browser_journey import public_notice
-from app.services.evidence_rules import positive_only
+from app.services.evidence_rules import ungrounded
 from app.services.exploration_outcome import TOOL_LIMIT, interruption
 from app.services.review_views import fingerprint as fingerprint
 from app.services.review_views import page_key as page_key
@@ -36,10 +36,41 @@ class Signal:
     selected: tuple[str, ...] = ()
     guarded: bool = False
     icon_only: bool = False
+    submitted_before: bool | None = None
+    validation_after: bool = False
+    saved_before: bool | None = None
+    component: str = ""
+    previous_validation: str = ""
+    unfinished_submission: bool = False
+    retried_validation: bool = False
+    field_choices: tuple[str, ...] = ()
+    other_choices: tuple[str, ...] = ()
+    guidance: tuple[str, ...] = ()
+    first_map_view: bool = False
+    lists_required_fields: bool = False
+    correction: dict | None = None
+    locked_fields: tuple[dict, ...] = ()
+    next_photo_attached: bool = False
 
     def context(self):
         return {
+            **({"impact": action_impact(self)} if self.eligible and self.observation else {}),
+            **({"locked_fields": self.locked_fields} if self.locked_fields else {}),
+            **({"correction": self.correction} if self.correction else {}),
+            "exit_reason": self.ref.note[:REVIEW_TEXT_LIMIT]
+            if self.ref.action == "abandon"
+            else "",
             "icon_only": self.icon_only,
+            "component": self.component,
+            "saved_before": self.saved_before,
+            "previous_validation": self.previous_validation,
+            "submitted_before": self.submitted_before,
+            "unfinished_submission": self.unfinished_submission,
+            "validation_after": self.validation_after,
+            "retried_validation": self.retried_validation,
+            "choice_count": len(self.field_choices),
+            "first_map_view": self.first_map_view,
+            "lists_required_fields": self.lists_required_fields,
             "visible_notices": self.ref.visible_notices,
             "selected_labels": self.selected,
             "scenario_guard": self.guarded,
@@ -57,12 +88,21 @@ class Signal:
         # 연결된 관찰은 한 건만 전달한다. 행동 의도와 그 뒤 실제로 표시된 알림을 구분한다.
         intent, _, alert = self.ref.note.partition("화면 알림 “")
         return {
+            **({"impact": action_impact(self)} if self.eligible and self.observation else {}),
+            **({"locked_fields": self.locked_fields} if self.locked_fields else {}),
+            **({"correction": self.correction} if self.correction else {}),
             "id": code,
             "page": self.page,
             "screen": self.label,
             "action": self.ref.action,
             "target": self.ref.target,
             "reason": intent[:REVIEW_TEXT_LIMIT],
+            "submitted_before": self.submitted_before,
+            "saved_before": self.saved_before,
+            "component": self.component,
+            "previous_validation": self.previous_validation,
+            "validation_after": self.validation_after,
+            "retried_validation": self.retried_validation,
             "alert_after_action": alert.rstrip("”")[:REVIEW_TEXT_LIMIT],
             "observations": self.observation,
             "signal": self.detail,
@@ -87,6 +127,139 @@ class Signal:
         if self.ref.element is not None:
             return [self.ref.element] if self.ref.element in self.controls else []
         return list(dict.fromkeys(self.controls))
+
+
+def action_impact(signal):
+    """발언과 직접 연결된 사실만 분류한다. 결과가 없으면 불편을 부정하지 않는다."""
+    text = " ".join(o["note"] for o in signal.observation if o["polarity"] == "issue")
+    if not text or signal.guarded or signal.flag in {"scenario", "limited", "unchecked"}:
+        return ""
+    ref = signal.ref
+    if ref.action == "abandon" and ref.severity == "blocking":
+        return "이탈 시점"
+    if (signal.previous_validation or signal.validation_after) and re.search(
+        r"필수|경고|입력해|누락|빠[진졌]|무엇을 고|수정할|오류|막혔|저장되지", text
+    ):
+        return "경고 후 재시도" if signal.retried_validation else "입력 경고"
+    if signal.flag == "repeat" and re.search(r"다시|반복|거듭|두 번|안 되|안 돼|안 보", text):
+        if not ref.element or ref.element == ref.target:
+            return "연속 조작"
+    if (
+        signal.next_photo_attached
+        and ref.action == "click"
+        and ref.target
+        and ref.element == ref.target
+        and re.search(r"사진|촬영|카메라|이미지|파일", text)
+    ):
+        return "다음 행동에서 사진 첨부"
+    return ""
+
+
+def validation_message(reason):
+    alert = (reason or "").partition("화면 알림 “")[2].partition("”")[0]
+    if not re.search(r"필수|누락|입력해 주세요|선택해 주세요|형식이 올바르지", alert):
+        return ""
+    return public_notice(alert)[:REVIEW_TEXT_LIMIT]
+
+
+def choice_groups(controls, element):
+    """선택지 원문은 로컬 교차 검사에만 사용하고 모델에 추가 전송하지 않는다."""
+    groups = [
+        (
+            c.get("text"),
+            tuple(
+                o["text"].strip()
+                for o in c.get("options") or []
+                if isinstance(o, dict) and isinstance(o.get("text"), str) and o.get("value") != ""
+            ),
+        )
+        for c in controls
+        if c.get("kind") == "select" and c.get("in_view", True)
+    ]
+    matched = [opts for name, opts in groups if name == element]
+    if not element or len(matched) != 1 or not matched[0]:
+        return (), ()
+    other = {opt for name, opts in groups if name != element for opt in opts}
+    return matched[0], tuple(sorted(other.difference(matched[0])))
+
+
+def component_for(controls, element):
+    """동일한 문구의 요소가 여러 종류이면 입력 방식을 추측하지 않는다."""
+    if not element:
+        return ""
+    names = {
+        "select": "선택 목록",
+        "textarea": "텍스트 영역",
+        "input": "입력 필드",
+        "checkbox": "체크박스",
+        "radio": "라디오 버튼",
+        "button": "버튼",
+        "a": "링크",
+    }
+    kinds = {
+        names.get(c.get("type"))
+        if c.get("type") in ("checkbox", "radio")
+        else names.get(c.get("kind"), "")
+        for c in controls
+        if c.get("in_view", True) and c.get("text") == element
+    }
+    return next(iter(kinds)) if len(kinds) == 1 else ""
+
+
+def link_corrections(signals):
+    """한 사람의 연속 기록에서 경고 → 한 필드 수정 → 동일 버튼 → 저장 확인만 연결한다."""
+    groups = defaultdict(lambda: defaultdict(list))
+    for s in signals.values():
+        s.correction = None
+        groups[s.ref.persona_id][s.ref.turn].append(s)
+    for turns in groups.values():
+        start = changed = retry = None
+        previous_turn = None
+        for turn in sorted(turns):
+            s = turns[turn][0]
+            blocked = any(e.guarded or e.flag in {"limited", "scenario"} for e in turns[turn])
+            if previous_turn is None or turn != previous_turn + 1 or blocked:
+                start = changed = retry = None
+            previous_turn = turn
+            if blocked:
+                continue
+            if retry:
+                if s.saved_before is True and retry.saved_before is False:
+                    link = {
+                        "warning_turn": start.ref.turn,
+                        "edit_turn": changed.ref.turn,
+                        "field": public_notice(changed.ref.target)[:REVIEW_TEXT_LIMIT],
+                        "retry_turn": retry.ref.turn,
+                        "saved_turn": turn,
+                    }
+                    for n in {start.ref.turn, start.ref.turn + 1, changed.ref.turn}:
+                        for event in turns[n]:
+                            if (
+                                event is start
+                                or event.previous_validation
+                                or (event.ref.element == changed.ref.target)
+                            ):
+                                event.correction = link
+                start = changed = retry = None
+            if s.ref.action == "click" and s.validation_after:
+                start = s if s.ref.target and s.saved_before is False else None
+                changed = None
+            elif not start or s.page != start.page or s.saved_before is not False:
+                start = changed = None
+            elif s.ref.action == "scroll":
+                continue
+            elif (
+                s.ref.action == "fill"
+                and s.ref.target
+                and s.ref.target in s.controls
+                and not changed
+                and not s.validation_after
+            ):
+                changed = s
+            elif s.ref.action == "click" and changed and s.ref.target == start.ref.target:
+                retry = s
+            else:
+                start = changed = None
 
 
 def signal_id(ref):
@@ -171,7 +344,7 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
             o.polarity
             for e in act.events
             for o in e.observations
-            if not (o.polarity == "issue" and positive_only(o.note))
+            if not (o.polarity == "issue" and ungrounded(o.note))
             and not interruption(screens.get(e.screen, {}) or {}, o.note)
             and not restricted(annotations.get((person.id, e.turn - TURN_NUMBER_OFFSET), {}), o)
         }
@@ -181,14 +354,26 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
             if act.end.result == "complete":
                 metrics.reached_with_friction += 1
         previous = None
+        seen_map_pages = set()
+        final_checks = latest.get(person.id, (None, {}))[1]
         for pos, e in enumerate(act.events):
             facts = annotations.get((person.id, e.turn - TURN_NUMBER_OFFSET), {})
             following = act.events[pos + 1] if pos + 1 < len(act.events) else None
+            next_facts = annotations.get((person.id, e.turn + 1 - TURN_NUMBER_OFFSET), {})
             screen = screens.get(e.screen, {})
             page = pages.get(e.screen, e.screen)
             people[page].add(person.id)
             label = labels.get(page) or e.screen
             controls = screen.get("elements") or []
+            map_open = any(c.get("map_surface") and c.get("in_view", True) for c in controls)
+            first_map = map_open and page not in seen_map_pages
+            if map_open:
+                seen_map_pages.add(page)
+            guidance = tuple(
+                line.strip()
+                for line in (screen.get("description") or "").splitlines()
+                if re.search(r"입력해|선택해|입력한 뒤|등록할 수 없|확인한 후", line)
+            )
             names = [
                 str(c["text"]).strip()
                 for c in controls
@@ -225,6 +410,10 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                     "unchecked",
                     "필수 체크 누락 상태에서 다른 화면으로 이동 · " + ", ".join(unchecked),
                 )
+            # 같은 참여자의 바로 앞 동작에서 실제로 보인 검증 알림만 전달한다.
+            prior = ""
+            if previous and previous.to == e.screen and previous.action == "click":
+                prior = validation_message(previous.reason)
             previous = e
             base_ref = ReviewEvidence(
                 persona_id=person.id,
@@ -271,11 +460,11 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                     if o:
                         excluded.append(f"{person.id}:{e.turn}:{index}")
                 elif o and (
-                    interruption(screen, o.note)
-                    or (o.polarity == "issue" and positive_only(o.note))
+                    interruption(screen, o.note) or (o.polarity == "issue" and ungrounded(o.note))
                 ):
                     special = "limited"
                     excluded.append(f"{person.id}:{e.turn}:{index}")
+                choices, others = choice_groups(controls, ref.element)
                 signals[signal_id(ref)] = Signal(
                     ref,
                     page,
@@ -294,7 +483,62 @@ def collect(results: list[PersonaResultOut], screens: dict, annotations=None):
                         for c in controls
                         if c.get("in_view", True)
                     ),
+                    component=component_for(controls, ref.element),
+                    next_photo_attached=bool(
+                        following
+                        and following.turn == e.turn + 1
+                        and following.screen == e.to
+                        and following.action in ("click", "fill")
+                        and next_facts.get("test_photo_attached") is True
+                        and next_facts.get("status") != "failed"
+                    ),
+                    locked_fields=tuple(
+                        {"label": public_notice(f["label"])[:48], "state": f["state"]}
+                        for f in (screen.get("locked_fields") or [])[:8]
+                        if isinstance(f, dict)
+                        and isinstance(f.get("label"), str)
+                        and f.get("state") in ("disabled", "readonly")
+                    ),
+                    submitted_before=(facts.get("task_checks") or {}).get("등록 요청"),
+                    unfinished_submission=(
+                        final_checks.get("상품 저장") is False
+                        and final_checks.get("등록 요청") is True
+                        and (facts.get("task_checks") or {}).get("등록 요청") is True
+                    ),
+                    saved_before=(facts.get("task_checks") or {}).get("상품 저장"),
+                    previous_validation=prior,
+                    field_choices=choices,
+                    other_choices=others,
+                    first_map_view=first_map,
+                    guidance=guidance,
+                    lists_required_fields=any(
+                        re.search(r"\S+(?:,\s*|와 |과 )\S+.{0,12}입력", line) for line in guidance
+                    ),
+                    validation_after=bool(validation_message(e.reason))
+                    or any(
+                        c.get("invalid_focus")
+                        for c in (screens.get(e.to) or {}).get("elements", [])
+                    ),
                 )
+    # 같은 사람이 같은 화면에서 실제 경고를 받은 동작을 다시 시도했는지 대조한다.
+    # 경고 직후의 관찰에도 연결하되 다른 버튼의 반복은 섞지 않는다.
+    retried = set()
+    for person in results:
+        if not person.act:
+            continue
+        attempted = set()
+        for event in reversed(person.act.events):
+            if event.action != "click" or not event.target:
+                continue
+            step = (pages.get(event.screen, event.screen), event.target)
+            if step in attempted and validation_message(event.reason):
+                retried.add((person.id, event.turn))
+            attempted.add(step)
+    for signal in signals.values():
+        ref = signal.ref
+        turn = ref.turn - 1 if signal.previous_validation else ref.turn
+        signal.retried_validation = (ref.persona_id, turn) in retried
+    link_corrections(signals)
     participants = {p.id for p in results if p.act}
     guarded = {
         pid

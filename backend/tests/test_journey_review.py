@@ -81,6 +81,9 @@ def test_journey_requires_same_person_later_action_and_rejects_duplicate(monkeyp
         paths = json.loads(content[0])["paths"]
         assert [r["screen"] for r in paths[0]] == ["A", "B", "A"]
         assert len(paths[0][0]["notes"]) == 2
+        assert paths[0][0]["next_action_id"] == "P1T2"
+        assert "next_action_id" not in paths[0][-1]
+        assert schema["properties"]["links"]["maxItems"] == len(paths) * 2
         assert check(response(later="P2T3"))
         assert check(response(later="P1T1"))
         assert check(response(anchor="P1T2"))
@@ -114,6 +117,7 @@ async def test_run_preserves_screen_issues_and_passes_verified_links_to_improvem
         AsyncMock(return_value=list(SCREENS.values())),
     )
     monkeypatch.setattr(runner.workflow_repo, "review_images", AsyncMock(return_value={}))
+    monkeypatch.setattr(runner.workflow_repo, "audit_frames", AsyncMock(return_value={}))
     monkeypatch.setattr(runner.review_audit, "apply", lambda *_: None)
     monkeypatch.setattr(
         runner.review_audit,

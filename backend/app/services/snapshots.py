@@ -8,7 +8,7 @@ from time import monotonic
 from urllib.parse import unquote, urljoin, urlsplit
 
 from app.core import config as c
-from app.services import browser, site_map
+from app.services import browser, marketlog_features, site_map
 from app.services import snapshot_controls as controls
 
 # 메뉴에 직접 연결된 주소를 먼저 수집하고 하단의 반복 링크는 뒤로 둔다.
@@ -22,7 +22,8 @@ READ_SNAPSHOT = (
  const elements=document.querySelectorAll('button,[role=tab],[role=menuitem],summary');
  data.feature_controls=[...new Set([...elements]
    .filter(e=>e.getClientRects().length && getComputedStyle(e).visibility!=='hidden')
-   .map(e=>(e.getAttribute('aria-label')||e.innerText||'').trim().split('\n').pop())
+   .map(e=>(e.getAttribute('aria-label')||e.innerText||'').trim().split('\n')
+     .map(t=>t.trim()).find(t=>t&&!/^[a-z]+(?:_[a-z]+)+$/.test(t)))
    .filter(t=>t && t.length<=64 && !/@|:\/\/|\d[\d -]{7,}\d/.test(t)))].slice(0,limit);
  return data;
 }"""
@@ -57,6 +58,8 @@ async def collect(
     overflow = previous.get("discovery_limited", False)
     page_limit = max_pages or c.SNAPSHOT_PAGE_STEP
     time_limit = timeout or c.SNAPSHOT_TIME_STEP
+    seller = marketlog_features.seller(source)
+    merchant_session = seller and source.get("inspection", {}).get("authenticated") is True
     started = monotonic()
     timed_out = False
     paused = False
@@ -227,7 +230,16 @@ async def collect(
                         ):
                             # 배경에 그대로 남은 메뉴는 이미 짧은 경로에서 시도한다.
                             continue
-                        if not path and root != initial_key and element["nav_kind"] == "global":
+                        if (
+                            not path
+                            and root != initial_key
+                            and element["nav_kind"] == "global"
+                            and not (
+                                merchant_session
+                                and label == "내 정보"
+                                and not any(a["label"] == label for a in actions)
+                            )
+                        ):
                             continue
                         if len(actions) >= c.EXPLORATION_MAX_PENDING:
                             overflow = True
@@ -243,6 +255,9 @@ async def collect(
                         actions.append(item)
                         if policy == "skip":
                             item["status"] = "skipped"
+                        elif seller and not focus and marketlog_features.option(path, label):
+                            item["status"] = "skipped"
+                            item["skip_reason"] = "observed_option"
                         elif len(path) >= c.SNAPSHOT_STATE_DEPTH:
                             item["status"] = "depth"
                             overflow = True
@@ -293,6 +308,17 @@ async def collect(
                     enqueue(screen, key, [], key)
                     await capture_lower_sections(page, row)
 
+                def retry_or_finish(action, status):
+                    attempts = action.get("retries", int(bool(action.get("recheck"))))
+                    limit = c.SELLER_MENU_RETRIES if seller else 1
+                    if attempts >= limit:
+                        action["status"] = status
+                        return
+                    action["recheck"] = True
+                    if seller:
+                        action["retries"] = attempts + 1
+                    todo.append(action)
+
                 async def inspect_path(action):
                     nonlocal clicks, state_attempts, additional_blocked
                     state_attempts += 1
@@ -312,6 +338,10 @@ async def collect(
                             page.on("dialog", lambda _: interruptions.append("dialog"))
                             page.on("popup", lambda _: interruptions.append("popup"))
                             page.on("filechooser", lambda _: interruptions.append("file"))
+                            if seller:
+                                await marketlog_features.wait_for_menu(
+                                    page, home=merchant_session and path[0] == "내 정보"
+                                )
                             screen = await controls.observe(page)
                             for index, label in enumerate(path):
                                 candidates = controls.targets(screen, trusted_app)
@@ -329,12 +359,7 @@ async def collect(
                                             await controls.observe(page), trusted_app
                                         )
                                 if label not in candidates:
-                                    # 아직 누르지 못한 경로만 새 읽기 전용 창에서 한 번 재현한다.
-                                    if action.get("recheck"):
-                                        action["status"] = "missing"
-                                    else:
-                                        action["recheck"] = True
-                                        todo.append(action)
+                                    retry_or_finish(action, "missing")
                                     return
                                 target, policy = candidates[label]
                                 if policy == "skip" or (
@@ -353,6 +378,8 @@ async def collect(
                                 if interruptions:
                                     action["status"] = interruptions[0]
                                     return
+                                if seller and policy == "open" and label == "내 정보":
+                                    await marketlog_features.wait_for_menu(page, account=True)
                                 screen = await controls.observe(page)
                             signature = await controls.fingerprint(page, screen)
                             outcome = "captured"
@@ -361,6 +388,13 @@ async def collect(
                                 if outcome == "protected":
                                     action["status"] = outcome
                                     return
+                            if (
+                                seller
+                                and action["label"] == "내 정보"
+                                and signature == pages[action["parent"]].get("fingerprint")
+                            ):
+                                retry_or_finish(action, "unchanged")
+                                return
                             if signature in seen_views:
                                 action["status"] = (
                                     "unchanged"
@@ -404,6 +438,10 @@ async def collect(
                             edges.append({"from": action["parent"], "to": key, "label": path[-1]})
                             action["status"] = outcome
                             if policy != "preview":
+                                if seller and await marketlog_features.empty_notifications(
+                                    page, path
+                                ):
+                                    return
                                 enqueue(screen, root, path, key, candidates)
                                 discover_links(
                                     await page.evaluate(
@@ -414,7 +452,10 @@ async def collect(
                                 await capture_lower_sections(page, row)
                     except Exception:
                         if action["status"] == "pending":
-                            action["status"] = "failed"
+                            if seller and marketlog_features.important(action["label"]):
+                                retry_or_finish(action, "failed")
+                            else:
+                                action["status"] = "failed"
                     finally:
                         additional_blocked += len(denied)
 
@@ -430,9 +471,29 @@ async def collect(
                             if response and response.status >= 400:
                                 row.update(state="error", error=f"HTTP {response.status}")
                                 return
-                        # 기다림은 짧게 제한한다. 전체 네트워크 완료나 클릭 결과는 기다리지 않는다.
                         await page.wait_for_timeout(100)
                         try:
+                            # 판매자 홈은 인증 복원 중 로딩 문구만 먼저 렌더링된다.
+                            if seller:
+                                from playwright.async_api import TimeoutError as MenuTimeout
+
+                                for attempt in range(c.SELLER_MENU_RETRIES + 1):
+                                    try:
+                                        await marketlog_features.wait_for_menu(
+                                            page, home=merchant_session and key == initial_key
+                                        )
+                                        break
+                                    except MenuTimeout:
+                                        if (
+                                            not merchant_session
+                                            or key != initial_key
+                                            or attempt == c.SELLER_MENU_RETRIES
+                                        ):
+                                            raise
+                                        await page.reload(
+                                            wait_until="domcontentloaded",
+                                            timeout=c.SNAPSHOT_NAVIGATION_MS,
+                                        )
                             await page.wait_for_function(READY, timeout=c.SNAPSHOT_READY_MS)
                             ready = True
                         except Exception:
@@ -452,6 +513,7 @@ async def collect(
                             image = (
                                 source.get("preview")
                                 if already_open
+                                and not seller  # 연결 당시의 로딩 화면을 재사용하지 않는다.
                                 and source.get("inspection", {}).get("capture_ready") is True
                                 and source.get("viewport", viewport) == viewport
                                 else None
@@ -534,6 +596,8 @@ async def collect(
                         )
                         if focus:
                             capacity = min(capacity, c.FEATURE_RECHECK_ACTIONS - state_attempts)
+                        if seller:
+                            capacity = min(capacity, c.SELLER_PATH_CONCURRENCY)
                         if capacity <= 0:
                             break
                         if should_pause and await should_pause():
@@ -542,6 +606,8 @@ async def collect(
                         todo.sort(
                             key=lambda a: (
                                 relevance(a["path"]) if focus else False,
+                                seller and not marketlog_features.important(a["label"]),
+                                seller and a["label"] != "내 정보",
                                 a.get("recheck", False),
                                 a["priority"],
                                 len(a["path"]),

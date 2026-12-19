@@ -1,0 +1,320 @@
+/* Persona Studio ・ 테스트 설정 공통 */
+#root.studio-active {
+  --studio-blue:#2859ed;
+  --studio-line:#dce5f5;
+  --studio-soft:#f4f7fb;
+  --studio-muted:#627490;
+  --studio-ink:#13233e;
+  --studio-width:1232px;
+  background:var(--studio-soft);
+  color:var(--studio-ink);
+  min-height:100vh;
+}
+#root.studio-active #apphead {
+  display:flex; position:sticky; top:0; align-items:center; height:66px; min-height:66px; gap:16px;
+  background:#fff; border-bottom:1px solid var(--studio-line); padding-inline:clamp(20px,3vw,56px);
+}
+#apphead .studio-brand {flex:none;display:flex;align-items:center}
+#apphead .studio-brand .brand-logo {display:block;width:170px}
+
+#apphead #studioContext {flex:1;min-width:0}
+#apphead #studioContext>div {border-left:1px solid var(--studio-line);padding-left:15px;min-width:0}
+#apphead #studioContext strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#apphead #stepper {display:flex;flex:none;gap:6px;margin-left:auto}
+#apphead #stepper a {border-radius:10px;padding:10px 16px;font-size:14px;font-weight:600;white-space:nowrap}
+#apphead #stepper a.is-current {background:#152642;color:white;box-shadow:none}
+#apphead #stepper [data-stage-status] {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#root.studio-active #workflowProgress {
+  background:#fff;border-bottom:1px solid var(--studio-line);height:66px;max-width:none;
+  width:100%;margin:0!important;padding:0 20px!important;display:flex;justify-content:center;align-items:center;
+}
+#root #workflowProgress a {color:#74839c;font-size:14px;font-weight:600}
+#root #workflowProgress a:not(:last-child)::after {width:clamp(20px,4vw,64px);margin:0 16px;background:var(--studio-line);height:1px;border:none}
+#root #workflowProgress a b {border:0;background:#edf1f7;color:#586c86;width:26px;height:26px;box-shadow:none}
+#root #workflowProgress a:is(.done,[aria-current]) {color:var(--studio-ink)}
+#root #workflowProgress a[aria-current] b {color:#fff;background:#12243f;box-shadow:0 0 0 4px #edf2fa}
+#root.studio-active .studio-view.on {background:var(--studio-soft);color:var(--studio-ink)}
+#root.studio-active :is(#v-product,#v-panel,#v-source-review,#v-run)>.page {
+  width:min(var(--studio-width),94%);max-width:none;padding:26px 0 92px;margin-inline:auto;
+}
+#root #v-panel:has(#audienceBuilder[data-page=people]:not([hidden])) {--studio-width:864px}
+#root.studio-active .studio-view .page>.qhead {margin:0 0 24px;padding:0;border:0}
+#root.studio-active .studio-view .page .qtitle {font-size:29px!important;line-height:1.38;letter-spacing:-.045em;font-weight:750;margin:0;color:var(--studio-ink)}
+#root.studio-active .studio-view .page .qdesc {font-size:15px;line-height:1.6;margin:8px 0 0;color:var(--studio-muted)}
+#root.studio-active .studio-view .page .qno {display:none}
+#root.studio-active .studio-view.on :is(.wf-step-actions,.report-document-actions) {
+  position:fixed;inset:auto 0 0;z-index:30;display:flex;align-items:center;justify-content:space-between;
+  gap:14px;background:#fff;border:0;border-top:1px solid var(--studio-line);box-shadow:none;
+  min-height:74px;width:100%;max-width:none;margin:0!important;padding:12px max(3%,calc((100% - var(--studio-width))/2))!important;
+}
+#root .studio-view.on :is(.wf-step-actions,.report-document-actions) .btn {
+  display:inline-flex;align-items:center;justify-content:center;min-width:132px;min-height:44px;
+  padding:0 22px;border-radius:10px;border:1px solid #d4e0f4;color:var(--studio-ink);background:#fff;white-space:nowrap;font-weight:600;font-size:14px;
+}
+#root .studio-view.on :is(.wf-step-actions,.report-document-actions) .btn.solid,
+#root #v-product #connectWeb,#root #v-panel #audienceBuilder [data-audience-action=auto] {
+  color:white;background:var(--studio-blue)!important;border:0;border-radius:10px;box-shadow:0 3px 5px #245ad61a;
+}
+#root .studio-view.on :is(.wf-step-actions,.report-document-actions) .btn.solid:hover,
+#root #v-product #connectWeb:hover {background:#1746d2}
+#root .studio-view.on :is(.wf-step-actions,.report-document-actions) .btn:is([aria-disabled=true],:disabled) {opacity:.55;box-shadow:none}
+#root :is(#v-product,#v-source-review,#v-panel,#v-report,#v-interview) .wf-action-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#root #v-product .wf-step-actions [data-step-back] {display:none}
+#root #v-product .wf-step-actions [data-step-next] {margin-left:auto}
+#root #v-source-review .fr-count {display:none}
+#root #v-source-review .fr-card {gap:20px;grid-template-columns:39% minmax(0,1fr)}
+#root #v-source-review :is(.fr-preview,.fr-right) {border-radius:18px}
+#root #v-source-review .fr-right {padding:20px 24px 0}
+#root #v-source-review .fr-grid .fr-item {border-radius:12px}
+#root #v-source-review .fr-grid input {accent-color:var(--studio-blue)}
+#root #v-source-review .fr-photo img {border-radius:18px}
+#root #v-source-review .fr-pages {justify-content:space-between;padding-inline:14px}
+#root #v-source-review .fr-preview {background-color:#eaf0fa}
+
+/* 화면 연결 */
+#root #v-product .wf-setup-layout {gap:20px;align-items:stretch;grid-template-columns:1.08fr 1fr}
+#root #v-product :is(.wf-source-panel,.wf-recognition-panel) {padding:0;border-radius:18px;overflow:hidden;position:relative;top:auto}
+#root #v-product .wf-source-panel::before,#root #v-product .ri-heading {margin:0;padding:17px 24px;border-bottom:1px solid var(--studio-line);font-size:17px;line-height:1.3}
+#root #v-product .wf-test-details {margin:0;padding:14px 24px 0;gap:8px}
+#root #v-product .wf-test-details .label {margin:0 0 7px;font-size:13px}
+#root #v-product .wf-test-details .label[for=pdesc] {margin-top:12px}
+#root #v-product .wf-source-panel :is(.input,.textarea) {padding:9px 12px;min-height:39px;border:1px solid #d4dff4;border-radius:9px;box-shadow:none;background:white;font-size:14px}
+#root #v-product .wf-source-panel :is(.input,.textarea):focus {border-color:var(--studio-blue);box-shadow:0 0 0 3px #e3ecff}
+#root #v-product #pdesc {height:54px;min-height:54px;display:block}
+#root #v-product .wf-connect {padding:10px 24px 16px;margin:0;border:0;display:flex;flex-direction:column;gap:0}
+#root #v-product .wf-source-tabs {display:flex;align-items:center;align-self:flex-start;border:0;gap:0;margin:0 0 7px;padding:0;background:none}
+#root #v-product .wf-source-tabs strong {font-size:13px;margin-right:12px}
+#root #v-product .wf-source-tabs button {background:#eef2f8;padding:6px 12px;border:0;color:var(--studio-muted);border-radius:6px;font-size:12px}
+#root #v-product .wf-source-tabs [aria-pressed=true] {color:var(--studio-blue);background:#fff;box-shadow:0 0 0 3px #edf1f8}
+#root #v-product #sourceWeb {display:contents}
+#root #v-product #sourceWeb>label {position:absolute;clip-path:inset(50%);height:1px;width:1px}
+#root #v-product #sourceWeb>div {margin:0}
+#root #v-product #sourceWeb #carryConnection {order:3;margin-top:12px;display:flex;align-items:center;justify-content:space-between;padding:9px 14px}
+#root #v-product #carryConnection[hidden],#root #v-product .wf-sample[hidden] {display:none!important}
+#root .wf-carry-offer {font-weight:600}
+#root .wf-carry-offer .btn {background:white;color:var(--studio-blue);border:1px solid #dae5fe;border-radius:8px;min-height:34px;padding:6px 12px;font-weight:650;box-shadow:none}
+#root .wf-carry-offer .btn:hover:not(:disabled) {background:#edf3ff;border-color:#a7bff7}
+#root #v-product .wf-device {order:1;display:grid;grid-template-columns:1fr 1fr;gap:9px 10px;border:0;margin:14px 0 10px;padding:0}
+#root #v-product #sourceViewportLabel {grid-column:1/-1;font-size:13px}
+#root #v-product .wf-device label {display:flex;align-items:center;justify-content:center;position:relative;padding:10px;gap:8px;border:1px solid #d4dff4;border-radius:9px;font-weight:600;font-size:13px;cursor:pointer}
+#root #v-product .wf-device label:has(:checked) {border-color:var(--studio-blue);color:var(--studio-blue);background:#f2f6ff}
+#root #v-product .wf-device input {position:absolute;right:12px;accent-color:var(--studio-blue);opacity:0}
+#root #v-product .wf-device input:checked {opacity:1}
+#root #v-product .wf-device label:focus-within {outline:2px solid var(--studio-blue)}
+#root #v-product .wf-login {order:2;display:grid;grid-template-columns:auto 1fr;gap:9px;border:0;border-top:1px solid var(--studio-line);margin:0;padding:12px 0 0;min-width:0}
+#root #v-product .wf-login legend {float:left;font-size:13px;grid-area:1/1}
+#root #v-product .wf-login-hint {grid-area:1/2;text-align:right;margin:0;font-size:11px;max-width:none}
+#root #v-product .wf-login-fields {grid-area:2/1/3/3;margin:0;gap:10px;display:grid;grid-template-columns:1fr 1fr;width:100%;max-width:none}
+#root #v-product .wf-sample {order:3;margin:12px 0 0}
+#root #v-product #connectSample {display:flex;align-items:center;width:100%;border:0;border-radius:10px;padding:9px 14px;gap:10px;text-align:left;text-decoration:none;background:#edf3ff;color:var(--studio-ink);font-size:13px;font-weight:650}
+#connectSample .sample-mark {padding:5px 10px;border-radius:8px;color:#00866d;background:#e6f7ee;font-size:18px}
+#connectSample small {display:block;color:var(--studio-muted);font-weight:500}
+#connectSample b {margin-left:auto;padding:7px 10px;border:1px solid #dae5fe;border-radius:8px;background:white;color:var(--studio-blue);white-space:nowrap}
+#root #v-product #sourcePreview {display:flex;flex-direction:column;height:100%;gap:0}
+#root #v-product .ri-status:not(.is-partial) {background:#e6f8f2;color:#087560;border:none;border-radius:7px}
+#root #v-product .ri-capture {flex:1;display:flex;flex-direction:column;margin:0;border:none;border-radius:0}
+#root #v-product .ri-capture button {background:#eef3fb;flex:1;min-height:350px;position:relative}
+#root #v-product .ri-capture img {background:transparent;position:absolute;inset:5% 3%;height:90%;width:94%;object-fit:contain;filter:drop-shadow(0 10px 18px #19315618)}
+#root #v-product .ri-capture figcaption {padding:12px 20px;background:white}
+#root #v-product .ri-refresh-capture:disabled {display:none}
+#root #v-product .ri-refresh-capture {align-self:flex-end;margin:8px 16px}
+#root #v-product :is(.ri-empty,.ri-loading,.ri-error,.ri-source,.ri-review-brief) {margin:18px}
+#root #v-product .ri-empty {flex:1}
+
+
+/* 대상 사용자와 참여 구성 */
+#root #v-panel #audienceBuilder .ab-definition {padding:36px;border-radius:18px}
+#root #v-panel #audienceBuilder .ab-description-fields {display:grid;grid-template-columns:1fr;gap:30px}
+#root #v-panel #audienceBuilder .ab-description-fields .label {display:grid;grid-template-columns:auto auto 1fr;gap:12px 8px;align-items:center;font-size:16px}
+#root #v-panel #audienceBuilder [data-length] {font-size:13px;color:var(--studio-muted);justify-self:end;font-weight:500}
+#root #v-panel #audienceBuilder .ab-description-fields textarea {grid-column:1/-1;height:100px;min-height:90px;font-size:15px;border-radius:11px;padding:16px}
+#root #v-panel #audienceBuilder #audienceContext {height:144px}
+#root #v-panel #audienceBuilder .ab-persona-browser {grid-template-columns:302px minmax(0,1fr);gap:20px}
+#root #v-panel #audienceBuilder :is(.ab-compose,.ab-review) {padding:22px 24px;border:1px solid var(--studio-line);border-radius:18px;background:#fff}
+#root #v-panel #audienceBuilder .ab-compose {position:relative;top:0}
+#root #v-panel #audienceBuilder .ab-compose-heading {border:0;padding:0 0 12px}
+#root #v-panel #audienceBuilder :is(.ab-source-label,#audienceComposition) {display:none}
+#root #v-panel #audienceBuilder .ab-condition-basics {display:flex;flex-direction:column-reverse;align-items:stretch;gap:16px}
+#root #v-panel #audienceBuilder .ab-count-field>div {position:relative;display:flex;justify-content:center}
+#root #v-panel #audienceBuilder #audienceCount {width:100%;height:40px;text-align:center;appearance:textfield;background:white;border-radius:8px}
+#root #v-panel #audienceBuilder #audienceCount::-webkit-inner-spin-button {appearance:none}
+#root #v-panel #audienceBuilder .ab-count-field>div {display:flex;width:100%}
+#root #v-panel #audienceBuilder .ab-count-field {width:100%;grid-column:1/-1}
+#root #v-panel #audienceBuilder .ab-count-field label {font-size:14px;font-weight:650;margin-bottom:8px}
+#root #v-panel #audienceBuilder [data-count-step] {position:absolute;background:none;cursor:pointer;border:none;border-radius:6px;height:32px;width:32px;font-size:19px;top:4px;color:var(--studio-ink)}
+#root #v-panel #audienceBuilder [data-count-step="-1"] {left:6px}
+#root #v-panel #audienceBuilder [data-count-step="1"] {right:6px}
+#root #v-panel #audienceBuilder [data-count-step]:hover {background:#eef3fe}
+#root #v-panel #audienceBuilder .studio-profile .ab-review-profile {display:flex;gap:12px;align-items:center;margin:0 0 16px;cursor:auto}
+#root #v-panel #audienceBuilder .studio-profile .ab-review-profile small {display:block;margin-top:5px}
+#root #v-panel #audienceBuilder[data-page=personas] .ab-layout {width:100%;max-width:none}
+#root #v-panel #audienceBuilder[data-page=personas] .ab-persona-browser {width:100%;max-width:none}
+#root #v-panel #audienceBuilder[data-page=personas] .ab-review-person {padding-block:7px;min-height:56px}
+#root #v-panel #workflowScope .scope-resource:has(.studio-test-image:not([hidden])) {position:relative;padding-left:88px}
+.studio-test-image {position:absolute;left:16px;top:16px;object-fit:cover;height:56px;width:56px;border-radius:10px}
+#root #v-panel #workflowScope .scope-resource:has(.studio-test-image:not([hidden]))>.hint:not(#scopeTestPhotoStatus) {display:none}
+#root #workflowScope .scope-resource .hint {line-height:1.5}
+#root.studio-recording #workflowScope :is(#verificationScope:has(input:not(:checked)),.scope-priorities .hint,#scopePhotoReady,.scope-resource-actions) {display:none}
+#root #workflowScope #scopeAdvancedSettings {margin-top:15px;padding-top:10px}
+#root #workflowScope .scope-priorities {margin:22px 0 12px}
+#root #workflowScope .scope-text-head {margin:0 0 8px}
+#root #v-product .wf-login-hint {width:auto;max-width:none;justify-self:end}
+#root #v-product .wf-test-details {border-bottom:0;padding-bottom:0}
+#root #v-product .wf-source-panel {display:block}
+#root #v-product .wf-login-fields {grid-column:1/3}
+#root #v-product .wf-source-panel #sourceWeb .wf-login {grid-template-columns:auto 1fr}
+#root #v-product .wf-source-panel .wf-login legend {margin:0;padding:0}
+#root #v-product .wf-login-fields input {width:100%}
+#root #v-product .wf-source-panel .wf-connect .wf-source-tabs {margin-top:0}
+#root #v-product .wf-device label::before {content:'';display:block;width:9px;height:14px;border:1.5px solid currentColor;border-radius:2px}
+#root #v-product .wf-device label:has([value=desktop])::before {width:15px;height:10px;box-shadow:0 3px 0 -2px currentColor}
+#root #v-product .wf-device input {width:16px;height:16px}
+#root #v-product #sourcePreview[data-viewport=mobile] .ri-capture img {max-width:calc(100% - 32px);inset:5% 0;margin:auto;width:auto;object-fit:contain;border-radius:16px;border:6px solid white}
+#root #v-product .ri-status {font-size:12px;background:#e5f8f3;color:#087662}
+#root #v-product .ri-status.is-partial {color:#a95d09;background:#fff3df}
+#root.studio-recording #v-source-review .fr-item input:checked {appearance:none;width:18px;height:18px;border:none;background:var(--studio-blue);border-radius:5px;opacity:1}
+#root.studio-recording #v-source-review .fr-item input:checked::before {content:'✓';display:block;text-align:center;font:14px/18px sans-serif;color:white}
+#root #v-workspace .home-intro h2 {font-size:clamp(27px,2.4vw,36px)}
+#root #v-workspace .home-intro {padding-block:36px}
+#root #v-workspace .home-art-card {color:#7c73fc}
+#root #v-workspace .home-art-dot {background:#aba4fb}
+
+#root #v-panel #audienceBuilder .ab-count-field>div>span {position:absolute;right:30px}
+#root #v-panel #audienceBuilder .ab-compose-footer {display:block;padding-top:16px}
+#root #v-panel #audienceBuilder [data-audience-action=reset] {position:absolute;top:24px;right:22px;font-size:12px}
+#root #v-panel #audienceBuilder [data-audience-action=auto] {width:100%;height:44px}
+#root #v-panel #audienceBuilder .ab-results-heading {padding:0;margin:0 0 9px;border:none}
+#root #v-panel #audienceBuilder .ab-participant-summary {margin:0;font-size:18px;font-weight:700;color:var(--studio-ink)}
+#root #v-panel #audienceBuilder .ab-participant-summary strong {color:var(--studio-blue)}
+#root #v-panel #audienceBuilder .ab-distribution-scroll {border:none;overflow:visible}
+#root #v-panel #audienceBuilder .ab-trait-distribution {min-width:0;width:100%;border:none;padding:0}
+#root #v-panel #audienceBuilder .ab-distribution-row {display:grid;grid-template-columns:21% minmax(0,1fr);min-height:28px;padding:4px 10px;gap:6px;border-bottom:1px solid #e6edf8;align-items:center}
+#root #v-panel #audienceBuilder :is(.ab-distribution-header-total,.ab-distribution-summary) {display:grid;grid-template-columns:36% 1fr;gap:20px;align-items:center;padding:0;border:none;justify-items:stretch;text-align:left}
+#root #v-panel #audienceBuilder :is(.ab-distribution-header-total,.ab-distribution-metric,.ab-distribution-header)>* {font-size:12px}
+#root #v-panel #audienceBuilder .ab-distribution-metric {padding:0}
+#root #v-panel #audienceBuilder .ab-distribution-header {border-radius:8px;background:#f2f5fb}
+#root #v-panel #audienceBuilder :is(.ab-distribution-cell,.ab-distribution-legend) {display:none}
+#root #v-panel #audienceBuilder .ab-distribution-track {width:100%;height:7px}
+#root #v-panel #audienceBuilder .ab-distribution-breakdown {display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin:0}
+#root #v-panel #audienceBuilder .ab-distribution-breakdown li {font-size:12px;flex:1;white-space:nowrap}
+#root #v-panel #audienceBuilder .studio-age {font-size:13px}
+#root #v-panel #audienceBuilder .ab-roster {border:0;padding:0;margin-top:15px}
+#root #v-panel #audienceBuilder .ab-roster summary {font-weight:650;font-size:15px}
+#root #v-panel #audienceBuilder #audienceSelectedList {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin:0}
+#root #v-panel #audienceBuilder .ab-review-person {display:flex;align-items:center;gap:10px;border:none;border-bottom:1px solid var(--studio-line);padding:8px 4px;border-radius:0;position:relative}
+#root #v-panel #audienceBuilder .ab-review-person:hover {background:#f7faff}
+#root #v-panel #audienceBuilder .ab-review-profile {flex:1;cursor:pointer}
+#root #v-panel #audienceBuilder .ab-review-controls {order:3;margin:0}
+#root #v-panel #audienceBuilder [data-audience-replace] {border:1px solid var(--studio-line);font-size:12px;border-radius:8px;padding:6px 10px;background:#fff}
+#root #v-panel #audienceBuilder .ab-profile-details {padding:0;margin:0;border:0}
+#root #v-panel #audienceBuilder .ab-review-person .ab-profile-open {font-size:0!important;padding:5px;display:flex;align-items:center;margin:0}
+#root #v-panel #audienceBuilder .ab-review-person .ab-profile-open::after {content:"›";font-size:20px;color:#667a99;transform:none;border:none}
+#root #v-panel #audienceBuilder .ab-source-notice {font-size:11px;color:#657798}
+#root #v-panel #audienceBuilder .studio-profile {box-sizing:border-box;border:none;border-radius:18px;width:min(680px,92vw);color:var(--studio-ink);padding:24px;box-shadow:0 12px 64px #12264730}
+.studio-profile::backdrop {background:#10254966}
+.studio-profile form {float:right}
+.studio-profile form button {background:#f0f4fb;border:none;font-size:22px;border-radius:9px;width:34px;height:34px}
+#root #v-panel #audienceBuilder .studio-profile .ab-profile-body dl {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#root #v-panel #audienceBuilder .studio-profile .ab-profile-trait {display:grid;gap:12px;padding:13px;background:#f4f7fc;border:1px solid #e3ebf6;border-radius:9px}
+#root #v-panel #audienceBuilder .studio-profile .ab-profile-trait dd {display:flex;align-items:center;gap:8px;margin:0}
+#root #v-panel #audienceBuilder .studio-profile .ab-profile-scale {display:flex;gap:3px;flex:1}
+.studio-profile .ab-profile-scale i {height:6px;border-radius:5px;flex:1;background:#dce6f4}
+.studio-profile .ab-profile-scale i[data-current] {background:var(--studio-blue)}
+/* 탐색 설정 */
+#root #v-panel #workflowScope {padding:30px 32px;border-radius:18px;border:1px solid var(--studio-line);margin:0;background:white}
+#root #workflowScope .scope-mode-options {display:grid;grid-template-columns:1fr 1fr;gap:12px;background:none;border:0;padding:0;width:100%}
+#root #workflowScope .scope-mode-options label {display:flex;align-items:center;gap:12px;min-height:90px;padding:15px 20px;border-radius:11px;border:1px solid #d3dff1;font-size:15px}
+#root #workflowScope .scope-mode-options label:has(:checked) {background:#f3f7ff;border-color:var(--studio-blue);color:var(--studio-blue)}
+#root #workflowScope .scope-mode-options small {display:block;font-size:13px;margin-top:6px;color:var(--studio-muted);font-weight:500}
+#root #workflowScope .scope-mode-hint {display:none}
+#root #workflowScope .scope-priorities {margin:28px 0}
+#root #workflowScope :is(legend,.scope-text-head label,summary strong) {font-size:16px}
+#root #workflowScope #scopePriorities {min-height:118px;padding:15px;border-radius:10px;font-size:14px}
+#root #workflowScope .scope-resources {grid-template-columns:2fr 3fr;gap:16px;border:0;margin:12px 0 0;padding:0}
+#root #workflowScope .scope-resource:not(#verificationScope) {padding:15px 18px;border-radius:12px;background:#f5f8fc;border:0}
+#root #workflowScope .scope-resource-head {justify-content:space-between}
+#root #workflowScope .scope-resource .hint {font-size:12px}
+#root #workflowScope #scopeLocationEnabled {appearance:none;width:36px;height:20px;background:#d4deed;border:0;border-radius:99px;padding:3px;cursor:pointer}
+#root #workflowScope #scopeLocationEnabled::before {content:"";display:block;background:white;width:14px;height:14px;border-radius:50%}
+#root #workflowScope #scopeLocationEnabled:checked {background:var(--studio-blue)}
+#root #workflowScope #scopeLocationEnabled:checked::before {transform:translateX(16px)}
+#root #workflowScope #verificationScope {margin:10px 0;padding:0}
+#root #workflowScope #verifyAfterExit {accent-color:var(--studio-blue)}
+#root #workflowScope #scopeAdvancedSettings:not(:has(.scope-resource,.scope-text)) {display:none}
+@media(max-width:960px){
+  #root #apphead .studio-brand,#root #apphead #studioSaveState,#root #apphead #studioContext>div>span {display:none}
+  #root #apphead #stepper a {padding:9px;font-size:13px}
+  #root #workflowProgress a:not(:last-child)::after {width:14px;margin:0 7px}
+  #root #v-panel #audienceBuilder .ab-persona-browser,#root #v-product .wf-setup-layout {grid-template-columns:1fr}
+  #root #v-product #sourcePreview {min-height:480px}
+}
+@media(max-width:740px){
+  #root #v-source-review .fr-card,#root #v-panel #audienceBuilder #audienceSelectedList,#root #workflowScope .scope-mode-options,#root #workflowScope .scope-resources {grid-template-columns:1fr}
+  #root #apphead #studioContext,#root #workflowProgress a:not([aria-current]) span {display:none}
+  #root #v-panel #audienceBuilder .ab-distribution-scroll {overflow-x:auto}
+  #root #v-panel #audienceBuilder .ab-trait-distribution {min-width:670px}
+  #root.studio-active #apphead {gap:4px;padding:0 8px}
+}
+#root.studio-active :is(#apphead,#workflowProgress,.studio-view [hidden])[hidden] {display:none!important}
+
+/* 짧은 노트북 화면에서도 하단 동작과 본문 사이의 여백을 확보한다. */
+#root.studio-active .studio-view.on {scroll-padding-bottom:86px}
+html:has(#root.studio-active) {scroll-padding-bottom:90px;scroll-padding-top:72px}
+#root #v-workspace #workspaceHome .home-intro {min-height:0;padding:36px 48px}
+#root #v-workspace #workspaceHome .home-intro h2 {font-size:clamp(26px,2.4vw,36px);line-height:1.32}
+#root #v-workspace #workspaceHome .home-intro p {font-size:16px;margin:14px 0 24px}
+#root #v-workspace #workspaceHome .home-art-card b {color:#7365f6}
+#root #v-workspace #workspaceHome .home-art-dot {background:#aca4ff}
+#root #v-panel #audienceBuilder .ab-count-field label {display:block}
+#root #v-panel #audienceBuilder .ab-review-profile {min-width:0}
+#root #v-panel #audienceBuilder .ab-review-profile strong {white-space:normal;overflow-wrap:anywhere}
+#root #v-panel #audienceBuilder .ab-review-profile small {line-height:1.45}
+#root #v-panel #audienceBuilder .ab-review-person .ab-profile-open::before {display:none}
+#root #v-panel #audienceBuilder .ab-review-person .ab-profile-open::after {display:block;height:16px;line-height:16px;width:10px;position:static}
+#root #v-panel #audienceBuilder .ab-profile-details[open] .ab-profile-open {font-size:13px!important}
+#root #v-panel #audienceBuilder .ab-profile-details[open] {position:relative}
+#root #v-panel #workflowScope .scope-resource:only-child {grid-column:1/-1}
+#root #v-panel .scope-resource-head .scope-location-toggle {margin-left:auto}
+#root #v-product .wf-login-fields {width:100%}
+#root #v-product .ri-capture button:hover span {background:#edf4ff}
+#root #v-product .wf-device label:has(:disabled) {cursor:default}
+@media (max-height:850px) and (min-width:961px) {
+ #root.studio-active #apphead,#root.studio-active #workflowProgress {height:56px;min-height:56px}
+ #root.studio-active :is(#v-product,#v-panel,#v-source-review,#v-run)>.page {padding-top:17px;padding-bottom:82px}
+ #root.studio-active .studio-view .page>.qhead {margin-bottom:14px}
+ #root.studio-active .studio-view .page .qtitle {font-size:26px!important}
+ #root.studio-active .studio-view .page .qdesc {margin-top:4px}
+ #root #v-panel #workflowScope {padding:22px 26px}
+ #root #v-panel #workflowScope .scope-mode-options label {min-height:74px;padding:10px 16px}
+ #root #v-panel #workflowScope #scopePriorities {min-height:94px;height:94px}
+ #root #v-panel #workflowScope .scope-priorities {margin:18px 0 0}
+ #root #v-product .wf-source-panel::before,#root #v-product .ri-heading {padding:12px 20px}
+ #root #v-product .wf-test-details .label[for=pdesc] {margin-top:10px}
+ #root #v-product .wf-test-details {padding-top:10px}
+ #root #v-product .wf-device {margin:10px 0;padding:0;row-gap:6px}
+ #root #v-product .wf-login {padding-top:8px;gap:6px}
+ #root #v-product .wf-sample {margin-top:10px}
+ #root #v-product #connectSample {padding:5px 14px}
+ #root #v-product .wf-connect {padding-block:8px 10px}
+ #root #v-product .wf-test-details .label {margin-bottom:5px}
+ #root #v-product .wf-source-panel :is(.input,.textarea) {min-height:36px;padding-block:7px}
+ #root #v-product .wf-source-panel #pdesc {min-height:48px;height:48px}
+ #root #v-product .wf-device label {padding-block:8px}
+ #root #v-product .wf-device {margin-block:9px}
+ #root #v-product .wf-sample {margin-top:8px}
+ #root #v-product .wf-source-panel #connectWeb {min-height:36px;height:36px}
+ #root #v-product .wf-source-tabs button {padding-block:4px}
+}
+
+#root #v-product .studio-reset {position:absolute;inset:13px 20px auto auto;border:0;background:none;padding:6px;color:#526989;font-size:13px}
+#root #v-product .studio-reset:hover {color:var(--studio-blue)}
+#root #v-product .wf-login legend {white-space:nowrap}
+#root #v-product .wf-login legend span {font-weight:500;color:var(--studio-muted)}
+#root #v-product .wf-login-hint {line-height:1.5}
+#root.studio-recording #v-product .ri-status {background:#e6f8f2;color:#087560}
+#root #v-source-review .fr-right .fr-item:has([aria-pressed=true]) {background:#eff4ff;border-color:#b8ccff}
+#root #v-source-review .fr-right .fr-status[data-kind=related] {background:#eef4ff;color:#2658dc}
+#root #v-panel #audienceBuilder .ab-review-person .ab-review-profile {flex:1 1 auto;min-width:0;max-width:none}
+#root #v-panel #audienceBuilder .ab-review-person .ab-review-controls {flex:none}
+#root #v-panel #audienceBuilder .ab-source-notice {margin:14px 0}
+@media (max-height:850px){#root #v-product .studio-reset {top:9px}}

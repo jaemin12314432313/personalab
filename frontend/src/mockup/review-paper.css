@@ -84,7 +84,6 @@
     .element-section{break-before:page;break-after:avoid}
     .control-set{margin-top:13pt}
     .controls th:first-child{width:32%}
-    .controls th:nth-child(6){width:15%}
     .controls :is(td,th),.controls :is(th,td):not(:first-child){padding-block:3.5pt}
     .examples,.gap{padding:6pt 8pt;background:#f5f8fd;border-radius:5pt;margin-top:6pt;font-size:9pt}
     .examples p+p{margin-top:3pt}

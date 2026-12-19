@@ -32,6 +32,49 @@ def bundle():
     }
 
 
+async def test_locked_field_evidence_is_visible_value_free_and_not_a_fill_target(monkeypatch):
+    async with browser.open_page(bundle(), "mobile") as (page, _, _):
+        await page.set_content("""
+        <label>상품명 *</label><input value="private-value" disabled><br>
+        <label for="n">수량</label><input readonly id="n" value="77777"><br>
+        <label>암호</label><input type="password" disabled><br>
+        <fieldset disabled><label>기준일</label><input></fieldset>
+        <div hidden><label>가려짐</label><input disabled></div>
+        <div style="height:150vh"></div><label>아래</label><input disabled>
+        """)
+        screen = await browser.observe_structure(page, read_messages=True)
+        assert screen["locked_fields"] == [
+            {"label": "상품명", "state": "disabled"},
+            {"label": "수량", "state": "readonly"},
+            {"label": "기준일", "state": "disabled"},
+        ]
+        assert "private-value" not in str(screen) and "77777" not in str(screen)
+        assert [e["text"] for e in screen["elements"]] == ["수량"]
+        assert screen["elements"][0]["read_only"]
+        seen = {}
+
+        def fake(system, contents, schema, *args, **kwargs):
+            seen.update(schema["properties"])
+            return {}
+
+        monkeypatch.setattr(browser, "require_persona_transmission", lambda: None)
+        monkeypatch.setattr(browser, "call_llm", fake)
+        monkeypatch.setattr(browser, "image_part", lambda _: {"type": "input_image"})
+        browser.decide_browser({"card_text": "가상"}, "테스트", screen, "img", [])
+        assert "fill" not in seen["action"]["enum"]
+        await page.locator("#n").evaluate("e => e.readOnly = false")
+        updated = await browser.observe_structure(page, read_messages=True)
+        assert updated["id"] != screen["id"]
+        assert not any(f["label"] == "수량" for f in updated["locked_fields"])
+
+
+async def test_open_page_separates_runtime_failure_from_navigation():
+    with pytest.raises(browser.BrowserError, match="화면을 연 뒤") as failure:
+        async with browser.open_page(bundle(), "mobile"):
+            raise RuntimeError("private data")
+    assert "private data" not in str(failure.value)
+
+
 async def test_real_html_observation_and_scoped_navigation_without_model():
     source = bundle()
     preview = await browser.inspect(source, "desktop")
@@ -187,6 +230,26 @@ async def client(session, monkeypatch):
             yield c
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_saved_marketlog_is_one_project_with_an_editable_second_round(client):
+    url = "/studies/samples/marketlog"
+    first = (await client.post(url)).json()
+    assert first["status"] == "done" and first["saved_sample"] == "marketlog"
+    assert (await client.post(url)).json()["id"] == first["id"]
+    second = await client.post(
+        f"/studies/{first['id']}/revisions", json={"carry": False, "note": "화면 수정"}
+    )
+    assert second.status_code == 201
+    assert (await client.post(url)).json()["id"] == first["id"]
+    rows = sorted((await client.get("/studies")).json(), key=lambda row: row["revision"])
+    assert len(rows) == 2
+    assert rows[0]["saved_sample"] == "marketlog"
+    assert rows[1]["status"] == "draft" and not rows[1]["saved_sample"]
+    assert rows[1]["root_study_id"] == rows[0]["id"]
+    assert rows[1]["revision"] == 2 and rows[1]["product_id"] == first["product_id"]
+    assert rows[1]["round_note"] == "화면 수정"
+    assert not (await client.get(f"/studies/{rows[1]['id']}")).json()["runs"]
 
 
 async def test_authenticated_source_revisions_and_frozen_evidence(client, session, monkeypatch):
@@ -451,8 +514,10 @@ async def test_inspection_reports_element_limit_without_changing_actor_limits(mo
 
 async def test_native_menu_uses_explicit_option_even_when_value_differs_from_label(monkeypatch):
     def respond(system, contents, schema, check, **kwargs):
+        option = schema["properties"]["target"]["enum"][0]
+        assert option.endswith(":o1")
         decision = {
-            "target": schema["properties"]["target"]["enum"][0],
+            "target": option.split(":")[0],
             "action": "click",
             "observations": [],
             "drop_reason": None,
@@ -464,6 +529,12 @@ async def test_native_menu_uses_explicit_option_even_when_value_differs_from_lab
         decision["value"] = "광주"
         assert check(decision) is None
         assert decision["value"] == "gwangju"
+        # 메뉴 자체와 달리 옵션 target은 클릭만으로 선택된다. 다른 값과 섞어 보내면 거절한다.
+        decision.update(action="click", target=option, value="서울")
+        assert check(decision)
+        decision.update(action="click", target=option, value=None)
+        assert check(decision) is None
+        assert decision["action"] == "fill" and decision["value"] == "gwangju"
         return decision
 
     monkeypatch.setattr(browser, "require_persona_transmission", lambda: None)

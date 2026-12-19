@@ -1,14 +1,13 @@
+import {featureMatrix,taskResults,mainResult,resultGuide,qualityDetails} from './ReviewChecks';
 import {personaId,studyTitle,type Study,type UXReview,type ReviewIssue,type Result} from '../studio/model';
 import {analyzeReport,dropLabel,outcome,outcomeLabel,sourceTitle} from './ReportModel';
 import {executionState} from './ExecutionState';
 import {issueFollowup,analyzePaths,percent,screenName,type Feedback} from './ReportAnalysis';
 import {reactionSplit,reactions} from './ReviewReactions';
-import {comparisonGroups,representativeNotes,exploration,journeyRows} from './ReportDetailViews';
-import {screenInsights} from './ElementAnalysis';
-import {getDecision} from './ReportDecision';
+import {comparisonGroups,representativeNotes,exploration,journeyRows,pageFindings} from './ReportDetailViews';
+import {activeRow,screenInsights} from './ElementAnalysis';
 import {evidenceRect} from './ReportDashboard';
 import {esc,shortLabel,reviewAudit,visibleIssue,proposalStatus} from './ReportDetailUI';
-import {qualityDetails,verificationLine} from './ReviewChecks';
 import './review-paper.css';
 
 type Summary=ReturnType<typeof analyzeReport>;
@@ -27,10 +26,11 @@ function summary(s:Study,r:UXReview,m:Summary,f:Feedback){
   const kpi=[['분석 인원',count+'명'],['방문 화면',f.screens.visits.length+'곳'],['개선 후보',r.issues.length+'건'],['자발적 이탈률',percent(m.dropped.length,count)]];
   const focus=r.issues.filter(q=>q.priority==='우선 수정');
   const featured=(focus.length?focus:[...r.issues].sort((a,b)=>b.affected-a.affected)).slice(0,3);
-  const issues=featured.map(q=>{
+  const issues=featured.map(item=>{
+    const q=visibleIssue(item,r);
     const {exposed}=f.screens.scope(q);
     return `<tr><th>${esc(q.label)}<b>${esc(q.title)}</b></th>
-      <td>${q.affected} / ${exposed}명${bar(q.affected,exposed)}</td><td>${esc(q.fix?.change||q.fix?.steps?.[0]||proposalStatus(q))}</td></tr>`;
+      <td>${q.affected} / ${exposed}명${bar(q.affected,exposed)}</td><td>${esc(q.fix?.change||q.fix?.steps?.[0]||proposalStatus(q)||'—')}</td></tr>`;
   }).join('');
   const drops=m.dropped.slice(0,3).map(person=>{
     const event=person.act.events.at(-1);
@@ -38,6 +38,13 @@ function summary(s:Study,r:UXReview,m:Summary,f:Feedback){
     return `<tr><th>${esc(person.persona_id)}<small>${label(f,event?.screen||person.act.end.screen)}${event?' · '+event.turn+'번째 행동':''}</small></th>
       <td>${note?`“${esc(note)}”`:esc(dropLabel(person.act.end.drop_reason))}</td></tr>`;
   }).join('');
+  const result=mainResult(s,r);
+  const scope=s.workflow?.scope;
+  const brief=resultGuide(s,r)||scope?.scenario||scope?.goal_text||(scope?.exploration==='site'?'사이트 전반 탐색':s.task);
+  const endings=[
+    ['목표 도달',m.complete.length],['탐색 마침',m.explored.length],['실행 제약',m.limited.length],
+    ['시스템 종료',m.system.length],['자발적 이탈',m.dropped.length],['기록 없음',m.pending.length]
+  ].filter(([,value])=>value).map(([label,value])=>label+' '+value+'명');
   const journey=r.journey_counts;
   const limits=[['화면 평가',r.evaluation],['흐름 평가',r.journey_evaluation],['개선안',r.improvement],['근거 대조',r.audit]]
     .filter(([,status])=>status==='partial'||status==='failed'||status==='disabled')
@@ -45,9 +52,10 @@ function summary(s:Study,r:UXReview,m:Summary,f:Feedback){
   if(journey?.total)limits.push(`흐름 평가 ${journey.checked??0}/${journey.total}명`);
   return `<div class="paper-head">
     <div class="eyebrow">${executionState(s).partial?'부분 실행 기록':'AI 페르소나 테스트'}</div>
-    <h1>${esc(studyTitle(s))}</h1><p>${esc(s.task)}</p>
+    <h1>${esc(studyTitle(s))}</h1><p>${esc(brief)}</p>
     <div class="figures">${kpi.map(([key,val])=>`<div>${key}<b>${val}</b></div>`).join('')}</div>
-    <p class="note">목표 도달 ${m.complete.length}명${m.explored.length?`　·　탐색 마침 ${m.explored.length}명`:''}${m.limited.length?`　·　실행 제약 ${m.limited.length}명`:''}　·　시스템 종료 ${m.system.length}명　·　자발적 이탈 ${m.dropped.length}명　·　기록 없음 ${m.pending.length}명</p>
+    ${result?`<p><b>${result.label}　${result.rate}% (${result.count} / ${result.n}명)</b></p>`:''}
+    ${endings.length?`<p class="note">${endings.join('　·　')}</p>`:''}
     ${issues?`<h3>${focus.length?'우선 수정':'주요 개선 후보'} <small>${featured.length}건 · 관련 인원 / 화면 분석 인원</small></h3>
     ${table(['화면과 문제','관련 인원','개선 방향'],issues,'highlights')}`:''}
     ${drops?`<h3>이탈한 순간 <small>${m.dropped.length>3?'대표 3명':m.dropped.length+'명'} · 종료 시점의 기록</small></h3>
@@ -77,9 +85,8 @@ function issueCard(s:Study,r:UXReview,q:ReviewIssue,f:Feedback){
   const sources=[...new Set([q.guideline,q.fix?.reference].map(v=>v?.citation||v?.title).filter(Boolean))];
   const criteria=[r.principles[q.principle],...sources].filter(Boolean).map(esc).join(' · ');
   const detail=ref?`${esc(person?.persona_id||ref.persona_id)} · ${ref.turn}번째 행동${next?`　→　${label(f,next.screen)} · ${actions[next.action]||'다음 행동'}`:''}`:'';
-  const status=getDecision(s,q.page,q.key);
   return `<article class="issue">
-    <div class="issue-top">${category(q.priority)} ${esc(q.area)}　${esc(q.label)}${status!=='검토 전'?' · '+esc(status):''}
+    <div class="issue-top">${category(q.priority)} ${esc(q.area)}　${esc(q.label)}
     ${q.basis?`<span>·　${esc(q.basis)}</span>`:''}
     <strong>관련 ${q.affected} / ${exposed}명</strong>${bar(q.affected,exposed)}</div>
     <h4>${esc(q.title)}</h4>
@@ -87,7 +94,9 @@ function issueCard(s:Study,r:UXReview,q:ReviewIssue,f:Feedback){
       ${row('당시 화면 안내',ref?.visible_notices?.map(esc).join('<br>')||'')}
       ${observation?`<div class="quote">“${esc(observation)}”<small>${detail}</small></div>`:''}
       ${row('원인 가설',esc(q.hypothesis))}
+      ${q.related_context?row('함께 관찰된 문제',esc(q.related_context)):''}
       ${row('개선 제안',proposal||proposalStatus(q),'change')}
+      ${q.fix?.reference&&q.fix.reference_action?row('지침 적용 범위',esc(q.fix.reference_action)):''}
       ${row('수정 후 확인',esc(q.fix?.retest),'check')}
       ${follow.n?`<p class="trace">첫 관찰 이후　계속 ${follow.moved}명　·　바로 이탈 ${follow.stopped}명　·　기타 종료 ${follow.ended}명${follow.dropped>follow.stopped?`　(계속한 뒤 이탈 ${follow.dropped-follow.stopped}명)`:''}</p>`:''}
       ${criteria?`<small>평가 기준　${criteria}</small>`:''}
@@ -95,9 +104,10 @@ function issueCard(s:Study,r:UXReview,q:ReviewIssue,f:Feedback){
   </article>`;
 }
 
-function screenChapter(s:Study,f:Feedback){
+function screenChapter(s:Study,r:UXReview,f:Feedback){
   const {stats}=analyzePaths(s,f);
   if(!stats.length)return '<p>저장된 방문 기록이 없습니다.</p>';
+  const findings=pageFindings(r,f);
   const rows=stats.map(({v,label,returns,drop})=>{
     const split=reactionSplit(f,v);
     return `<tr><th>${esc(label)}</th><td>${v.visitors.size}</td><td>${v.analyzed.size}</td>
@@ -117,26 +127,27 @@ function screenChapter(s:Study,f:Feedback){
   });
   const controls=stats.map(({v,label,i})=>{
     const data=pages[i].controls;
+    const lead=findings[i][0];
     const examples=pages[i].examples.map(o=>{
       const key=o.polarity;
       return `<p><b class="${key==='issue'?'loss':'plus'}">${key==='issue'?'불편':'긍정'}</b> “${esc(o.note)}” <small>${esc(o.name)} · ${o.turn}번째 행동</small></p>`;
     }).join('');
-    const elements=data.data.map(x=>{
-      return `<tr><th>${esc(shortLabel(x.label))}</th><td>${x.used.size}</td><td>${x.count}</td><td>${x.inputs}</td><td>${x.repeated}</td>
-        <td>${x.unused??'—'}</td><td class="${x.friction.size?'loss':''}">${data.reactions?x.friction.size:'—'}</td></tr>`;
+    const elements=data.data.filter(activeRow).map(x=>{
+      return `<tr><th>${esc(shortLabel(x.label))}</th><td>${x.used.size}</td><td class="plus">${data.reactions?x.positive.size:'—'}</td><td class="${x.friction.size?'loss':''}">${data.reactions?x.friction.size:'—'}</td></tr>`;
     }).join('');
-    if(!elements&&!examples)return '';
+    if(!elements&&!examples&&!lead)return '';
     return `<section class="control-set"><h4>${esc(label)} <small>분석 ${v.analyzed.size}명</small></h4>
-      ${elements?table(['화면 요소','사용','클릭(회)','입력(회)','반복 클릭','노출 후 미사용','불편 언급'],elements,'controls'):''}
+      ${lead?`<p>주요 문제　<b>${esc(lead.q.title)}</b>　${lead.affected} / ${v.analyzed.size}명</p>`:''}
+      ${elements?table(['화면 요소','사용 인원','긍정 언급','불편 언급'],elements,'controls'):''}
       ${examples?`<div class="examples">${examples}</div>`:''}</section>`;
   }).join('');
-  return `<h3>페르소나별 화면 반응 <small>단위 명 · 화면별로 한 사람을 한 번만 집계</small></h3>
+  return `<h3>화면별 비교 <small>페르소나별 화면 반응 · 단위 명 · 화면별로 한 사람을 한 번만 집계</small></h3>
     ${table(['화면','방문','분석','반응 분포','불편만','둘 다','긍정만','무언급','재방문','이탈'],rows,'visits')}
     <p class="note">반응 분포는 불편만, 둘 다, 긍정만, 언급 없음 순입니다. 이탈은 해당 화면에서 자발적으로 종료한 인원입니다.</p>
     ${dims.length?`<h3>화면별 불편 항목 <small>색이 진할수록 화면 분석 인원 중 언급 비율이 높습니다.</small></h3>
     ${table(['화면',...dims.map(esc)],heat,'heat')}`:''}
-    ${controls?`<div class="element-section"><h3>요소별 행동 분석 <small>단위 명 · 클릭과 입력은 횟수</small></h3>
-    <p class="note">반복 클릭은 2회 이상 누른 인원입니다. 노출 후 미사용은 저장된 화면에 요소가 보였지만 조작 기록이 없는 인원입니다. —는 확인할 수 없는 값입니다.</p></div>${controls}
+    ${controls?`<div class="element-section"><h3>요소별 반응 <small>단위 명</small></h3>
+    <p class="note">사용하거나 언급한 요소만 표시해요. —는 관찰 기록이 없는 경우예요.</p></div>${controls}
     ${repeatExamples.length?`<section class="examples-table"><h3>같은 요소를 다시 누른 순간 <small>두 번째 클릭의 행동 원문 · 대표 ${repeatExamples.length}건</small></h3>
       ${table(['화면과 요소','페르소나','다시 누른 이유'],repeatExamples.join(''),'repeats')}</section>`:''}`:''}`;
 }
@@ -178,7 +189,7 @@ function personaChapter(s:Study,r:UXReview,f:Feedback){
     ${table(['비교 기준','분석','평균 행동','자발적 이탈',...problems.map(p=>esc(p.issue.title))],comparisonsTable,'bands')}
     ${gaps?`<h3>기준별로 불편 언급률 차이가 가장 큰 문제</h3><p class="note">해당 화면을 살펴본 인원이 3명 이상인 그룹끼리 비교했습니다. 이번 테스트에서 관찰한 차이입니다.</p>${gaps}`:''}`:''}
     ${persons?`<h3>페르소나별 탐색 비교 <small>대표 관찰 원문과 종료 시점의 화면</small></h3>
-    ${table(['페르소나','대표 불편','대표 긍정','종료 결과'],persons,'persons')}`:'<p>비교할 기록이 없습니다.</p>'}`;
+    ${table(['페르소나','불편했던 점','좋았던 점','종료 결과'],persons,'persons')}`:'<p>비교할 기록이 없습니다.</p>'}`;
 }
 
 export function reviewPaper(s:Study,r:UXReview,m:Summary){
@@ -190,12 +201,11 @@ export function reviewPaper(s:Study,r:UXReview,m:Summary){
     <td>${j.later_turn}번째 · ${later}<br>${esc(reason)}</td><td>${esc(j.interpretation)}</td></tr>`).join('');
   return `<div class="pl-paper">${summary(s,r,m,f)}
     ${chapter('01','문제 및 개선안',`개선안과 재검증 조건　·　${r.issues.length}건`)}
-    ${verificationLine(r)}
     ${audit.length?`<p class="note">평가 근거 대조　${audit.map(esc).join('<br>')}</p>`:''}
     ${r.issues.map(q=>issueCard(s,r,visibleIssue(q,r),f)).join('')||'<p>저장된 개선 후보가 없습니다.</p>'}
     ${qualityDetails(s,r,true)}
-    ${chapter('02','화면별 분석',`방문 화면 ${f.screens.visits.length}곳`)}${total?`<p class="note">전체 행동 ${total}회　${parts.map(p=>p.label+' '+p.count+'회').join(' · ')}　${esc(flags.join(' · '))}</p>`:''}${screenChapter(s,f)}
-    ${chapter('03','페르소나별 분석',`분석 인원 ${m.records.length}명`)}${personaChapter(s,r,f)}
+    ${chapter('02','화면별 분석',`방문 화면 ${f.screens.visits.length}곳`)}${total?`<p class="note">전체 행동 ${total}회　${parts.map(p=>p.label+' '+p.count+'회').join(' · ')}　${esc(flags.join(' · '))}</p>`:''}${screenChapter(s,r,f)}${taskResults(r)}
+    ${chapter('03','페르소나별 분석',`분석 인원 ${m.records.length}명`)}${personaChapter(s,r,f)}${featureMatrix(s,r,true)}
     ${links?`<h3>반응과 이후 행동</h3>${table(['페르소나','관찰 원문','이후 행동과 이유','AI 해석'],links)}`:''}
   </div>`;
 }
