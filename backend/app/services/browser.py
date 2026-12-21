@@ -57,6 +57,7 @@ from app.services.llm import (
     call_llm,
     image_part,
     require_persona_transmission,
+    sol_lite_active,
 )
 from app.services.seller_visit import SellerVisit, manual_market_match
 
@@ -1149,6 +1150,7 @@ def decide_browser(persona, task, screen, image, history):
     visible = [e for e in screen["elements"] if e.get("in_view")]
     if not visible and not screen.get("viewport"):
         visible = screen["elements"]  # 크기를 측정하지 못한 이전 화면만 호환
+    lite = sol_lite_active()
     constraints = screen.get("scenario_progress") or {}
     blocked = constraints.get("상황과 불일치해 확정할 수 없는 요소", []) + constraints.get(
         "과제 밖 영상 재생 요소", []
@@ -1424,8 +1426,13 @@ def decide_browser(persona, task, screen, image, history):
         "말하지 않는다. 실제로 한 행동과 그 뒤 새로 보인 결과를 구분한다. "
         "같은 경고가 반복되면 남은 조건을 다시 보거나 다른 경로를 택한다. "
         "repeated_warning은 같은 경고가 두 번 나온 경우다. 버튼이 없다고 해석하지 않는다. "
-        "입력 경고 뒤에는 빈 목록을 다시 여는 대신 화면 위쪽의 입력 상태도 살펴본다. "
-        "등록할 의도가 남아 있다면 목록이나 입력 화면을 보기만 한 상태로 마치지 않는다. "
+    )
+    if not lite:
+        system += (
+            "입력 경고 뒤에는 빈 목록을 다시 여는 대신 화면 위쪽의 입력 상태도 살펴본다. "
+            "등록할 의도가 남아 있다면 목록이나 입력 화면을 보기만 한 상태로 마치지 않는다. "
+        )
+    system += (
         "그만두기 전에 현재 화면의 미입력 표시나 돌아갈 수 있는 경로를 고려한다. "
         "직전 행동으로 화면에 변화가 없었다면 같은 행동을 무작정 반복하지 않는다. "
         "tried_here는 이 화면에서 이미 해 본 행동이다. 같은 화면에 돌아왔다면 "
@@ -1469,7 +1476,12 @@ def decide_browser(persona, task, screen, image, history):
         "시각·인상은 이미지에서 보이는 구체적 요소와 연결할 수 있을 때만 "
         "쓴다. 요소를 조작할 때만 target에 해당 id를 쓴다."
     )
-    if constraints:
+    if constraints and lite:
+        system += (
+            "scenario_progress는 관찰한 상태다. 실행기가 확정을 제한한 것은 앱의 불편으로 "
+            "기록하지 않는다. 이미 완료한 작업을 중복 실행하지 않는다. "
+        )
+    elif constraints:
         system += (
             "scenario_progress는 관찰한 상태다. 과제의 점포 위치를 거주지보다 우선한다. "
             "거주지는 점포의 지역 근거가 아니다. 점포 소재지를 모르면 지정 시장명이나 "
@@ -1484,7 +1496,7 @@ def decide_browser(persona, task, screen, image, history):
             "사진 첨부, 등록 요청, 저장, 같은 상품의 상세 확인은 각각 다르다. "
             "이미 등록한 상품은 중복 등록하지 않는다. 그만두면 어디까지 했는지 이유와 함께 적는다. "
         )
-    if constraints.get("사진 시작 영역"):
+    if not lite and constraints.get("사진 시작 영역"):
         system += (
             "사진 시작 영역은 직접 본 조작에 대한 기억이다. 보이는 선택지와 안내를 대조한다. "
             "화면에서 클릭할 수 있는 영역은 kind가 div여도 text의 행동을 선택할 수 있다. "
@@ -1493,7 +1505,9 @@ def decide_browser(persona, task, screen, image, history):
             "예시 사진과 직접 첨부한 사진은 다르다. 설정에서 돌아오면 이전 첨부가 "
             "현재 양식에도 남아 있는지 확인한다. 안 보인다는 이유만으로 삭제를 단정하지 않는다. "
         )
-    if constraints.get("상품 등록 화면 기억"):
+    if lite and constraints.get("상품 등록 화면 기억"):
+        system += "tel은 가상 번호를 사용할 수 있다. "
+    elif constraints.get("상품 등록 화면 기억"):
         system += (
             "상품 등록 화면 기억은 본인이 앞서 본 항목이다. 당시 안내와 지금 빈 칸을 대조한다. "
             "조건은 실제 화면에 다시 나온 안내와 대조한다. 대안처럼 적힌 문구가 있어도 "
@@ -1516,7 +1530,11 @@ def decide_browser(persona, task, screen, image, history):
     if screen.get("verification_only"):
         system += (
             "지금은 이탈 기록을 마친 후의 별도 기능 확인이다. 개인의 동기를 상상하지 않는다. "
-            "관찰은 비워 둔다. 점포 설정만 끝내고 등록한 상품을 확인했다고 판단하지 않는다. "
+            "관찰은 비워 둔다. "
+        )
+        if not lite:
+            system += "점포 설정만 끝내고 등록한 상품을 확인했다고 판단하지 않는다. "
+        system += (
             "확인되지 않은 단계는 가능한 범위에서 시도하고 더 진행할 수 없으면 이유를 남긴다. "
         )
     if ACT_LIMITED in actions:
@@ -1526,8 +1544,12 @@ def decide_browser(persona, task, screen, image, history):
             "적고 observations는 비운다. 불편이나 개인정보 우려로 포기하면 abandon이다. "
         )
     if ACT_EXPLORED in actions and constraints.get("완료한 방문 목적"):
+        if not lite:
+            system += (
+                "등록한 상품의 상세가 실제로 확인됐다. "
+                "선택한 범위와 판매 상황에 필요한 일만 확인한다. "
+            )
         system += (
-            "등록한 상품의 상세가 실제로 확인됐다. 선택한 범위와 판매 상황에 필요한 일만 확인한다. "
             "필요한 정보를 충분히 확인했으면 explored로 마친다. 범위 밖 외부 영상은 열지 않는다. "
         )
     if ACT_EXPLORED in actions:
@@ -1546,8 +1568,9 @@ def decide_browser(persona, task, screen, image, history):
             "지도 click의 value는 중앙이면 null, 다른 지점은 지도 안 가로,세로 퍼센트 "
             "예: 30,65 (각 5~95)이다. 지도 이동은 drag에 left, right, up, down 중 하나, "
             "줌은 보이는 확대·축소 버튼으로 한다. 지도 위치 선택과 저장은 다르다. "
-            "찾는 장소와 맞는 단서가 없으면 위치를 임의로 확정하지 않는다. "
         )
+        if not lite:
+            system += "찾는 장소와 맞는 단서가 없으면 위치를 임의로 확정하지 않는다. "
     if screen.get("signup_inputs_ready"):
         system += (
             "이 환경에는 본인만의 가상 가입 정보가 있다. 이름, 아이디, 비밀번호, 비밀번호 확인, "
@@ -1677,7 +1700,7 @@ def decide_browser(persona, task, screen, image, history):
                 "일치한다는 관찰이다. 이동하려는 메뉴가 이미 보이면 그 id를 사용한다. "
                 "같은 설정을 계속 다시 열거나 스크롤해야만 이동할 수 있다고 추측하지 않는다. "
             )
-        if constraints.get("원래 방문 목적"):
+        if not lite and constraints.get("원래 방문 목적"):
             request["현재 판단 기준"] = (
                 "점포 설정은 상품 등록과 다르다. 저장 결과와 원래 목적, 현재 화면의 "
                 "조작을 대조한다. 이미 확인한 설정을 다시 살펴보려면 이유가 있어야 한다."

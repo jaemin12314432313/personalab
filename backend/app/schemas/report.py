@@ -235,6 +235,14 @@ class RunMetaOut(BaseModel):
     engine: Literal["rule", "llm"]
     model: str | None = None
     prompt_rev: str | None = None
+    browser_run_profile: str | None = None
+    reasoning: str | None = None
+    timeout_seconds: int | None = None
+    output_token_floor: int | None = None
+    estimate_stop_usd: float | None = None
+    run_concurrency: int | None = None
+    max_turns: int | None = None
+    heuristic_eval: bool | None = None
     usage: dict | None = None  # {calls, input_tokens, output_tokens}. 규칙 기반이면 None
     failed_personas: int = 0
     review: UXReview | None = None

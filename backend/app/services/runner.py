@@ -15,6 +15,10 @@ from app.core.config import (
     RUN_STATUS_DONE,
     RUN_STATUS_FAILED,
     SITE_DEFAULT_MAX_TURNS,
+    SOL_LITE_MODEL,
+    SOL_LITE_OUTPUT_FLOOR,
+    SOL_LITE_REASONING,
+    SOL_LITE_TIMEOUT,
     TURN_NUMBER_OFFSET,
     settings,
 )
@@ -47,7 +51,7 @@ from app.services.llm import (
     InvalidBatch,
     LLMError,
     require_persona_transmission,
-    start_usage,
+    run_usage,
 )
 from app.services.report import build_results
 
@@ -388,7 +392,11 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
     run = await run_repo.claim_run(session, run_id)
     if run is None:
         return
-    sink = start_usage()
+    with run_usage() as sink:
+        await _execute_claimed_run(session, run, run_id, sink)
+
+
+async def _execute_claimed_run(session, run, run_id, sink):
     run_meta: dict = {"engine": "rule", "model": None, "prompt_rev": PROMPT_REVISION}
     failures: list[tuple[int, str]] = []
     try:
@@ -412,8 +420,30 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
             if workflow and workflow.source_json.get("kind") in ("web", "html")
             else None
         )
+        # 프로필은 브라우저 Act와 그 평가·개선에 한정한다. 사전 수집과 인터뷰는 별도다.
+        if (
+            run.mode == "act"
+            and browser_source
+            and not rule
+            and settings.browser_run_profile == "sol-lite1"
+        ):
+            sink.sol_lite = True
+            run_meta.update(
+                model=SOL_LITE_MODEL,
+                prompt_rev=f"{PROMPT_REVISION}-sol-lite1",
+                browser_run_profile="sol-lite1",
+                reasoning=SOL_LITE_REASONING,
+                timeout_seconds=SOL_LITE_TIMEOUT,
+                output_token_floor=SOL_LITE_OUTPUT_FLOOR,
+                estimate_stop_usd=settings.sol_lite_estimate_stop_usd,
+                run_concurrency=settings.run_concurrency,
+                heuristic_eval=settings.heuristic_eval,
+            )
         default_turns = SITE_DEFAULT_MAX_TURNS if browser_source else settings.max_turns
         max_turns = (workflow.scope_json.get("max_turns") if workflow else None) or default_turns
+
+        if sink.sol_lite:
+            run_meta["max_turns"] = max_turns
 
         async def cancelled():
             control = await workflow_repo.control(session, run_id)

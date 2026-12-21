@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 저장소 루트의 .env (backend/app/core/config.py 기준 세 단계 위)
@@ -29,6 +30,8 @@ class Settings(BaseSettings):
     rule_step_delay_ms: int = 1800
     # 브라우저 탐색을 동시에 돌리는 사람 수(각자 브라우저를 따로 연다). 1이면 한 명씩
     run_concurrency: int = 4
+    browser_run_profile: Literal["standard", "sol-lite1"] = "standard"
+    sol_lite_estimate_stop_usd: float = Field(default=8.0, gt=0, allow_inf_nan=False)
     # 기존 HEURISTIC_EVAL 설정은 두 후속 분석 단계의 공통 스위치로 유지한다.
     heuristic_eval: bool = True
 
@@ -53,6 +56,19 @@ class Settings(BaseSettings):
     ]
     auth_cookie_secure: bool = False
 
+    @model_validator(mode="after")
+    def check_browser_provider(self):
+        if self.browser_run_profile == "sol-lite1" and self.llm_provider != "openai":
+            raise ValueError("sol-lite1 requires LLM_PROVIDER=openai")
+        return self
+
+
+SOL_LITE_MODEL = "gpt-6.2-sol"
+SOL_LITE_TIMEOUT = 75
+SOL_LITE_OUTPUT_FLOOR = 1800
+SOL_LITE_REASONING = "low"
+# 보관한 실험의 추정식. 단위는 토큰당 백만분의 1달러이며 청구서 금액과 다를 수 있다.
+SOL_INPUT, SOL_CACHED, SOL_WRITE, SOL_OUTPUT = 2, 0.1, 2.5, 10
 
 settings = Settings()
 

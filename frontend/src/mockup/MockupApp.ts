@@ -821,7 +821,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
       renderLibraryControls(); renderTransmissionState();renderStudioContext();renderFigmaConnection();
       if(location.hash==='#product'||panelViews.includes(location.hash.slice(1)))void loadCarry();
       el('engineStatus').textContent = (libraryPanels.length || capabilities.persona_ready) && capabilities.agent_engine === 'rule' ? '새 실행은 규칙 기반 · 비용 없음' : (libraryPanels.length || capabilities.persona_ready) && capabilities.llm_ready ? cap.persona_transmission_allowed === false ? '연결됨 · 카드 전송 보류' : '엔진 연결됨' : '서버 연결 · 준비 필요';
-      el('connectionContents').innerHTML = `<p>서버와 DB 연결 확인</p><p>페르소나 보관함 ${libraryPanels.reduce((n,p) => n+p.count,0)}명 · ${escape(cap.provider)} · ${escape(cap.model || '서버 설정 모델')}</p><ul>${cap.missing.map(m => `<li>${escape(m)}</li>`).join('') || '<li>저장된 페르소나와 LLM이 연결되어 있습니다.</li>'}</ul><p>웹 탐색 기본 상한은 페르소나당 ${DEFAULT_BROWSER_TURNS}회입니다. 한도에 도달한 기록은 사용자 이탈과 구분합니다.</p>`;
+      el('connectionContents').innerHTML = `<p>서버와 DB 연결 확인</p><p>페르소나 보관함 ${libraryPanels.reduce((n,p) => n+p.count,0)}명 · ${escape(cap.provider)} · ${escape(cap.model || '서버 설정 모델')}</p>${cap.browser_run_profile==='sol-lite1'&&cap.browser_run_model?'<p>웹 탐색·평가 · '+escape(cap.browser_run_model)+' (sol-lite1)</p>':''}<ul>${cap.missing.map(m => `<li>${escape(m)}</li>`).join('') || '<li>저장된 페르소나와 LLM이 연결되어 있습니다.</li>'}</ul><p>웹 탐색 기본 상한은 페르소나당 ${DEFAULT_BROWSER_TURNS}회입니다. 한도에 도달한 기록은 사용자 이탈과 구분합니다.</p>`;
     } catch (error) {
       if (!sameSession(owner)) return;
       workspaceChecked = true; serverReady = false; capabilities = null; libraryPanels = [];
@@ -850,7 +850,10 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     modelNotice.hidden=!showModelNotice;
     if(showModelNotice){
       const provider=capabilities?.provider==='openai'?'OpenAI':capabilities?.provider==='gemini'?'Google':'모델 제공사';
-      modelNotice.textContent=`실행 시 페르소나 카드와 화면 캡처가 ${provider}에 전송되며, 모델 사용료가 발생할 수 있어요.`;
+      const webRun=['web','html'].includes(study.workflow?.source?.kind||'');
+      const profile=webRun&&capabilities?.browser_run_profile==='sol-lite1'&&capabilities.browser_run_model
+        ? `웹 탐색·평가 ${capabilities.browser_run_model} · 추정 비용 $${capabilities.browser_estimate_stop_usd} 도달 시 추가 요청 중단. ` : '';
+      modelNotice.textContent=profile+`실행 시 페르소나 카드와 화면 캡처가 ${provider}에 전송되며, 모델 사용료가 발생할 수 있어요.`;
     }else{
       modelNotice.textContent='';
     }
