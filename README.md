@@ -1,15 +1,20 @@
 # PersonaLab
 
-## 마켓로그 17개 기능으로 새 실험 시작하기 · Windows x64
+## 일반 웹에서 마켓로그 새 실험 시작하기
 
-1. 이 버전의 ZIP을 짧은 경로에 전부 풀고 **Start-MarketLog.cmd**를 더블클릭하세요.
-2. 첫 실행 때 필요한 프로그램을 다운로드합니다. 콘솔에 본인 OpenAI API 키를 한 번 붙여넣고 Enter를 누르세요. 입력 문자는 보이지 않으며 파일에 저장하지 않습니다.
-3. 워크스페이스에서 **새 앱·웹**을 누르고 이름을 입력하세요. 화면 연결에서 **마켓로그 실험 연결**을 누르세요.
-4. 기능 확인 → 대상 사용자 → 참여 구성 → 탐색 설정 → 최종 확인을 직접 진행하세요. 마지막 실험 조건을 유지하려면 17개 기능과 3명을 그대로 두고 **탐색 시작**을 누르세요.
+1. [개발 환경 세팅](#개발-환경-세팅)을 한 번 마치고 루트 `.env`에 본인의 `LLM_API_KEY`를 입력하세요. 기본 DB를 쓰면 별도 모델 설정과 패널 가져오기는 필요 없습니다.
+2. [마켓로그 판매자 시연 서버](https://github.com/jaemin12314432313/marketlog/blob/74e163b55bea7874900d73be24a74d3ff399c14b/REHEARSAL.md)를 실행하세요. 스튜디오는 평소처럼 `backend`에서 `uvicorn app.main:app --reload`, `frontend`에서 `npm run dev`로 실행하세요.
+3. [워크스페이스](http://127.0.0.1:5173/)에 로그인하고 **새 앱·웹**을 만드세요. 모바일 화면에서 아래 주소를 입력한 후 **연결하기**를 누르세요.
+
+   ```text
+   http://localhost:3000/rehearsal.html?role=merchant&ux=before
+   ```
+
+4. 기능 확인 → 대상 사용자 → 참여 구성 → 탐색 설정 → 최종 확인 순으로 진행하세요. 마지막 실험과 같은 조건은 17개 기능과 E0832·E0030·P042입니다. **탐색 시작**을 누른 뒤 이번 실행에 동의하면 새 테스트가 시작됩니다.
 
 탐색 시작 시 가상 프로필·화면·행동 기록이 OpenAI에 전송되고 비용이 발생합니다. 탐색과 평가는 `gpt-6.2-sol` 접근 권한이 필요합니다. 추정 $3에 이르면 새 호출을 중지하며 실제 청구액은 달라질 수 있습니다. 1대1 인터뷰와 기능 재분류는 자동 실행하지 않습니다.
 
-[실험 입력과 점검 방법](docs/MARKETLOG17.md) · [일반 개발 환경의 수동 설정](docs/SOL_LITE.md)
+[실험 조건과 기존 설정 확인](docs/MARKETLOG17.md) · [기타 웹 테스트의 수동 설정](docs/SOL_LITE.md)
 
 AI 페르소나 기반 UI·UX 탐색과 후속 인터뷰 플랫폼
 
@@ -33,7 +38,7 @@ npm run dev
 
 터미널에 다른 포트가 표시되면 링크의 5173을 해당 포트로 바꾸세요. 샘플은 로그인이나 API 키 없이 AI 페르소나 10명의 저장된 화면과 행동을 보여줍니다. 샘플에서 설정을 바꿔도 재생할 기록은 같습니다. [샘플 구성과 기록 기준](frontend/samples/README.md)
 
-## 새 테스트와 AI 인터뷰
+## 다른 사이트의 새 테스트와 AI 인터뷰
 
 1. 아래 DB 명령으로 PostgreSQL을 먼저 시작하세요. 백엔드 설정에서 루트의 `.env.example`을 `.env`로 복사하고 DB 주소와 계정 정보를 맞추세요.
 2. 새 AI 실행을 원하면 `LLM_PROVIDER=openai`, `LLM_API_KEY`, `LLM_MODEL`, `AGENT_ENGINE=llm`을 설정하세요. 프로필·화면과 행동 기록을 모델에 보내도 되는 테스트에서만 `ALLOW_PERSONA_TRANSMISSION=true`로 설정하세요. 호출 비용은 해당 키 계정에 청구됩니다. 개인 키는 각 PC의 `.env`에만 보관하세요.
@@ -72,6 +77,7 @@ pip install -r requirements.txt
 # 기존 .env가 있다면 그대로 사용하세요.
 python -m playwright install chromium
 alembic upgrade head
+# 일반 패널이 필요한 경우만 실행합니다. 마켓로그 17개 실험은 이 명령을 건너뛰세요.
 python scripts/import_persona_library.py --directory ../data/persona_engine/outputs --source-commit 9d64262608388f794abb765d8400ad1c34a2c71f
 uvicorn app.main:app --reload
 ```

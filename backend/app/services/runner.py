@@ -32,6 +32,7 @@ from app.services import (
     feature_review,
     heuristic,
     journey_review,
+    marketlog_fixture,
     review_audit,
     review_frames,
     review_insights,
@@ -402,7 +403,15 @@ async def _execute_claimed_run(session, run, run_id, sink):
     try:
         if await study_repo.study_source(session, run.study_id) == "local-demo":
             raise RuntimeError("로컬 점검 예시는 유료 실행에 사용하지 않습니다.")
-        rule = rule_agent.use_rule_engine() and run.mode == "act"
+        local = marketlog_fixture.approved(run_id)
+        if local:
+            workflow = await workflow_repo.get(session, run.study_id)
+            option = marketlog_fixture.paid_option(workflow.source_json) if workflow else None
+            if not option or run.mode != "act":
+                raise RuntimeError("마켓로그 실행 조건이 바뀌었습니다.")
+            sink.local_approval = True
+            sink.estimate_limit = option["limit"]
+        rule = not local and rule_agent.use_rule_engine() and run.mode == "act"
         if not rule:
             require_persona_transmission()
             run_meta = {
@@ -425,7 +434,7 @@ async def _execute_claimed_run(session, run, run_id, sink):
             run.mode == "act"
             and browser_source
             and not rule
-            and settings.browser_run_profile == "sol-lite1"
+            and (local or settings.browser_run_profile == "sol-lite1")
         ):
             sink.sol_lite = True
             run_meta.update(
@@ -435,7 +444,7 @@ async def _execute_claimed_run(session, run, run_id, sink):
                 reasoning=SOL_LITE_REASONING,
                 timeout_seconds=SOL_LITE_TIMEOUT,
                 output_token_floor=SOL_LITE_OUTPUT_FLOOR,
-                estimate_stop_usd=settings.sol_lite_estimate_stop_usd,
+                estimate_stop_usd=sink.estimate_limit,
                 run_concurrency=settings.run_concurrency,
                 heuristic_eval=settings.heuristic_eval,
             )
@@ -485,8 +494,10 @@ async def _execute_claimed_run(session, run, run_id, sink):
             elif browser_source:
                 scope = dict(workflow.scope_json)
                 # 확인용 세션에서 발견한 내부 주소를 비로그인 참여자에게 배정하지 않는다.
-                if site_map.site_mode(scope) and not browser_source.get("inspection", {}).get(
-                    "authenticated"
+                if (
+                    site_map.site_mode(scope)
+                    and not marketlog_fixture.verified(browser_source)
+                    and not browser_source.get("inspection", {}).get("authenticated")
                 ):
                     start_url = site_map.next_start(browser_source, seen_pages | assigned)
                     scope["_start_url"] = start_url

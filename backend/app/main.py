@@ -31,7 +31,7 @@ from app.core.db import SessionLocal, get_session
 from app.repositories import exploration as exploration_repo
 from app.repositories import persona_library as library_repo
 from app.repositories import run as run_repo
-from app.services import exploration
+from app.services import exploration, marketlog_fixture
 
 
 @asynccontextmanager
@@ -40,6 +40,7 @@ async def lifespan(app):
     async with SessionLocal() as session:
         await run_repo.recover_interrupted(session)
         await exploration_repo.interrupted(session)
+        await marketlog_fixture.restore_aliases(session)
     try:
         yield
     finally:

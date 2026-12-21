@@ -43,7 +43,7 @@ export async function prepareStudy(study: Study, onCreated: (id: number) => void
   return id;
 }
 export const generatePanel = (id: number, study: Study) => request<Persona[]>(`/studies/${id}/panel/generate`, { conditions: { preset: study.conditions.preset, age: study.conditions.age, ...(study.conditions.price.length ? { price: study.conditions.price } : {}) }, n: study.count, seed: study.seed });
-export const startRun = (id: number, mode: "ask" | "act") => request<Run>(`/studies/${id}/runs`, { mode });
+export const startRun = (id: number, mode: "ask" | "act", local=false) => request<Run>(`/studies/${id}/runs`, { mode, ...(local?{confirm_local_marketlog:true}:{}) });
 export const getRun = (id: number, signal?: AbortSignal) => request<Run>(`/runs/${id}/status`, undefined, signal);
 export const getReport = (id: number) => request<Report>(`/studies/${id}/report`);
 export const getRunReport = (id: number) => request<Report>(`/runs/${id}/report`);

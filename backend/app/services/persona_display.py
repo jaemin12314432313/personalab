@@ -49,6 +49,10 @@ def grade(value):
 
 
 def display_alias(entry_id, fallback):
+    from app.services.marketlog_fixture import alias
+
+    if entry_id and alias(entry_id):
+        return alias(entry_id)
     # Only the team launcher supplies aliases for the ten published synthetic cards.
     # Never derive a visible alias from a raw provider ID.
     if settings.local_tools_enabled and entry_id:

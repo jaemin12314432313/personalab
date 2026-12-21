@@ -3,60 +3,18 @@
 import base64
 import hashlib
 import json
-from pathlib import Path
+import sys
 from uuid import uuid4
-import zipfile
 
 from install import ROOT, WEB
 
-URL = "http://localhost:3000/rehearsal.html?role=merchant&ux=before"
-INPUT = Path(__file__).with_name("preset.json")
-
-
-def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
-
-
-def inputs(group):
-    config = json.loads(INPUT.read_text(encoding="utf-8"))
-    selected = config.pop("groups")[group - 1]
-    features = config.pop("features")
-    cards = config.pop("personas")
-    with zipfile.ZipFile(ROOT / "frontend/samples/marketlog.zip") as z:
-        sample = json.loads(z.read("record.json"))
-    entries = []
-    for p in sample["personas"]:
-        a = p["attributes"]
-        tag = a["source"]["persona_id"]
-        card = cards[tag]
-        a["card_text"] = card["card_text"]
-        a["profile"]["region"] = card["region"]
-        a["traits"] = card["traits"]
-        a["source"] = {"persona_id": tag, "synthetic": True}
-        entries.append(
-            dict(source_persona_id=tag, profile_hash=digest(a), attributes_json=a)
-        )
-    panel = dict(
-        panel_key="marketlog17",
-        version_hash=digest(entries),
-        source_commit="6f2cb2b",
-        metadata={"synthetic": True},
-        entries=entries,
-    )
-    if (
-        len({i["name"] for i in features}) != 17
-        or len(set(selected)) != 3
-        or len(entries) != 10
-    ):
-        raise ValueError("Invalid team fixture")
-    return config, features, panel, selected
+sys.path.insert(0, str(ROOT / "backend"))
+from app.services.marketlog_fixture import PHOTO_HASH, URL, inputs  # noqa: E402
 
 
 def checked_photo():
     raw = (WEB / "public/rehearsal/sample-apples.jpg").read_bytes()
-    if hashlib.sha256(raw).hexdigest() != (
-        "3adf87efa881bf73beefd996076681a256195088a6032150a1f7e848e09da615"
-    ):
+    if hashlib.sha256(raw).hexdigest() != (PHOTO_HASH):
         raise ValueError("The demo photo does not match the reference image.")
     return "data:image/jpeg;base64," + base64.b64encode(raw).decode()
 
@@ -90,11 +48,10 @@ async def prepare_workspace(origin, path):
 
 
 async def seed(study_id, group, password, origin):
-    from sqlalchemy import select
     from app.api.workflow import set_browser_task
     from app.core.db import SessionLocal
     from app.models.persona_library import PersonaLibraryEntry
-    from app.repositories import study, persona_library, workflow
+    from app.repositories import persona_library, study, workflow
     from app.schemas.workflow import ScopeIn
     from app.services import (
         browser,
@@ -103,6 +60,7 @@ async def seed(study_id, group, password, origin):
         feature_review,
         test_photo,
     )
+    from sqlalchemy import select
 
     config, items, panel, tags = inputs(group)
     photo = checked_photo()

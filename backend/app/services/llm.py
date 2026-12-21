@@ -47,6 +47,8 @@ class UsageSink:
     def __init__(self):
         self._lock = threading.Lock()
         self.sol_lite = False
+        self.local_approval = False
+        self.estimate_limit = settings.sol_lite_estimate_stop_usd
         self._estimate_micro = 0.0
         self.calls = 0
         self.input_tokens = 0
@@ -61,10 +63,7 @@ class UsageSink:
 
     def check_budget(self):
         with self._lock:
-            if (
-                self.sol_lite
-                and self._estimate_micro >= settings.sol_lite_estimate_stop_usd * 1_000_000
-            ):
+            if self.sol_lite and self._estimate_micro >= self.estimate_limit * 1_000_000:
                 raise FatalLLMError("실행의 추정 비용 중단선에 도달해 추가 AI 요청을 중단했습니다.")
 
     def record_openai(self, usage: dict):
@@ -145,7 +144,8 @@ class FatalLLMError(LLMError):
 
 
 def require_persona_transmission() -> None:
-    if not settings.allow_persona_transmission:
+    sink = _USAGE.get()
+    if not settings.allow_persona_transmission and not (sink and sink.local_approval):
         raise FatalLLMError(PERSONA_TRANSMISSION_BLOCKED)
 
 

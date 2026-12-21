@@ -1,5 +1,7 @@
 """설정과 상수. 매직 넘버는 여기에만 선언한다."""
 
+import os
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -58,6 +60,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_browser_provider(self):
+        if "llm_provider" not in self.model_fields_set and self.llm_api_key.startswith("sk-"):
+            self.llm_provider = "openai"
         if self.browser_run_profile == "sol-lite1" and self.llm_provider != "openai":
             raise ValueError("sol-lite1 requires LLM_PROVIDER=openai")
         return self
@@ -297,7 +301,23 @@ BROWSER_LOCAL_PORTS = (3000, 4173, 5173, 8080)
 # 로그인한 브라우저 세션을 서버 메모리에 두는 시간(초). DB·디스크에는 저장하지 않는다
 BROWSER_SESSION_TTL_S = 3600
 BROWSER_LOGIN_SETTLE_MS = 2500
-BROWSER_RUNTIME = Path(__file__).resolve().parents[3] / ".localtools" / "personalab" / "browsers"
+
+
+def browser_runtime():
+    configured = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if configured:
+        return Path(configured)
+    bundled = ENV_FILE.parent / ".localtools" / "personalab" / "browsers"
+    if any(bundled.glob("chromium*/*/chrome*")):
+        return bundled
+    if sys.platform == "win32":
+        return Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local")) / "ms-playwright"
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Caches/ms-playwright"
+    return Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")) / "ms-playwright"
+
+
+BROWSER_RUNTIME = browser_runtime()
 
 SITE_SCAN_MAX_PAGES = 20
 SITE_SCAN_MAX_DISCOVERED = 200

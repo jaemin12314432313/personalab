@@ -820,8 +820,9 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
       if(study.runs?.act&&!study.execution&&!running&&!runRefreshPaused)await refreshStoredRun();
       renderLibraryControls(); renderTransmissionState();renderStudioContext();renderFigmaConnection();
       if(location.hash==='#product'||panelViews.includes(location.hash.slice(1)))void loadCarry();
-      el('engineStatus').textContent = (libraryPanels.length || capabilities.persona_ready) && capabilities.agent_engine === 'rule' ? '새 실행은 규칙 기반 · 비용 없음' : (libraryPanels.length || capabilities.persona_ready) && capabilities.llm_ready ? cap.persona_transmission_allowed === false ? '연결됨 · 카드 전송 보류' : '엔진 연결됨' : '서버 연결 · 준비 필요';
-      el('connectionContents').innerHTML = `<p>서버와 DB 연결 확인</p><p>페르소나 보관함 ${libraryPanels.reduce((n,p) => n+p.count,0)}명 · ${escape(cap.provider)} · ${escape(cap.model || '서버 설정 모델')}</p>${cap.browser_run_profile==='sol-lite1'&&cap.browser_run_model?'<p>웹 탐색·평가 · '+escape(cap.browser_run_model)+' (sol-lite1)</p>':''}<ul>${cap.missing.map(m => `<li>${escape(m)}</li>`).join('') || '<li>저장된 페르소나와 LLM이 연결되어 있습니다.</li>'}</ul><p>웹 탐색 기본 상한은 페르소나당 ${DEFAULT_BROWSER_TURNS}회입니다. 한도에 도달한 기록은 사용자 이탈과 구분합니다.</p>`;
+      const localModel=study.workflow?.source.local_run?.model;
+      el('engineStatus').textContent = localModel ? '웹 탐색·평가 · '+localModel : (libraryPanels.length || capabilities.persona_ready) && capabilities.agent_engine === 'rule' ? '새 실행은 규칙 기반 · 비용 없음' : (libraryPanels.length || capabilities.persona_ready) && capabilities.llm_ready ? cap.persona_transmission_allowed === false ? '연결됨 · 카드 전송 보류' : '엔진 연결됨' : '서버 연결 · 준비 필요';
+      el('connectionContents').innerHTML = `<p>서버와 DB 연결 확인</p><p>페르소나 보관함 ${libraryPanels.reduce((n,p) => n+p.count,0)}명 · ${escape(cap.provider)} · ${escape(cap.model || '서버 설정 모델')}</p>${localModel?'<p>이번 웹 탐색·평가 · '+escape(localModel)+'</p>':cap.browser_run_profile==='sol-lite1'&&cap.browser_run_model?'<p>웹 탐색·평가 · '+escape(cap.browser_run_model)+' (sol-lite1)</p>':''}<ul>${cap.missing.map(m => `<li>${escape(m)}</li>`).join('') || '<li>저장된 페르소나와 LLM이 연결되어 있습니다.</li>'}</ul><p>웹 탐색 기본 상한은 페르소나당 ${DEFAULT_BROWSER_TURNS}회입니다. 한도에 도달한 기록은 사용자 이탈과 구분합니다.</p>`;
     } catch (error) {
       if (!sameSession(owner)) return;
       workspaceChecked = true; serverReady = false; capabilities = null; libraryPanels = [];
@@ -841,17 +842,18 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     runActions?.append(el('cancelRun'),el('pauseBtn'));
     const issue=navigationIssue('run');
     const unavailable=!serverReady?'실행 서버에 연결하지 못했습니다. 연결 상태를 확인해 주세요.':!hasRun&&capabilities?.agent_engine!=='rule'&&capabilities?.persona_transmission_allowed===false?'실제 페르소나 카드의 외부 전송이 보류되어 있어요. 설정을 저장하고 기존 결과를 살펴볼 수 있습니다.':!hasRun&&capabilities?.agent_engine!=='rule'&&!capabilities?.llm_ready?'새 탐색을 시작하려면 모델 연결이 필요합니다. 연결 상태를 확인해 주세요.':'';
-    const reason=recording?'':hasRun?unavailable:issue?.message||unavailable;
+    const local=study.workflow?.source.local_run;
+    const reason=recording?'':hasRun?unavailable:issue?.message||(local&&serverReady?'':unavailable);
     el('transmissionStatus').hidden=!reason;
     // 규칙 기반 엔진이면 비용이 없다는 것과 결과가 체험용이라는 것을 실행 전에 알린다
-    el('engineNotice').hidden=capabilities?.agent_engine!=='rule'||running||executed;
-    const showModelNotice=Boolean(capabilities?.llm_ready&&capabilities.agent_engine!=='rule'&&!executed&&!reason);
+    el('engineNotice').hidden=Boolean(local)||capabilities?.agent_engine!=='rule'||running||executed;
+    const showModelNotice=Boolean(capabilities?.llm_ready&&(local||capabilities.agent_engine!=='rule')&&!executed&&!reason);
     const modelNotice=el('llmNotice');
     modelNotice.hidden=!showModelNotice;
     if(showModelNotice){
       const provider=capabilities?.provider==='openai'?'OpenAI':capabilities?.provider==='gemini'?'Google':'모델 제공사';
       const webRun=['web','html'].includes(study.workflow?.source?.kind||'');
-      const profile=webRun&&capabilities?.browser_run_profile==='sol-lite1'&&capabilities.browser_run_model
+      const profile=local?`웹 탐색·평가 ${local.model} · 추정 비용 $${local.limit} 도달 시 추가 요청 중단. `:webRun&&capabilities?.browser_run_profile==='sol-lite1'&&capabilities.browser_run_model
         ? `웹 탐색·평가 ${capabilities.browser_run_model} · 추정 비용 $${capabilities.browser_estimate_stop_usd} 도달 시 추가 요청 중단. ` : '';
       modelNotice.textContent=profile+`실행 시 페르소나 카드와 화면 캡처가 ${provider}에 전송되며, 모델 사용료가 발생할 수 있어요.`;
     }else{
@@ -984,10 +986,12 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     const issue=navigationIssue('run');if(issue){location.hash=`#${issue.view}`;notice(issue.message,true);return;}
     const owner = sessionEpoch, draftId = study.id;
     await probe(); requireSession(owner, draftId);
-    if (!study.runs?.act && capabilities?.agent_engine !== 'rule' && capabilities?.persona_transmission_allowed === false) throw new Error('실제 페르소나 카드의 외부 전송이 보류되어 있습니다.');
+    if (!study.runs?.act && !study.workflow?.source.local_run && capabilities?.agent_engine !== 'rule' && capabilities?.persona_transmission_allowed === false) throw new Error('실제 페르소나 카드의 외부 전송이 보류되어 있습니다.');
     if (!study.runs?.act && !study.runs?.ask) await prepare();
     requireSession(owner, draftId); if (!serverReady || (!study.runs?.act&&capabilities?.agent_engine!=='rule'&&!capabilities?.llm_ready)) throw new Error('실제 실행 서버와 LLM 키를 준비해 주세요. 상단 연결 상태에서 확인할 수 있습니다.');
     if (!study.serverId || !study.personas.length) throw new Error('실제 페르소나 패널을 먼저 생성해 주세요.');
+    const local=study.workflow?.source.local_run;
+    if(local&&!study.runs?.act&&!window.confirm(`이번 탐색에서 가상 프로필·화면·행동 기록을 OpenAI ${local.model}에 전송할까요? 추정 비용 $${local.limit}에서 추가 요청을 멈추며 실제 청구액은 달라질 수 있어요.`))return;
     running = true; el<HTMLButtonElement>('startRun').disabled = true; notice('');
     try {
       requireSession(owner,draftId);
@@ -996,7 +1000,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
         let id = study.runs?.[mode];
         if (id && (await api.getRun(id)).status === 'failed') throw new Error('이 실행은 실패로 종료됐습니다. 저장된 근거를 확인하거나 수정안으로 새 테스트를 만드세요.');
         requireSession(owner, draftId);
-        if (!id) { id = (await api.startRun(study.serverId, mode)).id; requireSession(owner, draftId); study.status='running'; study.runs = { ...study.runs, [mode]: id }; if (mode === 'act') study.runStartedAt = new Date().toISOString(); persist(); lockInputs(); }
+        if (!id) { id = (await api.startRun(study.serverId, mode, Boolean(local))).id; requireSession(owner, draftId); study.status='running'; study.runs = { ...study.runs, [mode]: id }; if (mode === 'act') study.runStartedAt = new Date().toISOString(); persist(); lockInputs(); }
         while (true) {
           const [status, report] = await Promise.all([api.getRun(id), api.getRunReport(id)]);
           requireSession(owner, draftId);
@@ -2141,7 +2145,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
       if(result.scope.audience?.entry_ids.length)audienceBuilder.refresh();
       if(kind==='web')saveSourceCredentials();
       fillProductFromScreens();if(!study.product.features.length)study.product.features=[study.task];
-      sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice('시작 화면이 연결됐어요. 기능 확인으로 이동하면 수집을 시작해요.');
+      sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice(result.source.local_marketlog?'기존 실험의 기능 17개를 불러왔어요. 기능 확인에서 화면을 새로 수집해요.':'시작 화면이 연결됐어요. 기능 확인으로 이동하면 수집을 시작해요.');
     }catch(error){if(sameSession(owner,id)){sourceCheck={phase:'error',error:message(error)};renderSourceRecognition();}throw error;}
   }
 

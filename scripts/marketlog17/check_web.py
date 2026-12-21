@@ -4,7 +4,7 @@ from install import RT
 from preset import inputs
 
 
-async def check_workspace(page, ui, api, caps):
+async def check_workspace(page, ui, api, caps, *, direct_url=None):
     config, items, panel, tags = inputs(5)
     names = [item["name"] for item in items]
     page.on("pageerror", lambda e: print("Page error", str(e)[:150]))
@@ -12,17 +12,13 @@ async def check_workspace(page, ui, api, caps):
         "response",
         lambda r: print(r.status, r.url.split("?")[0]) if r.status >= 400 else None,
     )
-    # Only enable the final button in the UI. The real API has no key, and POST /runs is blocked.
-    await page.route(
-        "**/api/capabilities",
-        lambda r: r.fulfill(
-            json={
-                **caps,
-                "llm_ready": True,
-                "persona_transmission_allowed": True,
-            }
-        ),
-    )
+    if not direct_url:
+        await page.route(
+            "**/api/capabilities",
+            lambda r: r.fulfill(
+                json={**caps, "llm_ready": True, "persona_transmission_allowed": True}
+            ),
+        )
     await page.route("**/runs", lambda r: r.abort())
     await page.set_viewport_size({"width": 1480, "height": 940})
     page.set_default_timeout(12000)
@@ -34,12 +30,20 @@ async def check_workspace(page, ui, api, caps):
         await page.wait_for_url("**/#product")
         print("New project from workspace")
         async with page.expect_response("**/sources/web", timeout=65000) as pending:
-            await page.locator("#connectTeam").click()
+            if direct_url:
+                assert not await page.locator("#connectTeam").count()
+                await page.locator("#sourceUrl").fill(direct_url)
+                await page.locator("#connectWeb").click()
+            else:
+                await page.locator("#connectTeam").click()
         response = await pending.value
         assert response.ok, response.status
         data = await response.json()
         sid = data["study_id"]
-        assert data["source"]["inspection"]["authenticated"]
+        if direct_url:
+            assert data["source"]["local_run"] == {"model": "gpt-6.2-sol", "limit": 3}
+        else:
+            assert data["source"]["inspection"]["authenticated"]
         assert data["source"]["team_setup"]
         assert data["scope"]["audience"]["requested_count"] == 3
         print("Login and source OK", sid)
@@ -58,9 +62,15 @@ async def check_workspace(page, ui, api, caps):
         await page.wait_for_url("**/#run")
         await page.wait_for_timeout(800)
         await page.screenshot(path=RT / "check.png")
+        if direct_url:
+            assert "gpt-6.2-sol" in await page.locator("#llmNotice").inner_text()
+            page.once("dialog", lambda d: d.accept())
         async with page.expect_request(f"**/studies/{sid}/runs") as pending:
             await page.locator("#startRun").click()
-        assert (await pending.value).post_data_json == {"mode": "act"}
+        expected = {"mode": "act"}
+        if direct_url:
+            expected["confirm_local_marketlog"] = True
+        assert (await pending.value).post_data_json == expected
         report = await (await page.request.get(f"{api}/studies/{sid}")).json()
         flow = await (await page.request.get(f"{api}/studies/{sid}/workflow")).json()
         scope, source = flow["scope"], flow["source"]
