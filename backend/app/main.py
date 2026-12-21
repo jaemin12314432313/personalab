@@ -20,7 +20,13 @@ from app.api import (
     workspace,
 )
 from app.api.deps import check_csrf
-from app.core.config import BROWSER_RUNTIME, LLM_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, settings
+from app.core.config import (
+    BROWSER_RUNTIME,
+    LLM_DEFAULT_MODEL,
+    OPENAI_DEFAULT_MODEL,
+    SOL_LITE_MODEL,
+    settings,
+)
 from app.core.db import SessionLocal, get_session
 from app.repositories import exploration as exploration_repo
 from app.repositories import persona_library as library_repo
@@ -80,6 +86,9 @@ class CapabilitiesResponse(BaseModel):
     library_ready: bool = False
     library_count: int = 0
     model: str = ""
+    browser_run_profile: str = "standard"
+    browser_run_model: str | None = None
+    browser_estimate_stop_usd: float | None = None
     persona_transmission_allowed: bool = False
     figma_ready: bool = False
     local_tools_enabled: bool = False
@@ -118,6 +127,10 @@ async def capabilities(session: AsyncSession = Depends(get_session)) -> Capabili
     rule_engine = rule_agent.use_rule_engine()
     if not settings.llm_api_key and not rule_engine:
         missing.append("에이전트 실행에 사용할 LLM API 키 설정 필요")
+    model = settings.llm_model or (
+        OPENAI_DEFAULT_MODEL if settings.llm_provider == "openai" else LLM_DEFAULT_MODEL
+    )
+    lite = settings.browser_run_profile == "sol-lite1" and not rule_engine
     return CapabilitiesResponse(
         persona_ready=persona_ready,
         browser_ready=bool(
@@ -133,8 +146,10 @@ async def capabilities(session: AsyncSession = Depends(get_session)) -> Capabili
         agent_engine="rule" if rule_engine else "llm",
         provider=settings.llm_provider,
         persona_transmission_allowed=settings.allow_persona_transmission,
-        model=settings.llm_model
-        or (OPENAI_DEFAULT_MODEL if settings.llm_provider == "openai" else LLM_DEFAULT_MODEL),
+        model=model,
+        browser_run_profile=settings.browser_run_profile,
+        browser_run_model=None if rule_engine else SOL_LITE_MODEL if lite else model,
+        browser_estimate_stop_usd=settings.sol_lite_estimate_stop_usd if lite else None,
         library_ready=library_count > 0,
         library_count=library_count,
         missing=missing,

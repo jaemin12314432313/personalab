@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from copy import deepcopy
 from functools import cache
 
@@ -24,6 +25,14 @@ from app.core.config import (
     OPENAI_RETRY_WAIT_SEC,
     OPENAI_TRUNCATION_RETRY_TOKENS,
     PERSONA_TRANSMISSION_BLOCKED,
+    SOL_CACHED,
+    SOL_INPUT,
+    SOL_LITE_MODEL,
+    SOL_LITE_OUTPUT_FLOOR,
+    SOL_LITE_REASONING,
+    SOL_LITE_TIMEOUT,
+    SOL_OUTPUT,
+    SOL_WRITE,
     settings,
 )
 
@@ -37,15 +46,41 @@ class UsageSink:
 
     def __init__(self):
         self._lock = threading.Lock()
+        self.sol_lite = False
+        self._estimate_micro = 0.0
         self.calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
 
-    def add(self, input_tokens: int, output_tokens: int):
+    def add(self, input_tokens: int, output_tokens: int, *, estimate_micro: float = 0):
         with self._lock:
             self.calls += 1
+            self._estimate_micro += estimate_micro
             self.input_tokens += int(input_tokens or 0)
             self.output_tokens += int(output_tokens or 0)
+
+    def check_budget(self):
+        with self._lock:
+            if (
+                self.sol_lite
+                and self._estimate_micro >= settings.sol_lite_estimate_stop_usd * 1_000_000
+            ):
+                raise FatalLLMError("실행의 추정 비용 중단선에 도달해 추가 AI 요청을 중단했습니다.")
+
+    def record_openai(self, usage: dict):
+        inputs, outputs = usage.get("input_tokens") or 0, usage.get("output_tokens") or 0
+        estimate = 0.0
+        if self.sol_lite:
+            details = usage.get("input_tokens_details") or {}
+            cached = details.get("cached_tokens") or 0
+            write = details.get("cache_write_tokens") or 0
+            estimate = (
+                SOL_INPUT * max(0, inputs - cached - write)
+                + SOL_CACHED * cached
+                + SOL_WRITE * write
+                + SOL_OUTPUT * outputs
+            )
+        self.add(inputs, outputs, estimate_micro=estimate)
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -53,6 +88,11 @@ class UsageSink:
                 "calls": self.calls,
                 "input_tokens": self.input_tokens,
                 "output_tokens": self.output_tokens,
+                **(
+                    {"estimated_usd": round(self._estimate_micro / 1_000_000, 6)}
+                    if self.sol_lite
+                    else {}
+                ),
             }
 
 
@@ -64,6 +104,22 @@ def start_usage() -> UsageSink:
     sink = UsageSink()
     _USAGE.set(sink)
     return sink
+
+
+@contextmanager
+def run_usage():
+    """실행과 하위 작업에만 설정을 적용하고 같은 요청의 다음 작업에는 넘기지 않는다."""
+    sink = UsageSink()
+    token = _USAGE.set(sink)
+    try:
+        yield sink
+    finally:
+        _USAGE.reset(token)
+
+
+def sol_lite_active() -> bool:
+    sink = _USAGE.get()
+    return sink is not None and sink.sol_lite
 
 
 class LLMError(RuntimeError):
@@ -147,7 +203,9 @@ def openai_text(
             user_content.append(part)
         else:
             raise LLMError("지원하지 않는 LLM 입력 형식입니다.")
-    model = settings.llm_model or OPENAI_DEFAULT_MODEL
+    sink = _USAGE.get()
+    lite = sol_lite_active()
+    model = SOL_LITE_MODEL if lite else settings.llm_model or OPENAI_DEFAULT_MODEL
     payload = {
         "model": model,
         "instructions": system,
@@ -163,10 +221,17 @@ def openai_text(
         "max_output_tokens": max_output_tokens or settings.llm_max_output_tokens,
         "store": False,
     }
-    if model.startswith("gpt-5.4") or model == "gpt-6-luna":
+    if lite:
+        payload["reasoning"] = {"effort": SOL_LITE_REASONING}
+        payload["max_output_tokens"] = max(max_output_tokens or 0, SOL_LITE_OUTPUT_FLOOR)
+        sink.check_budget()
+    elif model.startswith("gpt-5.4") or model == "gpt-6-luna":
         payload["reasoning"] = {"effort": "low" if deliberate else "none"}
     response = get_openai_client().post(
-        "responses", json=payload, headers={"Authorization": "Bearer " + settings.llm_api_key}
+        "responses",
+        json=payload,
+        headers={"Authorization": "Bearer " + settings.llm_api_key},
+        **({"timeout": SOL_LITE_TIMEOUT} if lite else {}),
     )
     try:
         body = response.json()
@@ -180,9 +245,8 @@ def openai_text(
             usage.get("input_tokens", 0),
             usage.get("output_tokens", 0),
         )
-        sink = _USAGE.get()
         if sink is not None:
-            sink.add(usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+            sink.record_openai(usage)
     status = response.status_code
     if status >= 400:
         error = body.get("error", {}) if isinstance(body, dict) else {}
@@ -243,6 +307,7 @@ def call_llm(
     """max_output_tokens: 응답이 긴 호출(휴리스틱 평가 등)만 기본 한도보다 크게 줄 때 쓴다."""
     last_error = "사용할 수 있는 JSON 응답이 없습니다."
     last_validation_error = ""
+    default_limit = SOL_LITE_OUTPUT_FLOOR if sol_lite_active() else settings.llm_max_output_tokens
     output_limit = max_output_tokens
     attempts = 1 if last_attempt else settings.llm_max_retries
     for attempt in range(attempts):
@@ -295,15 +360,13 @@ def call_llm(
             if feedback_on_retry and settings.llm_provider == "openai":
                 deliberate = True
                 if max_output_tokens is None:
-                    output_limit = max(
-                        settings.llm_max_output_tokens, OPENAI_TRUNCATION_RETRY_TOKENS
-                    )
+                    output_limit = max(default_limit, OPENAI_TRUNCATION_RETRY_TOKENS)
         except TruncatedOutput as exc:
             # 같은 화면에서 다시 판단한다. 잘린 JSON으로 브라우저 동작을 실행하지 않는다.
             last_error = str(exc)
             last_validation_error = "설명을 짧게 줄이고 JSON을 끝까지 작성하세요"
             if max_output_tokens is None:
-                output_limit = max(settings.llm_max_output_tokens, OPENAI_TRUNCATION_RETRY_TOKENS)
+                output_limit = max(default_limit, OPENAI_TRUNCATION_RETRY_TOKENS)
         except RetryableLLMError as exc:
             last_error = str(exc)
             if attempt + 1 < attempts:

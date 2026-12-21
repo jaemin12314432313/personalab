@@ -57,7 +57,14 @@ export interface UXReview {
   };
   issues: ReviewIssue[];
 }
-export interface RunMeta { review?: UXReview|null; review_error?: boolean; engine: "rule" | "llm"; model?: string | null; prompt_rev?: string | null; usage?: { calls: number; input_tokens: number; output_tokens: number } | null; failed_personas?: number }
+export interface RunMeta {
+  review?: UXReview|null; review_error?: boolean; engine: "rule" | "llm";
+  model?: string | null; prompt_rev?: string | null; failed_personas?: number;
+  browser_run_profile?: string|null; reasoning?: string|null; timeout_seconds?: number|null;
+  output_token_floor?: number|null; estimate_stop_usd?: number|null; run_concurrency?: number|null;
+  max_turns?: number|null; heuristic_eval?: boolean|null;
+  usage?: { calls: number; input_tokens: number; output_tokens: number; estimated_usd?: number } | null;
+}
 export interface Ask { usage_intention: number; willingness_to_pay: number; concern: string; needed_features: string[]; unneeded_features: string[]; reason: string }
 export interface Observation { dimension: string; polarity: "issue" | "good"; severity?: "minor" | "moderate" | "blocking" | null; note: string; element?:string|null }
 export const OBS_DIMENSIONS = ["이해", "길찾기", "시각", "입력·피드백", "신뢰", "조작성", "인상"] as const;

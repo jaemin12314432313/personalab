@@ -59,6 +59,30 @@ def test_openai_sends_strict_server_only_payload(transport):
     assert "test-secret-not-real" not in calls[0].content.decode()
 
 
+def test_sol_lite_request_and_budget_are_local_to_one_run(transport, monkeypatch):
+    calls, responses = transport
+    monkeypatch.setattr(llm.settings, "sol_lite_estimate_stop_usd", 0.00014)
+    responses.extend(success({"ok": True}) for _ in range(3))
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+    with llm.run_usage() as sink:
+        sink.sol_lite = True
+        for limit in (1500, 4000):
+            llm.call_llm("rules", ["screen"], schema, max_output_tokens=limit)
+        assert sink.snapshot()["estimated_usd"] == 0.00014
+        with pytest.raises(llm.FatalLLMError, match="추정 비용"):
+            llm.call_llm("rules", ["screen"], schema)
+    assert len(calls) == 2
+    for req, limit in zip(calls, [1800, 4000], strict=True):
+        body = json.loads(req.content)
+        assert body["model"] == "gpt-6.2-sol"
+        assert body["reasoning"] == {"effort": "low"}
+        assert body["max_output_tokens"] == limit
+        assert body["store"] is False
+        assert req.extensions["timeout"]["read"] == 75
+    llm.call_llm("rules", ["interview"], schema)
+    assert json.loads(calls[-1].content)["model"] == "gpt-5.4-mini"
+
+
 def incomplete(reason):
     return httpx.Response(
         200,
