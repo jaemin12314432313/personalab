@@ -41,6 +41,7 @@ from app.services import (
     feature_review,
     sessions,
     site_map,
+    team_workspace,
     test_photo,
 )
 
@@ -212,6 +213,10 @@ async def connect(
         viewport = "mobile"
     state = sessions.get(study.id) if reuse_session else None
     entry_capture = {}
+    team = product_kind == "web" and viewport == "mobile" and login is None
+    if team and state is None:
+        login = team_workspace.login_for(source)
+        team = login is not None
     if login is not None:
         # 계정은 여기서 한 번 로그인에만 쓰고 버린다. 남는 것은 로그인된 세션(서버 메모리)뿐이다
         try:
@@ -273,6 +278,13 @@ async def connect(
         else "",
         "reviewed_exploration_id": "",
     }
+    if team and team_workspace.matches(observed) and state is not None:
+        observed["team_setup"] = True
+        if not previous_source:
+            team_workspace.initialize(observed, scope)
+        elif same_test_source:
+            scope["focus"] = previous_scope.get("focus", "")
+            scope["mode"] = previous_scope.get("mode", "general")
     if current and (current.source_json or {}).get("needs_reconnect"):
         # 수정 회차에서 화면만 다시 받는 경우: 이전 회차에 적어 둔 탐색 범위·핵심 확인 항목은 그대로
         # 이어받는다
@@ -483,7 +495,8 @@ async def review_features(
         await session.commit()
         try:
             with browser.session_for(study_id):
-                await feature_review.review(source, site, message, scope.get("test_location"))
+                if message or not team_workspace.apply_review(source, site):
+                    await feature_review.review(source, site, message, scope.get("test_location"))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         current = await exploration_repo.locked(session, study_id)

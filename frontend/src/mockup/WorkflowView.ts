@@ -26,6 +26,7 @@ export function sourceMarkup(){
         <input id="sourceUrl" class="input" type="url" placeholder="https://your-product.com" autocomplete="url">
         <button type="button" class="btn solid" id="connectWeb">연결하기 →</button>
       </div>
+      ${import.meta.env.VITE_MARKETLOG_URL?'<div class="wf-carry-offer"><span>판매자 계정 · 기능 17개 · 참여자 3명</span><button type="button" class="btn" id="connectTeam">마켓로그 실험 연결 →</button></div>':''}
       <fieldset class="wf-login" aria-describedby="sourceLoginHint">
         <legend>화면 확인용 테스트 계정 <span>(선택)</span></legend>
         <p id="sourceLoginHint" class="wf-login-hint">로그인이 필요한 화면을 확인할 때만 입력하세요. 페르소나는 로그인 전부터 시작해요.</p>

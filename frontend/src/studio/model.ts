@@ -86,7 +86,7 @@ export interface SnapshotAction {
 }
 export interface FeatureReview {
   recorded?:boolean;
-  engine:'ai'|'rules'|'fallback';
+  engine:'ai'|'rules'|'fallback'|'reference';
   items:{name:string;status:'screen'|'control'|'related'|'unknown';url:string|null;label:string;added:boolean;condition:string;category?:string;description?:string;success?:string;requires?:string;origin?:'screen_rule'}[];
   selected:string[];last_request:string[];recheck_failed:boolean;
 }

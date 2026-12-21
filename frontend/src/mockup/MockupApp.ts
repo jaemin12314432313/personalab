@@ -2138,6 +2138,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
       }
       requireSession(owner,id);
       study.workflow=result;study.screens=result.screens;study.evidence=[];study.task=result.scope.scenario||'주요 화면을 살펴보세요.';study.goal='__browser_goal__';study.status='draft';
+      if(result.scope.audience?.entry_ids.length)audienceBuilder.refresh();
       if(kind==='web')saveSourceCredentials();
       fillProductFromScreens();if(!study.product.features.length)study.product.features=[study.task];
       sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice('시작 화면이 연결됐어요. 기능 확인으로 이동하면 수집을 시작해요.');
@@ -2332,6 +2333,14 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
       return;
     }
     if(target.id==='connectWeb')void task(()=>connectSource('web'));
+    if(target.id==='connectTeam'&&import.meta.env.VITE_MARKETLOG_URL){
+      input('sourceUrl').value=import.meta.env.VITE_MARKETLOG_URL;
+      input('pname').value||='마켓로그';
+      input('sourceLoginUser').value='';
+      input('sourceLoginPass').value='';
+      root.querySelector<HTMLInputElement>('input[name="sourceViewport"][value="mobile"]')?.click();
+      void task(()=>connectSource('web'));
+    }
     if(target.dataset.browserEvidence)renderBrowserEvidence(Number(target.dataset.browserEvidence));
     if(target.id==='compareRounds')void task(compareRounds);
   });

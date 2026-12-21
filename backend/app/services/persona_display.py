@@ -1,8 +1,10 @@
 """고객 응답용 최소 프로필. 원문과 엔진 속성은 DB에서만 사용한다."""
 
+import json
+import os
 from copy import deepcopy
 
-from app.core.config import AUDIENCE_TRAIT_OPTIONS
+from app.core.config import AUDIENCE_TRAIT_OPTIONS, settings
 from app.core.regions import region_name
 
 _TRAIT_ALIASES: dict[str, tuple[str, ...]] = {
@@ -46,6 +48,15 @@ def grade(value):
     return str(value) if value in ("낮음", "중간", "높음", "미등록") else "미등록"
 
 
+def display_alias(entry_id, fallback):
+    # Only the team launcher supplies aliases for the ten published synthetic cards.
+    # Never derive a visible alias from a raw provider ID.
+    if settings.local_tools_enabled and entry_id:
+        aliases = json.loads(os.getenv("MARKETLOG_TEAM_ALIASES", "{}"))
+        return aliases.get(str(entry_id), fallback)
+    return fallback
+
+
 def public_attributes(attributes, display_id=""):
     profile = attributes.get("profile") or {}
     traits = attributes.get("traits") or {}
@@ -71,7 +82,7 @@ def public_attributes(attributes, display_id=""):
     if source.get("local_demo") is True:
         origin["local_demo"] = True
     if display_id:
-        origin["persona_id"] = display_id
+        origin["persona_id"] = display_alias(source.get("library_entry_id"), display_id)
     origin["synthetic"] = True
     existing_audience = attributes.get("audience_traits") or {}
     original_row = attributes.get("original_row") or {}

@@ -52,6 +52,43 @@ def inputs(group):
     return config, features, panel, selected
 
 
+def checked_photo():
+    raw = (WEB / "public/rehearsal/sample-apples.jpg").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != (
+        "3adf87efa881bf73beefd996076681a256195088a6032150a1f7e848e09da615"
+    ):
+        raise ValueError("The demo photo does not match the reference image.")
+    return "data:image/jpeg;base64," + base64.b64encode(raw).decode()
+
+
+async def prepare_workspace(origin, path):
+    """Install the local library and defaults without creating any study or run."""
+    from app.core.db import SessionLocal, engine
+    from app.repositories import persona_library
+
+    config, items, panel, tags = inputs(5)
+    try:
+        async with SessionLocal() as session:
+            panel_id, _ = await persona_library.store_panel(session, panel)
+            rows = await persona_library.list_entries(session, panel_id)
+            ids = {row.source_persona_id: row.id for row in rows}
+            config["audience"].update(
+                entry_ids=[ids[t] for t in tags], requested_count=len(tags)
+            )
+            await session.commit()
+    finally:
+        await engine.dispose()
+    for item in items:
+        item["url"] = item["url"].replace("http://localhost:3000", origin)
+    path.write_text(
+        json.dumps(dict(scope=config, items=items, image=checked_photo())),
+        encoding="utf-8",
+    )
+    return json.dumps(
+        {ids[e["source_persona_id"]]: e["source_persona_id"] for e in panel["entries"]}
+    )
+
+
 async def seed(study_id, group, password, origin):
     from sqlalchemy import select
     from app.api.workflow import set_browser_task
@@ -68,14 +105,8 @@ async def seed(study_id, group, password, origin):
     )
 
     config, items, panel, tags = inputs(group)
-    raw = (WEB / "public/rehearsal/sample-apples.jpg").read_bytes()
-    photo = "data:image/jpeg;base64," + base64.b64encode(raw).decode()
+    photo = checked_photo()
     metadata, _ = test_photo.decode(photo)
-    if (
-        hashlib.sha256(raw).hexdigest()
-        != "3adf87efa881bf73beefd996076681a256195088a6032150a1f7e848e09da615"
-    ):
-        raise ValueError("The demo photo does not match the reference image.")
     url = URL.replace("http://localhost:3000", origin)
     for item in items:
         item["url"] = item["url"].replace("http://localhost:3000", origin)

@@ -13,7 +13,7 @@ import time
 from urllib.request import urlopen
 
 from install import MARKET, MPY, NODE, PY, ROOT, RT, WEB, environment
-from preset import seed
+from preset import URL, prepare_workspace, seed
 
 HERE = Path(__file__).resolve().parent
 BE = ROOT / "backend"
@@ -148,6 +148,28 @@ async def open_studio(group, check, password):
                 auth = await post("/auth/register", creds)
             if not auth.ok:
                 raise RuntimeError(f"로그인 실패 {auth.status}")
+            if group is None:
+                caps = await (await client.get(API + "/capabilities")).json()
+                assert caps["browser_run_profile"] == "sol-lite1"
+                assert caps["browser_run_model"] == "gpt-6.2-sol"
+                assert caps["browser_ready"] and (check or caps["llm_ready"])
+                if check:
+                    from check_web import check_workspace
+
+                    assert (
+                        not caps["llm_ready"]
+                        and not caps["persona_transmission_allowed"]
+                    )
+                    await check_workspace(page, UI, API, caps)
+                else:
+                    await page.goto(UI + "/#workspace")
+                    print(
+                        "새 앱·웹 → 마켓로그 실험 연결 → 기능 확인 순서로 진행하세요."
+                    )
+                    print("사용을 마치면 브라우저를 닫으세요.")
+                    while browser.is_connected() and not page.is_closed():
+                        await asyncio.sleep(0.5)
+                return
             created = await post(
                 "/studies", {"name": f"마켓로그 · 17개 · 그룹 {group}"}
             )
@@ -244,7 +266,7 @@ async def open_studio(group, check, password):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--group", type=int, choices=range(1, 6), default=5)
+    parser.add_argument("--group", type=int, choices=range(1, 6))
     parser.add_argument("--check", action="store_true", help="No key or model calls")
     args = parser.parse_args()
     environment()
@@ -274,7 +296,15 @@ def main():
     wait(db, "postgres", "READY")
     password = local_secret("market.password")
     seller(password)
-    vite("studio-web", ROOT / "frontend", 5173, VITE_MARKETLOG17="1")
+    origin = f"http://localhost:{WEB_PORT}"
+    team_url = URL.replace("http://localhost:3000", origin)
+    vite(
+        "studio-web",
+        ROOT / "frontend",
+        5173,
+        VITE_MARKETLOG17="1",
+        VITE_MARKETLOG_URL=team_url,
+    )
     os.chdir(BE)
     os.environ.update(
         DATABASE_URL=f"postgresql+asyncpg://personalab:{pg}@127.0.0.1:55443/personalab",
@@ -293,11 +323,17 @@ def main():
         AUTH_ALLOWED_ORIGINS='["http://127.0.0.1:5173","http://127.0.0.1:8000"]',
     )
     subprocess.run([PY, "-m", "alembic", "upgrade", "head"], check=True)
+    defaults = RT / "workspace.json"
+    aliases = asyncio.run(prepare_workspace(origin, defaults))
     api = start(
         "studio-api",
         [PY, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
         BE,
         LLM_API_KEY=key,
+        MARKETLOG_TEAM_DEFAULTS=str(defaults),
+        MARKETLOG_TEAM_ALIASES=aliases,
+        MARKETLOG_TEAM_URL=team_url,
+        MARKETLOG_TEAM_PASSWORD=password,
     )
     wait(api, "studio-api", API + "/capabilities")
     asyncio.run(open_studio(args.group, args.check, password))
