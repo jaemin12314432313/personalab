@@ -29,7 +29,9 @@ export async function prepareStudy(study: Study, onCreated: (id: number) => void
   const id = study.serverId || (await request<{ id: number }>("/studies", { name: study.name })).id;
   onCreated(id);
   await request(`/studies/${id}/name`, {name:study.product.name||study.name});
-  await request(`/studies/${id}/product`, { description: `${study.product.name}\n${study.product.description}`, features: study.product.features, price: study.product.price });
+  // The prepared local run had no extra product prompt. Don't add an inferred page title.
+  const preset = import.meta.env.VITE_MARKETLOG17 === '1' && study.workflow?.scope.product_id?.startsWith('m17-');
+  if (!preset) await request(`/studies/${id}/product`, { description: `${study.product.name}\n${study.product.description}`, features: study.product.features, price: study.product.price });
   if (study.workflow?.source.kind === 'web' || study.workflow?.source.kind === 'html') {
     await saveWorkflow(id, scopeWithNote(study));
   } else {
