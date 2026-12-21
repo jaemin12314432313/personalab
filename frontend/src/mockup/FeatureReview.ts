@@ -111,7 +111,7 @@ export function createFeatureReview(options:{
   }
   function refresh(){
     if(!container||!container.isConnected)return;
-    const review=current(),locked=!options.canEdit();
+    const study=options.study(),review=current(),locked=!options.canEdit();
     const selected=state.checked||new Set(review?.selected||[]);
     const content=review?featureList(review,selected,locked,state.filter):'<h3>주요 기능 확인</h3>';
     container.innerHTML=`<section class="fr-card" aria-label="기능 확인">
@@ -127,7 +127,7 @@ export function createFeatureReview(options:{
         <button type="button" data-feature-action="toggle" aria-controls="fr-add" aria-expanded="${state.adding}">${state.adding?'입력 닫기':'＋ 빠진 기능 알려주기'}</button>
         <span role="status"></span>
         ${review?'<button type="button" id="featureReviewSave" data-feature-action="save">선택 저장</button>':''}
-        ${!review||review.engine==='fallback'?'<button type="button" data-feature-action="analyze">기능 다시 확인</button>':''}
+        ${!review||review.engine==='fallback'||review.engine==='rules'&&study.workflow?.source.local_run?'<button type="button" data-feature-action="analyze">기능 다시 확인</button>':''}
       </div>`}
       </div>
     </section>`;
@@ -163,7 +163,9 @@ export function createFeatureReview(options:{
     try{
       const previousSelection=new Set(current()?.selected);
       const notes=(study.workflow?.scope.priorities||[]).filter(name=>!previousSelection.has(name));
-      const saved=await api.reviewFeatures(study.serverId,job.id,job.version,query,selected);
+      const localRun=study.workflow?.source.local_run;
+      const confirmLocal=!!localRun&&!selected&&window.confirm('기능 확인을 위해 수집한 메뉴·버튼 문구와 화면별 관찰 번호'+(query?' 및 추가 요청':'')+'를 OpenAI로 보낼까요? API 비용은 탐색 비용과 별도예요. 취소하면 화면 기록만으로 정리해요.');
+      const saved=await api.reviewFeatures(study.serverId,job.id,job.version,query,selected,confirmLocal);
       if(state!==local||options.study()!==study||!study.workflow||!options.canEdit())return;
       const latest=study.workflow.source.exploration;
       if(latest?.id!==job.id||latest.version>job.version)return;

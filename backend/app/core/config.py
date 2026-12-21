@@ -1,5 +1,7 @@
 """설정과 상수. 매직 넘버는 여기에만 선언한다."""
 
+import os
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -58,6 +60,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_browser_provider(self):
+        if "llm_provider" not in self.model_fields_set and self.llm_api_key.startswith("sk-"):
+            self.llm_provider = "openai"
         if self.browser_run_profile == "sol-lite1" and self.llm_provider != "openai":
             raise ValueError("sol-lite1 requires LLM_PROVIDER=openai")
         return self
@@ -149,7 +153,7 @@ MAX_WTP = 1_000_000  # Q6 월 지불 의향 상한 (원). 이상치 차단용
 # ── LLM 호출 (services/llm.py) ─────────────────────────────────
 # 무료 티어 모델. 한도는 https://aistudio.google.com/rate-limit. .env 의 LLM_MODEL 로 교체
 LLM_DEFAULT_MODEL = "gemini-3.5-flash-lite"
-OPENAI_DEFAULT_MODEL = "gpt-5.4-mini"
+OPENAI_DEFAULT_MODEL = SOL_LITE_MODEL
 OPENAI_API_BASE = "https://api.openai.com/v1"
 OPENAI_RETRY_WAIT_SEC = 2
 OPENAI_TRUNCATION_RETRY_TOKENS = 1800  # 기본 한도에서 잘렸을 때만 재시도 여유를 준다.
@@ -297,7 +301,23 @@ BROWSER_LOCAL_PORTS = (3000, 4173, 5173, 8080)
 # 로그인한 브라우저 세션을 서버 메모리에 두는 시간(초). DB·디스크에는 저장하지 않는다
 BROWSER_SESSION_TTL_S = 3600
 BROWSER_LOGIN_SETTLE_MS = 2500
-BROWSER_RUNTIME = Path(__file__).resolve().parents[3] / ".localtools" / "personalab" / "browsers"
+
+
+def browser_runtime():
+    configured = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if configured:
+        return Path(configured)
+    bundled = ENV_FILE.parent / ".localtools" / "personalab" / "browsers"
+    if any(bundled.glob("chromium*/*/chrome*")):
+        return bundled
+    if sys.platform == "win32":
+        return Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local")) / "ms-playwright"
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Caches/ms-playwright"
+    return Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")) / "ms-playwright"
+
+
+BROWSER_RUNTIME = browser_runtime()
 
 SITE_SCAN_MAX_PAGES = 20
 SITE_SCAN_MAX_DISCOVERED = 200

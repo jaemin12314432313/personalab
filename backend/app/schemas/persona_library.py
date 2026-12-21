@@ -35,9 +35,9 @@ class LibraryPersonaOut(BaseModel):
 
     @field_serializer("attributes")
     def display_attributes(self, value):
-        from app.services.persona_display import public_attributes
+        from app.services.persona_display import display_alias, public_attributes
 
-        return public_attributes(value, f"P{self.id:04}")
+        return public_attributes(value, display_alias(self.id, f"P{self.id:04}"))
 
     @field_serializer("profile_hash")
     def hidden_hash(self, value):
@@ -45,7 +45,9 @@ class LibraryPersonaOut(BaseModel):
 
     @field_serializer("source_persona_id")
     def display_id(self, value):
-        return f"P{self.id:04}"
+        from app.services.persona_display import display_alias
+
+        return display_alias(self.id, f"P{self.id:04}")
 
 
 class LibraryPageOut(BaseModel):

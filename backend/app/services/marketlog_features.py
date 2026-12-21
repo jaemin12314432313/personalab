@@ -108,7 +108,8 @@ INSTRUCTION = """
 계정·점포 저장을 상품 저장으로 해석하지 않는다. 주요 품목은 점포의 판매 품목이다.
 상품 홍보 문구 추천과 레시피 추천, 점포 위치 설정과 재료 위치 조회를 각각 구분한다.
 내 정보 보기와 계정 수정, 상품 목록과 상세 보기를 각각 구분한다.
-태그, 품목, 문구의 여러 선택지는 같은 편집 기능으로 묶는다.
+기존 상품의 태그와 추천 홍보 문구는 상품 정보 수정의 세부 항목으로 묶는다.
+품목 선택지는 하나로 묶는다.
 확인된 진입점만 쓰고 저장, 스캔, 지도 표시의 성공을 추정하지 않는다.
 """
 
@@ -368,6 +369,17 @@ def reconcile(source, rows, site, items, engine):
         if not hits:
             continue
         covered.update(row[0] for row in hits)
+        if name in {"상품 태그 관리", "상품 홍보 문구 선택"}:
+            edit = next((entry for entry in result if entry["name"] == "상품 정보 수정"), None)
+            if edit:
+                used.add(aliases)
+                edit.setdefault("fields", []).append("태그" if "태그" in name else "홍보 문구")
+                lower_url = edit["url"] + "#scroll-1"
+                if lower_url in pages and any(hit[3] == edit["url"] for hit in hits):
+                    edit["url"] = lower_url
+                fields = "·".join(edit["fields"])
+                edit["description"] = f"기존 상품의 사진, 판매 정보와 {fields}를 수정해요."
+                continue
         _, _, label, url, kind = min(
             hits, key=lambda row: (row[4] != "screen", len(pages[row[3]].get("path", [])), row[3])
         )
@@ -381,6 +393,18 @@ def reconcile(source, rows, site, items, engine):
         used.add(aliases)
         # 화면명과 기능명이 다를 때는 기존 '관련 화면' 판정을 유지한다.
         status = kind if feature_plan.simple(name) == feature_plan.simple(label) else "related"
+        # 같은 화면의 같은 메뉴에서 나온 설명만 사용한다.
+        linked = next(
+            (
+                item for item in items
+                if engine == "ai" and not item.get("added") and item.get("description")
+                and feature_plan.simple(item["name"]) == feature_plan.simple(name)
+                and any(item.get("url") == hit[3] and item.get("label") == hit[2] for hit in hits)
+            ),
+            None,
+        )
+        if linked and "지도를 불러오지 못" not in label:
+            description = linked["description"]
         result.append(
             {
                 **feature_plan.describe(name),
@@ -392,7 +416,7 @@ def reconcile(source, rows, site, items, engine):
                 "added": False,
                 "condition": "",
                 "status": status,
-                "origin": "screen_rule",
+                "origin": "ai" if linked else "screen_rule",
             }
         )
 

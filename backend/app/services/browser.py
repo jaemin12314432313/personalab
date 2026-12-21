@@ -50,7 +50,13 @@ from app.core.config import (
     REPEATED_ALERT_LIMIT,
     settings,
 )
-from app.services import browser_journey, evidence_rules, exploration_outcome, test_photo
+from app.services import (
+    browser_journey,
+    evidence_rules,
+    exploration_outcome,
+    marketlog_fixture,
+    test_photo,
+)
 from app.services.llm import (
     FatalLLMError,
     LLMError,
@@ -120,6 +126,8 @@ def normalized(url):
 def sandbox_origins():
     """운영자가 SANDBOX_ORIGINS로 지정한 주소들. 잘못된 항목은 무시한다."""
     found = set()
+    if marketlog_fixture.page_active():
+        found.update(origin(u) for u in marketlog_fixture.ORIGINS)
     for item in settings.sandbox_origins.split(","):
         parts = urlsplit(item.strip())
         if (
@@ -132,6 +140,8 @@ def sandbox_origins():
 
 
 def is_authorized_test_source(source):
+    if marketlog_fixture.verified(source):
+        return True
     try:
         return bool(
             source.get("kind") == "web"
@@ -398,6 +408,19 @@ async def shared_browser():
 async def open_page(
     source, viewport="desktop", *, navigation_timeout_ms=None, read_only=False, test_location=None
 ):
+    with marketlog_fixture.page_scope(source):
+        async with _open_page(
+            source,
+            viewport,
+            navigation_timeout_ms=navigation_timeout_ms,
+            read_only=read_only,
+            test_location=test_location,
+        ) as result:
+            yield result
+
+
+@asynccontextmanager
+async def _open_page(source, viewport, *, navigation_timeout_ms, read_only, test_location):
     os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(BROWSER_RUNTIME))
     from playwright.async_api import async_playwright
 
@@ -444,17 +467,20 @@ async def open_page(
                 await context.grant_permissions(["geolocation"], origin=test_origin)
             context.set_default_timeout(BROWSER_TIMEOUT_MS)
             blocked = BlockedRequests()
+            approved = sandbox_origins()
 
             async def route(request_route):
                 req = request_route.request
                 try:
                     if req.method not in ("GET", "HEAD") and (
-                        read_only or origin(req.url) not in sandbox_origins()
+                        read_only or origin(req.url) not in approved
                     ):
                         raise BrowserError("데이터를 변경하는 요청은 실행하지 않았습니다.")
                     if source["kind"] == "html" and origin(req.url) != base:
                         raise BrowserError("업로드 외부 요청")
-                    await validate_url(req.url, trusted)
+                    await validate_url(
+                        req.url, origin(req.url) if origin(req.url) in approved else trusted
+                    )
                     if req.is_navigation_request() and origin(req.url) != base:
                         raise BrowserError("다른 사이트로 이동")
                     await request_route.continue_()
@@ -985,7 +1011,9 @@ def signup_inputs(source, scope, screen=None):
         if scope.get("exploration") != "site":
             return {}
         # 일반 사이트를 가입 과제로 만들지 않고, 계정이 필요한 화면에서만 준비한다.
-        if not source.get("inspection", {}).get("authenticated"):
+        if not source.get("inspection", {}).get("authenticated") and not marketlog_fixture.verified(
+            source
+        ):
             if not screen or not (
                 login_controls(screen)
                 or any(SIGNUP_LABEL.search(e.get("text", "")) for e in screen["elements"])

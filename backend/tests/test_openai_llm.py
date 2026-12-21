@@ -42,6 +42,15 @@ def success(value):
     )
 
 
+def test_default_openai_sol_without_run_context(transport, monkeypatch):
+    calls, responses = transport
+    monkeypatch.setattr(llm.settings, "llm_model", "")
+    responses.append(success({"ok": True}))
+    llm.call_llm("features", ["menu"], {"type": "object", "properties": {}})
+    body = json.loads(calls[0].content)
+    assert body["model"] == "gpt-6.2-sol" and body["reasoning"]["effort"] == "low"
+
+
 def test_openai_sends_strict_server_only_payload(transport):
     calls, responses = transport
     responses.append(success({"ok": True}))

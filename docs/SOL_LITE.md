@@ -1,6 +1,6 @@
 # 마켓로그 실험 설정으로 실행하기
 
-**최근 17개 기능 실험은 [Windows 전용 실행 안내](MARKETLOG17.md)를 사용하세요.** 아래의 5개 기능과 10명 설정은 이전 실험 기록입니다.
+**최근 17개 기능 실험은 [일반 웹에서 실행](MARKETLOG17.md)할 수 있습니다.** 아래의 5개 기능과 10명 설정은 이전 실험 기록입니다.
 
 코드만 내려받으면 기본 프로필은 `standard`입니다. 저장된 샘플을 보는 데는 API 키가 필요 없습니다.
 새 실험을 하려면 먼저 [프로젝트 설치 안내](../README.md)에 따라 데이터베이스, 백엔드, Chromium과 페르소나 패널을 준비하세요.
@@ -13,7 +13,7 @@
 
 ```dotenv
 LLM_PROVIDER=openai
-LLM_MODEL=gpt-5.4-mini
+LLM_MODEL=gpt-6.2-sol
 AGENT_ENGINE=llm
 ALLOW_PERSONA_TRANSMISSION=true
 BROWSER_RUN_PROFILE=sol-lite1
@@ -24,7 +24,7 @@ SOL_LITE_ESTIMATE_STOP_USD=8
 
 | 단계 | 이 설정으로 적용되는 모델 |
 | --- | --- |
-| 사전 기능 확인, 1대1 인터뷰 | 기본 모델 `gpt-5.4-mini` |
+| 사전 기능 확인, 1대1 인터뷰 | 기본 모델 `gpt-6.2-sol` |
 | 웹·HTML 탐색과 해당 실행의 평가·개선 | 실험에 사용한 모델 ID `gpt-6.2-sol` |
 | 저장된 샘플 재생 | 새 모델 호출 없음 |
 

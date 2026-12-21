@@ -2,7 +2,8 @@
 
 import asyncio
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user_id
@@ -36,7 +37,7 @@ from app.schemas.study import (
     TaskOut,
 )
 from app.schemas.workspace import WorkspaceState
-from app.services import browser, heuristic, rule_agent, runner
+from app.services import browser, heuristic, marketlog_fixture, rule_agent, runner
 from app.services.figma.importer import FigmaImportError, import_file
 from app.services.persona.sample import sample_personas
 from app.services.report import build_results
@@ -287,13 +288,16 @@ async def generate_panel(
 async def start_run(
     body: RunCreate,
     background: BackgroundTasks,
+    request: Request,
     study: Study = Depends(owned_study),
     session: AsyncSession = Depends(get_session),
     launch: runner.Launcher = Depends(run_launcher),
 ):
     # Act는 규칙 기반 엔진이면 외부 전송·모델 비용이 없으므로 전송 허용이 없어도 시작할 수 있다
-    if not settings.allow_persona_transmission and not (
-        body.mode == "act" and rule_agent.use_rule_engine()
+    if (
+        not body.confirm_local_marketlog
+        and not settings.allow_persona_transmission
+        and not (body.mode == "act" and rule_agent.use_rule_engine())
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, PERSONA_TRANSMISSION_BLOCKED)
     await workspace_repo.lock_group(session, study)
@@ -308,6 +312,27 @@ async def start_run(
     if missing:
         raise HTTPException(status.HTTP_409_CONFLICT, f"먼저 입력하세요: {', '.join(missing)}")
     workflow = await workflow_repo.get(session, study.id)
+    source = workflow.source_json if workflow else {}
+    local = marketlog_fixture.paid_option(source)
+    if body.confirm_local_marketlog:
+        if (
+            not local
+            or body.mode != "act"
+            or not request.client
+            or request.client.host not in ("127.0.0.1", "::1")
+        ):
+            raise HTTPException(409, "로컬 마켓로그 실험 연결을 확인해 주세요.")
+        if not settings.allow_persona_transmission and not marketlog_fixture.panel_matches(
+            await study_repo.list_personas(session, study.id)
+        ):
+            raise HTTPException(409, "이 실행은 마켓로그 시연용 가상 참여자만 사용할 수 있어요.")
+    elif local:
+        raise HTTPException(409, "최종 확인에서 마켓로그 실행 조건과 비용을 확인해 주세요.")
+    if marketlog_fixture.verified(source):
+        try:
+            await marketlog_fixture.check_server()
+        except (httpx.HTTPError, ValueError, AttributeError):
+            raise HTTPException(409, "마켓로그 판매자 시연 서버를 확인해 주세요.") from None
     if workflow and workflow.source_json.get("kind") in ("web", "html"):
         from app.services.exploration import blocking_reason
 
@@ -324,7 +349,10 @@ async def start_run(
         except browser.BrowserError as exc:
             raise HTTPException(409, str(exc)) from None
     run = await run_repo.create_run(session, study.id, body.mode)
-    background.add_task(launch, run.id)
+    if body.confirm_local_marketlog:
+        background.add_task(marketlog_fixture.launch_once, launch, run.id)
+    else:
+        background.add_task(launch, run.id)
     return run
 
 

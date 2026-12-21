@@ -1,7 +1,8 @@
 import base64
 from copy import deepcopy
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user_id
@@ -39,8 +40,10 @@ from app.services import (
     exploration,
     feature_plan,
     feature_review,
+    marketlog_fixture,
     sessions,
     site_map,
+    team_workspace,
     test_photo,
 )
 
@@ -49,6 +52,8 @@ router = APIRouter(tags=["workflow"])
 
 def output(row, study_id):
     source = exploration_repo.public_source(row.source_json) if row else {}
+    if marketlog_fixture.verified(source):
+        source["local_run"] = marketlog_fixture.paid_option(source)
     if source.get("inspection", {}).get("authenticated"):
         source["session_expired"] = not sessions.get(study_id)
     if row and browser.is_authorized_test_source(source):
@@ -207,11 +212,16 @@ async def connect(
     product_kind="web",
     login=None,
     reuse_session=False,
+    rehearsal_photo=None,
 ):
     if product_kind != "web":
         viewport = "mobile"
     state = sessions.get(study.id) if reuse_session else None
     entry_capture = {}
+    team = product_kind == "web" and viewport == "mobile" and login is None
+    if team and state is None:
+        login = team_workspace.login_for(source)
+        team = login is not None
     if login is not None:
         # 계정은 여기서 한 번 로그인에만 쓰고 버린다. 남는 것은 로그인된 세션(서버 메모리)뿐이다
         try:
@@ -273,6 +283,20 @@ async def connect(
         else "",
         "reviewed_exploration_id": "",
     }
+    if rehearsal_photo is not None:
+        observed["team_setup"] = True
+        if not previous_source.get("local_marketlog"):
+            await marketlog_fixture.initialize(session, observed, scope, rehearsal_photo)
+        else:
+            scope["focus"] = previous_scope.get("focus", "")
+            scope["mode"] = previous_scope.get("mode", "general")
+    elif team and team_workspace.matches(observed) and state is not None:
+        observed["team_setup"] = True
+        if not previous_source:
+            team_workspace.initialize(observed, scope)
+        elif same_test_source:
+            scope["focus"] = previous_scope.get("focus", "")
+            scope["mode"] = previous_scope.get("mode", "general")
     if current and (current.source_json or {}).get("needs_reconnect"):
         # 수정 회차에서 화면만 다시 받는 경우: 이전 회차에 적어 둔 탐색 범위·핵심 확인 항목은 그대로
         # 이어받는다
@@ -302,6 +326,15 @@ def exploration_launcher():
     return exploration.launch
 
 
+async def local_photo():
+    try:
+        return await marketlog_fixture.check_server()
+    except (httpx.HTTPError, ValueError, AttributeError):
+        raise HTTPException(
+            422, "마켓로그 판매자 시연본과 API 서버(3000·8100)를 확인해 주세요."
+        ) from None
+
+
 @router.post("/studies/{study_id}/sources/recapture", response_model=SourceOut)
 async def recapture_source(
     study: Study = Depends(editable_study),
@@ -312,6 +345,10 @@ async def recapture_source(
     if saved.get("kind") not in ("web", "html"):
         raise HTTPException(409, "다시 캡처할 웹 또는 HTML 화면이 없습니다.")
     source = {k: saved[k] for k in ("kind", "url", "entry", "files", "entry_preview") if k in saved}
+    photo = None
+    if marketlog_fixture.verified(saved):
+        photo = await local_photo()
+        source["local_marketlog"] = True
     current = await repo.get(session, study.id)
     scope = (current.scope_json if current else {}) or {}
     return await connect(
@@ -321,23 +358,39 @@ async def recapture_source(
         session,
         scope.get("product_kind") or "web",
         reuse_session=True,
+        rehearsal_photo=photo,
     )
 
 
 @router.post("/studies/{study_id}/sources/web", response_model=SourceOut)
 async def web_source(
     body: WebSourceIn,
+    request: Request,
     study: Study = Depends(editable_study),
     session: AsyncSession = Depends(get_session),
 ):
-    return await connect(
-        {"kind": "web", "url": body.url},
-        body.viewport,
-        study,
-        session,
-        body.product_kind,
-        login=body.login,
-    )
+    source = {"kind": "web", "url": body.url}
+    photo = None
+    if (
+        body.viewport == "mobile"
+        and body.product_kind == "web"
+        and request.client
+        and request.client.host in ("127.0.0.1", "::1")
+        and marketlog_fixture.local_url(body.url)
+        and not team_workspace.matches(source)
+    ):
+        photo = await local_photo()
+        source["local_marketlog"] = True
+    with marketlog_fixture.page_scope(source):
+        return await connect(
+            source,
+            body.viewport,
+            study,
+            session,
+            body.product_kind,
+            login=body.login,
+            rehearsal_photo=photo,
+        )
 
 
 @router.post("/studies/{study_id}/sources/session", status_code=204)
@@ -359,15 +412,20 @@ async def restore_source_session(
     if not sessions.get(study.id):
         viewport = source.get("viewport", "desktop")
         try:
-            state = await browser.login(
-                source["url"],
-                body.login.username,
-                body.login.password.get_secret_value(),
-                viewport,
-                test_code=body.login.test_code.get_secret_value() if body.login.test_code else None,
-            )
-            with browser.with_session_state(state):
-                await browser.inspect({"kind": "web", "url": source["url"]}, viewport)
+            if marketlog_fixture.verified(source):
+                await local_photo()
+            with marketlog_fixture.page_scope(source):
+                state = await browser.login(
+                    source["url"],
+                    body.login.username,
+                    body.login.password.get_secret_value(),
+                    viewport,
+                    test_code=body.login.test_code.get_secret_value()
+                    if body.login.test_code
+                    else None,
+                )
+                with browser.with_session_state(state):
+                    await browser.inspect({"kind": "web", "url": source["url"]}, viewport)
         except browser.BrowserError as exc:
             raise HTTPException(422, str(exc)) from None
         sessions.put(study.id, state)
@@ -441,6 +499,7 @@ async def refresh_preview(
 @router.post("/studies/{study_id}/exploration/features", response_model=WorkflowOut)
 async def review_features(
     body: FeatureReviewIn,
+    request: Request,
     study: Study = Depends(editable_study),
     session: AsyncSession = Depends(get_session),
 ):
@@ -479,11 +538,19 @@ async def review_features(
             raise HTTPException(
                 422, "테스트 계정 연결이 만료됐어요. 화면 연결에서 다시 로그인해 주세요."
             )
+        local = marketlog_fixture.paid_option(source)
+        if body.confirm_local_features and (
+            not local or not request.client or request.client.host not in ("127.0.0.1", "::1")
+        ):
+            raise HTTPException(409, "로컬 마켓로그 기능 확인 설정을 확인해 주세요.")
         # Release study locks during browser and model calls. Recheck identity before saving.
         await session.commit()
         try:
-            with browser.session_for(study_id):
-                await feature_review.review(source, site, message, scope.get("test_location"))
+            with browser.session_for(study_id), marketlog_fixture.page_scope(source):
+                await feature_review.review(
+                    source, site, message, scope.get("test_location"),
+                    local_consent=body.confirm_local_features if local else None,
+                )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         current = await exploration_repo.locked(session, study_id)

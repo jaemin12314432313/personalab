@@ -67,8 +67,7 @@ export function featureList(review:FeatureReview,selected:Set<string>,locked:boo
   const items=filteredItems(review,selected,filter);
   const categories=[...new Set(review.items.map(item=>item.category).filter((s):s is string=>!!s))];
   const chip=(key:string,label:string)=>`<button type="button" data-feature-filter="${escapeText(key)}" aria-pressed="${filter===key}">${escapeText(label)}</button>`;
-  const matched=review.items.some(item=>item.origin==='screen_rule');
-  const engine=review.recorded||matched?'확인한 기능':review.engine==='ai'?'AI가 정리한 기능':'수집한 화면과 버튼';
+  const engine=review.engine==='reference'?'이전 실험 목록':review.recorded?'확인한 기능':review.engine==='ai'?'AI와 화면에서 확인한 기능':'화면에서 확인한 기능';
   const rows=items.map(item=>{
     const need=item.condition||item.requires;
     const name=escapeText(item.name);
