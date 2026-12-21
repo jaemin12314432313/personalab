@@ -51,6 +51,22 @@ async def test_capture_during_transition_replaces_the_whole_pair(monkeypatch):
         assert screen["elements"][0]["text"] == "사진 확인"
 
 
+async def test_several_transitions_before_scan_result(monkeypatch):
+    async with browser.open_page(bundle(), "mobile") as (page, _, _):
+        await page.set_content("<button>스캔</button>")
+        original = page.screenshot
+        transitions = iter(["사진 불러오기", "사진 확인", "상품 정보"])
+
+        async def switch(**options):
+            if label := next(transitions, None):
+                await page.set_content(f"<button>{label}</button>")
+            return await original(**options)
+
+        monkeypatch.setattr(page, "screenshot", switch)
+        screen, _ = await browser.observe_for_action(page, active)
+        assert screen["elements"][0]["text"] == "상품 정보"
+
+
 @pytest.mark.parametrize("stale_action", ["abandon", "hover"])
 async def test_upload_changed_during_decision_never_replays_upload(monkeypatch, stale_action):
     server, url = _photo_site()

@@ -1613,7 +1613,10 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
       scope.priorities=[...new Set([...selected,...notes])];
     }
     const focus=document.getElementById('scopeFocus') as HTMLTextAreaElement|null;
-    if(focus){scope.focus=focus.value.trim();scope.mode=scope.focus?'focused':'general';}
+    if(focus && scope.focus !== focus.value.trim()){
+      scope.focus=focus.value.trim();
+      scope.mode=scope.focus?'focused':'general';
+    }
     const purpose=document.getElementById('scopePurpose') as HTMLInputElement|null;
     if(purpose){
       const goalText=document.getElementById('scopeGoalText') as HTMLInputElement|null;

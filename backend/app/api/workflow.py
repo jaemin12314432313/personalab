@@ -34,7 +34,15 @@ from app.schemas.workflow import (
     WorkflowIn,
     WorkflowOut,
 )
-from app.services import browser, exploration, feature_review, sessions, site_map, test_photo
+from app.services import (
+    browser,
+    exploration,
+    feature_plan,
+    feature_review,
+    sessions,
+    site_map,
+    test_photo,
+)
 
 router = APIRouter(tags=["workflow"])
 
@@ -182,16 +190,8 @@ async def set_browser_task(session, study_id, source, scope):
                 "필요한 정보를 충분히 확인했으면 자연스럽게 마치세요."
             )
         if scope["priorities"]:
-            review = (source.get("site_map") or {}).get("feature_review") or {}
-            conditions = {
-                item["name"]: item["condition"]
-                for item in review.get("items", [])
-                if item.get("condition") and item["name"] in review.get("selected", [])
-            }
-            task += " 우선 확인할 항목: " + "; ".join(
-                f"{name} (진입 조건: {conditions[name]})" if name in conditions else name
-                for name in scope["priorities"]
-            )
+            previous, current = feature_plan.task_sections(source, scope)
+            task += current if site_map.site_mode(scope) else previous
         if scope["focus"]:
             task += " 특히 확인할 부분: " + scope["focus"]
         if scope.get("audience", {}).get("context"):
