@@ -3,10 +3,13 @@
 from install import RT
 from preset import inputs
 
+# Expected output for the full test site. Never used by the application.
+EXPECTED = ['사진으로 상품 등록', '등록 상품 목록 확인', '등록 상품 상세 확인', '상품 정보 수정', '상품 삭제', '상품 사진 다시 스캔', '상품 사진 삭제', '가게 정보 확인', '점포 상세 정보 수정', '점포 위치 등록', '영업시간 설정', '주요 판매 품목 선택', '내 정보 관리', '로그아웃', '계정 정보 수정', '레시피 추천 확인', '재료 위치 확인']
 
-async def check_workspace(page, ui, api, caps, *, direct_url=None):
-    config, items, panel, tags = inputs(5)
-    names = [item["name"] for item in items]
+
+async def check_workspace(page, ui, api, caps, *, direct_url=None, group=5):
+    config, panel, tags = inputs(group)
+    names = EXPECTED
     page.on("pageerror", lambda e: print("Page error", str(e)[:150]))
     page.on(
         "response",
@@ -77,7 +80,10 @@ async def check_workspace(page, ui, api, caps, *, direct_url=None):
         assert not report["runs"] and report["product"] is None
         assert source["test_photo"]["size"] == 103264
         selected = source["site_map"]["feature_review"]["selected"]
-        assert names == selected == scope["priorities"], selected
+        review = source["site_map"]["feature_review"]
+        assert review["engine"] in {"ai", "rules", "fallback"}
+        assert all(i["url"] and i["label"] for i in review["items"])
+        assert set(names) == set(selected) and selected == scope["priorities"], selected
         assert all(n in report["task"]["description"] for n in names)
         people = [p["attributes"] for p in report["personas"]]
         assert [a["source"]["persona_id"] for a in people] == tags

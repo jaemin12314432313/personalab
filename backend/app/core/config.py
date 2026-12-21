@@ -153,7 +153,7 @@ MAX_WTP = 1_000_000  # Q6 월 지불 의향 상한 (원). 이상치 차단용
 # ── LLM 호출 (services/llm.py) ─────────────────────────────────
 # 무료 티어 모델. 한도는 https://aistudio.google.com/rate-limit. .env 의 LLM_MODEL 로 교체
 LLM_DEFAULT_MODEL = "gemini-3.5-flash-lite"
-OPENAI_DEFAULT_MODEL = "gpt-5.4-mini"
+OPENAI_DEFAULT_MODEL = SOL_LITE_MODEL
 OPENAI_API_BASE = "https://api.openai.com/v1"
 OPENAI_RETRY_WAIT_SEC = 2
 OPENAI_TRUNCATION_RETRY_TOKENS = 1800  # 기본 한도에서 잘렸을 때만 재시도 여유를 준다.

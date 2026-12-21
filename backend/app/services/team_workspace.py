@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.schemas.workflow import LoginIn
-from app.services import browser, marketlog_fixture, test_photo
+from app.services import browser, test_photo
 
 
 def matches(source):
@@ -38,20 +38,3 @@ def initialize(observed, scope):
     scope.update(data["scope"])
     metadata, _ = test_photo.decode(data["image"])
     observed["_test_photo"] = {"image": data["image"], "metadata": metadata}
-
-
-def apply_review(source, site):
-    """Attach the reference checklist to fresh captures, never copy execution evidence."""
-    local = marketlog_fixture.verified(source)
-    if not source.get("team_setup") or not (local or matches(source)):
-        return False
-    if not site.get("feature_review"):
-        site["feature_review"] = {
-            "engine": "reference",
-            "items": marketlog_fixture.checklist(source) if local else defaults()["items"],
-            "selected": [],
-            "inserted": [],
-            "last_request": [],
-            "recheck_failed": False,
-        }
-    return True

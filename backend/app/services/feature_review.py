@@ -259,12 +259,13 @@ def category_label(value):
     )
 
 
-async def propose(rows, message, categories=(), *, contexts=None):
+async def propose(rows, message, categories=(), *, contexts=None, local_consent=None):
     settings = c.settings
-    if (
-        not (settings.llm_api_key and settings.allow_persona_transmission)
-        or rule_agent.use_rule_engine()
-    ):
+    allowed = settings.allow_persona_transmission and not rule_agent.use_rule_engine()
+    if local_consent is not None:
+        # The API checked the local project, operator settings and this request only.
+        allowed = local_consent
+    if not (allowed and settings.llm_api_key and (rows or message)):
         return basic_plan(rows, message), "rules"
     payload = {"요청": message, "관찰": {str(i): row[0] for i, row in enumerate(rows)}}
     if message and categories:
@@ -324,10 +325,12 @@ def merge_captures(site, extra):
         site[field] = site.get(field, 0) + extra.get(field, 0)
 
 
-async def review(source, site, message="", location=None):
+async def review(source, site, message="", location=None, *, local_consent=None):
     if PRIVATE.search(message):
         raise ValueError("주소나 계정 정보를 빼고 찾을 기능과 진입 조건만 적어 주세요.")
     previous = site.get("feature_review", {})
+    if previous.get("engine") == "reference":
+        previous = {}
     seller = marketlog_features.seller(source)
     observed = signals(site, all_paths=seller)
     rows = marketlog_features.model_rows(observed, site) if seller else observed
@@ -342,6 +345,7 @@ async def review(source, site, message="", location=None):
         message,
         categories.values(),
         contexts=contexts,
+        local_consent=local_consent,
     )
     if message and not proposals:
         raise ValueError("찾을 기능 이름을 한 줄씩 적어 주세요.")

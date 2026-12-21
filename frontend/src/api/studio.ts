@@ -31,7 +31,7 @@ export async function prepareStudy(study: Study, onCreated: (id: number) => void
   await request(`/studies/${id}/name`, {name:study.product.name||study.name});
   // The prepared local run had no extra product prompt. Don't add an inferred page title.
   const preset = import.meta.env.VITE_MARKETLOG17 === '1' && study.workflow?.scope.product_id?.startsWith('m17-');
-  const team = study.workflow?.source.site_map?.feature_review?.engine === 'reference' && !study.product.description.trim();
+  const team = study.workflow?.source.team_setup && !study.product.description.trim();
   if (!preset && !team) await request(`/studies/${id}/product`, { description: `${study.product.name}\n${study.product.description}`, features: study.product.features, price: study.product.price });
   if (study.workflow?.source.kind === 'web' || study.workflow?.source.kind === 'html') {
     await saveWorkflow(id, scopeWithNote(study));
@@ -125,8 +125,8 @@ export const selectAudience=(id:number,audience:AudienceDefinition)=>request<Per
 export interface ExplorationUpdate {job:import('../studio/model').ExplorationJob|null;source:Pick<import('../studio/model').WorkflowSource,'site_map'|'preflight'>|null}
 export const getExploration=(id:number,version=-1)=>request<ExplorationUpdate>(`/studies/${id}/exploration?after_version=${version}`);
 export type ExplorationAction='begin'|'start'|'pause'|'resume';
-export const reviewFeatures=(id:number,job_id:string,version:number,message:string,selected?:string[])=>
-  request<Workflow>(`/studies/${id}/exploration/features`,{job_id,version,message,selected});
+export const reviewFeatures=(id:number,job_id:string,version:number,message:string,selected?:string[],confirmLocal=false)=>
+  request<Workflow>(`/studies/${id}/exploration/features`,{job_id,version,message,selected,...(confirmLocal?{confirm_local_features:true}:{})});
 export const controlExploration=(id:number,action:ExplorationAction,job_id?:string)=>request<ExplorationUpdate>(`/studies/${id}/exploration`,{action,job_id});
 
 export const recaptureSource=(id:number)=>request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/recapture`,{});

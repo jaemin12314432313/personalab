@@ -6,7 +6,6 @@ import zipfile
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx
 
@@ -38,7 +37,7 @@ def paid_option(source):
 def panel_matches(people):
     if not people:
         return False
-    _, _, panel, _ = inputs(5)
+    _, panel, _ = inputs(5)
     cards = {e["source_persona_id"]: e["attributes_json"] for e in panel["entries"]}
     for person in people:
         attrs = person.attributes_json
@@ -122,7 +121,7 @@ async def restore_aliases(session):
 
     for panel, _ in await persona_library.list_panels(session):
         if panel.panel_key == "marketlog17":
-            _, _, reference, _ = inputs(5)
+            _, reference, _ = inputs(5)
             if panel.version_hash == reference["version_hash"]:
                 await panel_ids(session, panel.id, reference["entries"])
 
@@ -133,7 +132,7 @@ async def initialize(session, source, scope, photo):
     from app.repositories import persona_library
     from app.services import test_photo
 
-    config, _, panel, tags = inputs(5)
+    config, panel, tags = inputs(5)
     panel_id, _ = await persona_library.store_panel(session, panel)
     ids = await panel_ids(session, panel_id, panel["entries"])
     config["audience"].update(entry_ids=[ids[tag] for tag in tags], requested_count=len(tags))
@@ -143,14 +142,6 @@ async def initialize(session, source, scope, photo):
     source["_test_photo"] = {"image": image, "metadata": metadata}
 
 
-def checklist(source):
-    items = json.loads(INPUT.read_text(encoding="utf-8"))["features"]
-    host = urlsplit(source["url"]).netloc
-    for item in items:
-        item["url"] = item["url"].replace("localhost:3000", host)
-    return items
-
-
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
@@ -158,7 +149,6 @@ def digest(value):
 def inputs(group):
     config = json.loads(INPUT.read_text(encoding="utf-8"))
     selected = config.pop("groups")[group - 1]
-    features = config.pop("features")
     cards = config.pop("personas")
     with zipfile.ZipFile(ROOT / "frontend/samples/marketlog.zip") as z:
         sample = json.loads(z.read("record.json"))
@@ -179,6 +169,6 @@ def inputs(group):
         metadata={"synthetic": True},
         entries=entries,
     )
-    if len({i["name"] for i in features}) != 17 or len(set(selected)) != 3 or len(entries) != 10:
+    if len(set(selected)) != 3 or len(entries) != 10:
         raise ValueError("Invalid team fixture")
-    return config, features, panel, selected
+    return config, panel, selected

@@ -1,15 +1,14 @@
-"""Seed a fresh study with the selected 17 features, never with past run outcomes."""
+"""Install participant and environment defaults only. Features come from the live site."""
 
 import base64
 import hashlib
 import json
 import sys
-from uuid import uuid4
 
 from install import ROOT, WEB
 
 sys.path.insert(0, str(ROOT / "backend"))
-from app.services.marketlog_fixture import PHOTO_HASH, URL, inputs  # noqa: E402
+from app.services.marketlog_fixture import PHOTO_HASH, inputs  # noqa: E402
 
 
 def checked_photo():
@@ -19,12 +18,12 @@ def checked_photo():
     return "data:image/jpeg;base64," + base64.b64encode(raw).decode()
 
 
-async def prepare_workspace(origin, path):
+async def prepare_workspace(group, path):
     """Install the local library and defaults without creating any study or run."""
     from app.core.db import SessionLocal, engine
     from app.repositories import persona_library
 
-    config, items, panel, tags = inputs(5)
+    config, panel, tags = inputs(group)
     try:
         async with SessionLocal() as session:
             panel_id, _ = await persona_library.store_panel(session, panel)
@@ -36,108 +35,10 @@ async def prepare_workspace(origin, path):
             await session.commit()
     finally:
         await engine.dispose()
-    for item in items:
-        item["url"] = item["url"].replace("http://localhost:3000", origin)
     path.write_text(
-        json.dumps(dict(scope=config, items=items, image=checked_photo())),
+        json.dumps(dict(scope=config, image=checked_photo())),
         encoding="utf-8",
     )
     return json.dumps(
         {ids[e["source_persona_id"]]: e["source_persona_id"] for e in panel["entries"]}
     )
-
-
-async def seed(study_id, group, password, origin):
-    from app.api.workflow import set_browser_task
-    from app.core.db import SessionLocal
-    from app.models.persona_library import PersonaLibraryEntry
-    from app.repositories import persona_library, study, workflow
-    from app.schemas.workflow import ScopeIn
-    from app.services import (
-        browser,
-        exploration,
-        feature_plan,
-        feature_review,
-        test_photo,
-    )
-    from sqlalchemy import select
-
-    config, items, panel, tags = inputs(group)
-    photo = checked_photo()
-    metadata, _ = test_photo.decode(photo)
-    url = URL.replace("http://localhost:3000", origin)
-    for item in items:
-        item["url"] = item["url"].replace("http://localhost:3000", origin)
-    entry = {}
-    state = await browser.login(url, "demo", password, "mobile", entry_capture=entry)
-    with browser.with_session_state(state):
-        src = await browser.inspect(
-            {"kind": "web", "title": "마켓로그", "url": url, "viewport": "mobile"},
-            "mobile",
-        )
-    src["entry_preview"] = entry["preview"]
-    src["inspection"]["authenticated"] = True
-    src["restrictions"] = [
-        "로그인 상태로 화면 확인",
-        "조회 및 화면 전환",
-        "서버 데이터 변경 요청 제외",
-    ]
-    review = {
-        "items": items,
-        "engine": "ai",
-        "last_request": [],
-        "recheck_failed": False,
-    }
-    job = exploration.new_job(status="done")
-    job.update(phase="done", states=1, pages_checked=1, pages_found=1)
-    src.update(
-        site_map={
-            "mode": "snapshot",
-            "pages": [
-                dict(
-                    url=url, label="판매자 홈", state="loaded", image=src.get("preview")
-                )
-            ],
-            "edges": [],
-            "actions": [],
-            "feature_review": review,
-        },
-        exploration=job,
-        _test_photo={"image": photo, "metadata": metadata},
-    )
-    async with SessionLocal() as session:
-        panel_id, _ = await persona_library.store_panel(session, panel)
-        rows = await session.scalars(
-            select(PersonaLibraryEntry).where(PersonaLibraryEntry.panel_id == panel_id)
-        )
-        by_tag = {r.source_persona_id: r for r in rows}
-        people = []
-        for tag in tags:
-            row = by_tag[tag]
-            attrs = dict(row.attributes_json)
-            attrs["source"] = dict(
-                attrs["source"], library_panel_id=panel_id, library_entry_id=row.id
-            )
-            people.append(attrs)
-        config["audience"].update(
-            entry_ids=[by_tag[tag].id for tag in tags], requested_count=3
-        )
-        scope = ScopeIn(
-            **config,
-            product_id="m17-" + uuid4().hex,
-            test_title=f"마켓로그 17개 · 그룹 {group}",
-            reviewed_exploration_id=job["id"],
-        ).model_dump(mode="json")
-        names = [i["name"] for i in items]
-        scope["priorities"] = feature_review.apply_selection(review, scope, names)
-        if (
-            not browser.is_authorized_test_source(src)
-            or exploration.blocking_reason(src, scope)
-            or feature_plan.Visit(src, scope).shared != set(names)
-        ):
-            raise RuntimeError("시연 환경이나 기능 17개를 확인할 수 없습니다.")
-        await study.set_prototype(session, study_id, None, [src["observed_screen"]])
-        await workflow.save(session, study_id, source=src, scope=scope)
-        await set_browser_task(session, study_id, src, scope)
-        await study.replace_personas(session, study_id, people)
-    return tags

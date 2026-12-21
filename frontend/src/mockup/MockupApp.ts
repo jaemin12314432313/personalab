@@ -2145,7 +2145,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
       if(result.scope.audience?.entry_ids.length)audienceBuilder.refresh();
       if(kind==='web')saveSourceCredentials();
       fillProductFromScreens();if(!study.product.features.length)study.product.features=[study.task];
-      sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice(result.source.local_marketlog?'기존 실험의 기능 17개를 불러왔어요. 기능 확인에서 화면을 새로 수집해요.':'시작 화면이 연결됐어요. 기능 확인으로 이동하면 수집을 시작해요.');
+      sourceCheck={phase:'idle'};sourceScreenId='';recognitionSelection={};persist();syncInputs();lockInputs();notice(result.source.local_marketlog&&!result.source.inspection?.authenticated?'로그인 전 화면만 연결됐어요. 판매자 기능을 찾으려면 테스트 계정을 입력하고 다시 연결하세요.':'시작 화면이 연결됐어요. 기능 확인으로 이동하면 수집을 시작해요.');
     }catch(error){if(sameSession(owner,id)){sourceCheck={phase:'error',error:message(error)};renderSourceRecognition();}throw error;}
   }
 

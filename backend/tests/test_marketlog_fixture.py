@@ -11,10 +11,10 @@ from app.services import marketlog_fixture as demo
 SOURCE = {"local_marketlog": True, "url": demo.URL, "kind": "web", "team_setup": True}
 
 
-def test_public_input_includes_expected_seller_profiles_and_features():
-    config, features, panel, tags = demo.inputs(5)
+def test_public_input_has_profiles_but_no_saved_feature_list():
+    config, panel, tags = demo.inputs(5)
     assert config["max_turns"] == 80 and config["verify_after_exit"]
-    assert demo.checklist(SOURCE) == features and len(features) == 17
+    assert "features" not in config and not config.get("priorities")
     assert tags == ["E0832", "E0030", "P042"]
     assert len(panel["entries"]) == 10
 
@@ -51,7 +51,7 @@ async def test_page_permission_is_scoped_and_keeps_registration(monkeypatch):
 
 
 def test_only_exact_public_cards_can_use_local_opt_in(monkeypatch):
-    _, _, panel, _ = demo.inputs(5)
+    _, panel, _ = demo.inputs(5)
     entry = panel["entries"][0]
     monkeypatch.setattr(demo, "_aliases", {54: entry["source_persona_id"]})
     card = entry["attributes_json"]

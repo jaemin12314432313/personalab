@@ -31,19 +31,6 @@ def test_local_login_only_for_managed_source(managed, monkeypatch):
     assert team.login_for(managed) is None
 
 
-def test_reference_preserves_fresh_captures_and_user_selection(managed):
-    site = {"pages": [{"url": URL, "image": "fresh"}]}
-    assert not team.apply_review(managed, site)
-    managed["team_setup"] = True
-    assert team.apply_review(managed, site)
-    assert site["feature_review"]["engine"] == "reference"
-    assert site["pages"][0]["image"] == "fresh"
-    site["feature_review"]["selected"] = ["test"]
-    assert team.apply_review(managed, site)
-    assert site["feature_review"]["selected"] == ["test"]
-    assert "local-only" not in json.dumps(site)
-
-
 def test_only_published_fixture_ids_have_stable_display_names(monkeypatch):
     from app.schemas.persona_library import LibraryPersonaOut
     from app.services.persona_display import public_attributes

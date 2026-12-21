@@ -13,7 +13,7 @@
 
 ```dotenv
 LLM_PROVIDER=openai
-LLM_MODEL=gpt-5.4-mini
+LLM_MODEL=gpt-6.2-sol
 AGENT_ENGINE=llm
 ALLOW_PERSONA_TRANSMISSION=true
 BROWSER_RUN_PROFILE=sol-lite1
@@ -24,7 +24,7 @@ SOL_LITE_ESTIMATE_STOP_USD=8
 
 | 단계 | 이 설정으로 적용되는 모델 |
 | --- | --- |
-| 사전 기능 확인, 1대1 인터뷰 | 기본 모델 `gpt-5.4-mini` |
+| 사전 기능 확인, 1대1 인터뷰 | 기본 모델 `gpt-6.2-sol` |
 | 웹·HTML 탐색과 해당 실행의 평가·개선 | 실험에 사용한 모델 ID `gpt-6.2-sol` |
 | 저장된 샘플 재생 | 새 모델 호출 없음 |
 

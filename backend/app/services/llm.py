@@ -221,17 +221,18 @@ def openai_text(
         "max_output_tokens": max_output_tokens or settings.llm_max_output_tokens,
         "store": False,
     }
-    if lite:
+    if model == SOL_LITE_MODEL:
         payload["reasoning"] = {"effort": SOL_LITE_REASONING}
         payload["max_output_tokens"] = max(max_output_tokens or 0, SOL_LITE_OUTPUT_FLOOR)
-        sink.check_budget()
+        if lite:
+            sink.check_budget()
     elif model.startswith("gpt-5.4") or model == "gpt-6-luna":
         payload["reasoning"] = {"effort": "low" if deliberate else "none"}
     response = get_openai_client().post(
         "responses",
         json=payload,
         headers={"Authorization": "Bearer " + settings.llm_api_key},
-        **({"timeout": SOL_LITE_TIMEOUT} if lite else {}),
+        **({"timeout": SOL_LITE_TIMEOUT} if model == SOL_LITE_MODEL else {}),
     )
     try:
         body = response.json()

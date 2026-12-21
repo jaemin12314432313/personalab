@@ -499,6 +499,7 @@ async def refresh_preview(
 @router.post("/studies/{study_id}/exploration/features", response_model=WorkflowOut)
 async def review_features(
     body: FeatureReviewIn,
+    request: Request,
     study: Study = Depends(editable_study),
     session: AsyncSession = Depends(get_session),
 ):
@@ -537,12 +538,19 @@ async def review_features(
             raise HTTPException(
                 422, "테스트 계정 연결이 만료됐어요. 화면 연결에서 다시 로그인해 주세요."
             )
+        local = marketlog_fixture.paid_option(source)
+        if body.confirm_local_features and (
+            not local or not request.client or request.client.host not in ("127.0.0.1", "::1")
+        ):
+            raise HTTPException(409, "로컬 마켓로그 기능 확인 설정을 확인해 주세요.")
         # Release study locks during browser and model calls. Recheck identity before saving.
         await session.commit()
         try:
-            with browser.session_for(study_id):
-                if message or not team_workspace.apply_review(source, site):
-                    await feature_review.review(source, site, message, scope.get("test_location"))
+            with browser.session_for(study_id), marketlog_fixture.page_scope(source):
+                await feature_review.review(
+                    source, site, message, scope.get("test_location"),
+                    local_consent=body.confirm_local_features if local else None,
+                )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         current = await exploration_repo.locked(session, study_id)

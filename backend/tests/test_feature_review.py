@@ -361,5 +361,43 @@ async def test_seller_edit_previews_follow_the_control(monkeypatch):
     await fr.review(src, site)
     links = {it["name"]: it["url"] for it in site["feature_review"]["items"]}
     assert links["상품 사진 삭제"] == "/edit"
-    assert links["상품 태그 관리"] == links["상품 홍보 문구 선택"] == "/edit#scroll-1"
+    assert links["상품 정보 수정"] == "/edit#scroll-1"
+    assert "상품 태그 관리" not in links and "상품 홍보 문구 선택" not in links
+    edit = next(i for i in site["feature_review"]["items"] if i["name"] == "상품 정보 수정")
+    assert edit["fields"] == ["태그", "홍보 문구"]
     assert "상품 삭제" not in links
+
+
+async def test_local_review_uses_new_evidence_and_scoped_permission(monkeypatch):
+    calls = []
+
+    def classify(system, content, *args):
+        calls.append(json.loads(content[0]))
+        return {"features": [dict(proposal("상품 정보 수정", [0]), description="가격을 바꿔요.")]}
+
+    enable_model(monkeypatch, classify)
+    monkeypatch.setattr(fr.c.settings, "allow_persona_transmission", False)
+    src = dict(marketlog(), team_setup=True)
+    site = {
+        "pages": [{"url": "/edit", "image": "fresh", "label": "수정하기"}],
+        "feature_review": {
+            "engine": "reference",
+            "items": [{"name": "과거 기능"}],
+            "selected": ["과거 기능"],
+        },
+    }
+    await fr.review(src, site, local_consent=True)
+    assert len(calls) == 1 and calls[0]["관찰"] == {"0": "수정하기"}
+    result = site["feature_review"]
+    assert result["engine"] == "ai" and not result["selected"]
+    (edit,) = result["items"]
+    assert edit["name"] == "상품 정보 수정" and edit["description"] == "가격을 바꿔요."
+    assert not fr.c.settings.allow_persona_transmission
+    site["pages"][0]["feature_controls"] = ["#추천", "추천 1 상품 문구"]
+    await fr.review(src, site, local_consent=False)
+    assert len(calls) == 1
+    (edit,) = site["feature_review"]["items"]
+    assert edit["fields"] == ["태그", "홍보 문구"]
+    site["pages"] = []
+    await fr.review(src, site, local_consent=True)
+    assert not site["feature_review"]["items"] and len(calls) == 1
