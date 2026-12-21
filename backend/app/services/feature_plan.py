@@ -45,7 +45,17 @@ def kind(name):
     return "other"
 
 
+VIEW_PROOFS = {
+    "가게정보확인": ("점포 관리", "가게 정보에서 상호명과 영업시간 표시"),
+    "레시피추천확인": ("레시피", "추천 레시피와 재료 목록 표시"),
+    "재료위치확인": ("레시피", "재료 위치 선택 후 출발점이 표시된 지도 확인"),
+}
+
+
 def describe(name):
+    if simple(name) in VIEW_PROOFS:
+        category, proof = VIEW_PROOFS[simple(name)]
+        return {"category": category, "success": proof, "requires": ""}
     if simple(name) == "영업시간설정":
         return {
             "category": "점포 관리",
@@ -77,10 +87,50 @@ def selected(source, scope):
     return list(dict.fromkeys([*chosen, *manual]))[: c.SITE_SCAN_MAX_PRIORITIES]
 
 
+def task_sections(source, scope):
+    """저장된 기존 회차와 새 회차에서 같은 범위 표현을 사용한다."""
+    review = (source.get("site_map") or {}).get("feature_review") or {}
+    automatic = set(review.get("inserted") or []) & set(review.get("selected") or [])
+    names = scope.get("priorities") or []
+    if not names:
+        return "", ""
+    conditions = {
+        item["name"]: item["condition"]
+        for item in review.get("items", [])
+        if item.get("condition") and item["name"] in review.get("selected", [])
+    }
+
+    def labels(items):
+        return "; ".join(
+            f"{name} (진입 조건: {conditions[name]})" if name in conditions else name
+            for name in items
+        )
+
+    prefix = " 우선 확인할 항목: "
+    previous = prefix + labels(names)
+    if not automatic.intersection(names):
+        return previous, previous
+    manual = [name for name in names if name not in automatic]
+    replacement = prefix + labels(manual) if manual else ""
+    replacement += " 참여자 전체의 관찰 범위(개인별 필수 과제 아님): " + labels(
+        name for name in names if name in automatic
+    )
+    return previous, replacement + "."
+
+
+def observation_scope(source, scope, task):
+    """이전 회차에서 자동 생성한 부분만 바꾸고 직접 쓴 관찰 항목은 유지한다."""
+    previous, current = task_sections(source, scope)
+    if previous == current or current in task:
+        return task
+    return task.replace(previous, current, 1)
+
+
 class Visit:
     def __init__(self, source, scope):
         self.names = selected(source, scope)
         review = (source.get("site_map") or {}).get("feature_review") or {}
+        self.shared = set(review.get("selected") or []) & set(review.get("inserted") or [])
         self.aliases = {
             i["name"]: simple(i.get("label")) for i in review.get("items", []) if i.get("name")
         }
@@ -187,7 +237,7 @@ class Visit:
             if state:
                 self.states[name] = state
         # Additional evidence is for reporting only. Keep the agent's context independent.
-        self._report_observations(controls, prior, evidence, turn)
+        self._report_observations(controls, prior, evidence, turn, screen, fresh)
         result = {n: dict(x) for n, x in self.states.items()}
         ranks = {"seen": 1, "attempted": 2, "confirmed": 3}
         for name, observation in self.report_states.items():
@@ -196,7 +246,7 @@ class Visit:
                 result[name] = dict(observation)
         return result
 
-    def _report_observations(self, controls, prior, evidence, turn):
+    def _report_observations(self, controls, prior, evidence, turn, screen, fresh):
         action = prior.get("action")
         target = simple(prior.get("target"))
         click = action == "click"
@@ -207,7 +257,21 @@ class Visit:
             if previous.get("state") == "confirmed":
                 continue
             state = None
-            if key == "영업시간설정":
+            triggers = {key, key.removesuffix("확인"), self.aliases.get(name) or key}
+            if key in VIEW_PROOFS and click and target in triggers:
+                # 탭을 누른 직후 새로 노출된 결과만 사용한다. 버튼명이나 과거 본문은 제외한다.
+                if key == "레시피추천확인":
+                    opened = {"추천레시피", "재료목록"} <= fresh
+                elif key == "가게정보확인":
+                    opened = {"상호명", "영업시간"} <= fresh
+                else:
+                    opened = any(m.startswith("출발점") for m in fresh) and any(
+                        e.get("map_surface") and e.get("in_view", True)
+                        for e in screen.get("elements", [])
+                    )
+                if opened:
+                    state = {"state": "confirmed", "turn": turn, "proof": VIEW_PROOFS[key][1]}
+            elif key == "영업시간설정":
                 if prior.get("browser_back") or (
                     click and re.search(r"(점포|매장|가게)(상세)?정보수정|뒤로|취소|닫기", target)
                 ):
@@ -255,11 +319,19 @@ class Visit:
             if state:
                 self.report_states[name] = state
 
-    def context(self):
+    def context(self, *, observing=False):
         done = [n for n in self.names if self.states.get(n, {}).get("state") == "confirmed"]
         tried = [n for n in self.names if self.states.get(n, {}).get("state") == "attempted"]
+        remaining = [n for n in self.names if n not in done + tried]
+        if observing and self.shared:
+            # 전체 기능은 과제와 관찰 기록에 남기고, 개인에게는 직접 지정한 항목만 상기한다.
+            return {
+                "수행 확인": done,
+                "조작 후 결과 미확인": tried,
+                "직접 지정한 미확인 항목": [n for n in remaining if n not in self.shared],
+            }
         return {
             "수행 확인": done,
             "조작 후 결과 미확인": tried,
-            "미확인": [n for n in self.names if n not in done + tried],
+            "미확인": remaining,
         }

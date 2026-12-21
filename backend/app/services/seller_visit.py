@@ -295,7 +295,11 @@ class SellerVisit:
                 elif status == "가상 위치 주변":
                     self.pin_pending = True
             if self.name_confirmed and self.location and not self.market_ok:
-                info["위치 확인"] = "시장명만 확인됨 · 점포 위치 미확인"
+                info["위치 확인"] = (
+                    "시장명 확인 · 핀은 가상 위치 주변 · 위치 저장 전"
+                    if self.pin_pending
+                    else "시장명 확인 · 점포 위치 저장 미확인"
+                )
             info["지정 시장"] = self.market
             if self.market_ok:
                 info["시장 일치 확인"] = True

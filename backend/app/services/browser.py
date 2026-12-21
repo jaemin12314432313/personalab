@@ -787,7 +787,10 @@ async def observe_for_action(page, cancelled):
     """화면 전환이 캡처 도중 끝난 경우 모델 호출 전에 같은 차례에서 다시 읽는다."""
     from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-    for _ in range(3):
+    # 전환 애니메이션 중 연속 캡처가 모두 어긋나도 행동을 재실행하지 않는다.
+    loop = asyncio.get_running_loop()
+    retry_until = None
+    while True:
         if await cancelled():
             raise BrowserCancelled("사용자가 실행을 취소했습니다.")
         try:
@@ -802,6 +805,11 @@ async def observe_for_action(page, cancelled):
             and await page.evaluate(ACTION_READY)
         ):
             return screen, image
+        if retry_until is None:
+            retry_until = loop.time() + BROWSER_SETTLE_MS / 1000
+        if loop.time() >= retry_until:
+            break
+        await page.wait_for_timeout(BROWSER_SCROLL_SETTLE_MS)
     raise BrowserError("화면 전환 중 캡처와 조작 대상이 일치하지 않아 실행을 멈췄습니다.")
 
 
@@ -1496,6 +1504,19 @@ def decide_browser(persona, task, screen, image, history):
             "사진 첨부, 등록 요청, 저장, 같은 상품의 상세 확인은 각각 다르다. "
             "이미 등록한 상품은 중복 등록하지 않는다. 그만두면 어디까지 했는지 이유와 함께 적는다. "
         )
+    if screen.get("test_gestures_allowed") and constraints.get("원래 방문 목적"):
+        if constraints.get("지도 위치 대조") == "가상 위치 주변":
+            system += (
+                "과제에 점포의 정확한 번지나 호수가 없다면 시장과 가상 위치가 대조 기준이다. "
+                "주변이라는 정보만으로 정확한 위치나 저장 성공을 단정하지 않는다. "
+            )
+        if screen.get("test_photo_ready") and constraints.get("사진 상태"):
+            system += (
+                "준비한 사진은 가상 판매 상품이다. 과제와 앞서 정한 값은 유지하고, "
+                "지정되지 않은 판매 정보는 화면과 일관된 가상 값으로 정할 수 있다. "
+                "한 포장의 개수와 총중량은 함께 표시될 수 있다. "
+                "자동 입력값이 실제 조건과 다르거나 수정이 어렵다면 그 경험도 그대로 남긴다. "
+            )
     if not lite and constraints.get("사진 시작 영역"):
         system += (
             "사진 시작 영역은 직접 본 조작에 대한 기억이다. 보이는 선택지와 안내를 대조한다. "
@@ -1638,6 +1659,16 @@ def decide_browser(persona, task, screen, image, history):
     request = {"persona": card, "task": task, "current_screen": shown, "visited": history}
     if screen.get("feature_progress") and not confirmation:
         request["feature_progress"] = screen["feature_progress"]
+    if "직접 지정한 미확인 항목" in request.get("feature_progress", {}):
+        system += (
+            "사용 상황과 원래 방문 목적을 기준으로 행동한다. "
+            "전체 관찰 범위는 개인이 수행할 목록이 아니다. "
+            "지금 하던 일을 마치고 결과를 확인하기 전에 다른 메뉴를 시험하러 가지 않는다. "
+            "목적 달성에 필요하거나 실제로 궁금한 기능만 자연스럽게 살핀다. "
+            "동의나 삭제 등은 목록에 있다는 이유로 실행하지 않는다. "
+            "실제로 막히거나 꺼려지면 포기할 수 있고 미확인 기능이 남아 있어도 마칠 수 있다. "
+        )
+    elif "feature_progress" in request:
         system += (
             "feature_progress는 이번 방문에서 관찰한 기능별 결과다. 미확인은 실패라는 뜻이 아니다. "
             "사용 상황과 관련된 미확인 기능을 우선하고, 이미 수행한 일이나 범위 밖 기능을 "
@@ -2116,9 +2147,11 @@ async def explore(
     progress = exploration_outcome.VisitProgress()
     authorized = is_authorized_test_source(source)
     seller = SellerVisit(scope if allow_revisit and authorized else {})
-    from app.services.feature_plan import Visit
+    from app.services.feature_plan import Visit, observation_scope
 
     features = Visit(source, scope) if general and allow_revisit else None
+    if features and features.shared:
+        task = observation_scope(source, scope, task)
     signup_values = {}
     account_state = "new"
     photo = None
@@ -2280,7 +2313,7 @@ async def explore(
             if progress_info:
                 choices["scenario_progress"] = progress_info
             if features and features.names:
-                choices["feature_progress"] = features.context()
+                choices["feature_progress"] = features.context(observing=not verifying)
             if verifying:
                 choices["verification_only"] = True
             if general and progress.observe(

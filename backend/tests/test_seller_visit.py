@@ -207,6 +207,13 @@ def test_market_selection_is_not_location_or_listing_completion():
     state = observe(v, ["점포 상세 정보"], "선택 완료")
     assert "시장명 확인" in state["진행 상황"]
     assert "상품" in state["원래 방문 목적"]
+    save = {"kind": "button", "id": "save", "text": "이 위치로 등록하기"}
+    near = observe(v, ["위도 35.155 경도 126.901"], elements=[save])
+    assert "가상 위치 주변" in near["위치 확인"]
+    assert not near["점포 위치 저장 확인"] and not v.checks()["지정 시장 일치"]
+    far = observe(v, ["위도 37.57 경도 126.98"], elements=[save])
+    assert "가상 위치 주변" not in far["위치 확인"]
+    assert far["상황과 불일치해 확정할 수 없는 요소"] == ["save"]
     assert not visit().listing_intent
 
 
