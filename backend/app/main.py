@@ -32,6 +32,7 @@ from app.repositories import exploration as exploration_repo
 from app.repositories import persona_library as library_repo
 from app.repositories import run as run_repo
 from app.services import exploration, marketlog_fixture
+from app.services.event_upload import uploader
 
 
 @asynccontextmanager
@@ -41,10 +42,11 @@ async def lifespan(app):
         await run_repo.recover_interrupted(session)
         await exploration_repo.interrupted(session)
         await marketlog_fixture.restore_aliases(session)
-    try:
-        yield
-    finally:
-        await exploration.shutdown()
+    async with uploader.running():
+        try:
+            yield
+        finally:
+            await exploration.shutdown()
 
 
 app = FastAPI(title="PersonaLab", dependencies=[Depends(check_csrf)], lifespan=lifespan)

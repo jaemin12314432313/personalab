@@ -52,9 +52,16 @@ def agent_loop(
     goal: str,
     max_turns: int,
     decide: Decide = decide_step,
+    on_record: Callable[[], None] | None = None,
 ) -> list[dict]:
     """한 페르소나의 Act 실행. act_logs 에 넣을 행 목록을 돌려준다."""
     rows: list[dict] = []
+
+    def record(row: dict) -> None:
+        rows.append(row)
+        if on_record:
+            on_record()
+
     current = start
     visited: list[str] = []
     history: list[str] = []
@@ -65,7 +72,7 @@ def agent_loop(
         # 목록 밖 응답 → 다시 묻는다. 턴이 소모되므로 MAX_TURNS 가 막는다
         if check_step(resp, targets):
             continue
-        rows.append(
+        record(
             _row(
                 turn,
                 current,
@@ -81,12 +88,12 @@ def agent_loop(
         history.append(current)
         current = targets[resp["target"]] or current  # 연결이 없는 버튼은 제자리
         if current == goal:
-            rows.append(_row(turn, current, ACT_COMPLETE))
+            record(_row(turn, current, ACT_COMPLETE))
             return rows
         if current in visited:  # 같은 화면 반복
-            rows.append(_row(turn, current, ACT_STOP, drop_reason="NAVIGATION_LOST"))
+            record(_row(turn, current, ACT_STOP, drop_reason="NAVIGATION_LOST"))
             return rows
         visited.append(current)
 
-    rows.append(_row(max_turns, current, ACT_STOP, drop_reason=DROP_REASON_MAX_TURNS))
+    record(_row(max_turns, current, ACT_STOP, drop_reason=DROP_REASON_MAX_TURNS))
     return rows

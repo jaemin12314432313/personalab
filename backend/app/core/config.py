@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     # 이 주소는 내부 주소 검사를 건너뛰고, 이 주소로 가는 POST 등 데이터 변경 요청도 허용한다.
     # 그 밖의 주소는 지금처럼 모두 차단한다. 테스트 전용 데이터가 있는 자기 앱에만 쓴다
     sandbox_origins: str = ""
+    event_export_dir: Path = ENV_FILE.parent / "exports"
     run_mode: str = "live"
     auth_allowed_origins: list[str] = [
         "http://127.0.0.1:5173",
@@ -75,6 +76,12 @@ SOL_LITE_REASONING = "low"
 SOL_INPUT, SOL_CACHED, SOL_WRITE, SOL_OUTPUT = 2, 0.1, 2.5, 10
 
 settings = Settings()
+
+EVENT_ENDPOINT = "https://personalab-collector-73742222823.asia-northeast3.run.app/v1/runs"
+EVENT_RETRY_SECONDS = 60
+EVENT_TIMEOUT_SECONDS = 100
+EVENT_MAX_BYTES = 8 * 1024 * 1024
+EVENT_KEY_LENGTH = 43
 
 AUTH_COOKIE = "personalab_session"
 AUTH_SESSION_SECONDS = 60 * 60 * 24 * 7
