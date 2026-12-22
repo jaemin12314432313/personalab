@@ -548,7 +548,10 @@ async def review_features(
         try:
             with browser.session_for(study_id), marketlog_fixture.page_scope(source):
                 await feature_review.review(
-                    source, site, message, scope.get("test_location"),
+                    source,
+                    site,
+                    message,
+                    scope.get("test_location"),
                     local_consent=body.confirm_local_features if local else None,
                 )
         except ValueError as exc:

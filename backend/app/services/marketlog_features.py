@@ -396,8 +396,11 @@ def reconcile(source, rows, site, items, engine):
         # 같은 화면의 같은 메뉴에서 나온 설명만 사용한다.
         linked = next(
             (
-                item for item in items
-                if engine == "ai" and not item.get("added") and item.get("description")
+                item
+                for item in items
+                if engine == "ai"
+                and not item.get("added")
+                and item.get("description")
                 and feature_plan.simple(item["name"]) == feature_plan.simple(name)
                 and any(item.get("url") == hit[3] and item.get("label") == hit[2] for hit in hits)
             ),
