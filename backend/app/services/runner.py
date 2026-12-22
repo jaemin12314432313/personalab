@@ -47,6 +47,8 @@ from app.services import (
 from app.services.act.decide import decide_step
 from app.services.act.loop import agent_loop
 from app.services.ask.answer import ask_persona, check_ask
+from app.services.event_export import RunExport, now_utc
+from app.services.event_upload import uploader
 from app.services.llm import (
     FatalLLMError,
     InvalidBatch,
@@ -54,7 +56,7 @@ from app.services.llm import (
     require_persona_transmission,
     run_usage,
 )
-from app.services.report import build_results
+from app.services.report import build_results, display_id
 
 log = logging.getLogger(__name__)
 
@@ -399,6 +401,8 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
 
 async def _execute_claimed_run(session, run, run_id, sink):
     run_meta: dict = {"engine": "rule", "model": None, "prompt_rev": PROMPT_REVISION}
+    export = RunExport(run.study_id, run_id) if run.mode == "act" else None
+    completed = False
     failures: list[tuple[int, str]] = []
     try:
         if await study_repo.study_source(session, run.study_id) == "local-demo":
@@ -492,6 +496,7 @@ async def _execute_claimed_run(session, run, run_id, sink):
                 if out is not None:
                     await run_repo.add_ask_response(sess, run.id, persona.id, out)
             elif browser_source:
+                user_id = display_id(persona)
                 scope = dict(workflow.scope_json)
                 # 확인용 세션에서 발견한 내부 주소를 비로그인 참여자에게 배정하지 않는다.
                 if (
@@ -507,12 +512,16 @@ async def _execute_claimed_run(session, run, run_id, sink):
                         )  # 동시에 도는 사람과 같은 시작점을 받지 않게
 
                 async def save(turn, screen, image, action, row):
+                    timestamp = now_utc()
                     seen_pages.add(site_map.page_key(screen.get("url", "")))
                     await workflow_repo.add_evidence(
                         sess, run.id, persona.id, turn, screen, image, action
                     )
                     if row is not None:
                         await run_repo.add_ai_act_logs(sess, run.id, persona.id, [row])
+
+                    if export:
+                        export.record(user_id, turn, screen, action, row, timestamp)
 
                 async def cancelled_here():
                     return await cancelled_on(sess)
@@ -557,6 +566,7 @@ async def _execute_claimed_run(session, run, run_id, sink):
                         dict(workflow.scope_json) if workflow else {},
                     )
                 )
+                timestamps = []
                 rows = await asyncio.to_thread(
                     agent_loop,
                     attrs,
@@ -566,8 +576,20 @@ async def _execute_claimed_run(session, run, run_id, sink):
                     task.goal_screen_id,
                     max_turns,
                     decide=rule_agent.decide_screens if rule else decide_step,
+                    on_record=lambda: timestamps.append(now_utc()),
                 )
                 await run_repo.add_ai_act_logs(sess, run.id, persona.id, rows)
+                if export:
+                    for index, row in enumerate(rows):
+                        # 수동 프로토타입은 마지막 조작과 종료가 같은 turn을 쓴다.
+                        export.record(
+                            display_id(persona),
+                            index,
+                            screens[row["screen_id"]],
+                            {"action": row["action"]},
+                            row,
+                            timestamps[index],
+                        )
 
         total = len(personas)
         concurrency = settings.run_concurrency if (run.mode == "act" and browser_source) else 1
@@ -663,6 +685,7 @@ async def _execute_claimed_run(session, run, run_id, sink):
                 ),
             )
         await save_report_snapshot(session, run, "done")
+        completed = True
     except Exception as error:
         log.exception("실행 실패 run_id=%s", run_id)
         await session.rollback()
@@ -682,6 +705,11 @@ async def _execute_claimed_run(session, run, run_id, sink):
                 if isinstance(error, browser.BrowserError | LLMError)
                 else "실행을 완료하지 못했습니다. 연결 상태와 입력을 확인하세요.",
             )
+    finally:
+        if export:
+            path = await asyncio.to_thread(export.write, settings.event_export_dir)
+            if completed and path and export.records:
+                await uploader.enqueue(path, export.study_id)
 
 
 async def execute_in_background(run_id: int) -> None:

@@ -66,3 +66,4 @@ data/ux_eval/outputs/*mock*/
 # Local PersonaLab design archives and runtime
 scratch/
 .localtools/
+/exports/
