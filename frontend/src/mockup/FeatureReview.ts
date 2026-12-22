@@ -22,6 +22,7 @@ export function createFeatureReview(options:{
   let container:HTMLElement|null=null;
   const current=()=>options.study().workflow?.source.site_map?.feature_review;
   let pages:SitePage[]=[];
+  const titles=new Map<string,string>();
   let groups:ReturnType<typeof snapshotGroups>=[];
   let restart:HTMLButtonElement|null=null;
   const indexOf=(page:SitePage)=>groups.findIndex(g=>g.frames.some(f=>f.url===page.url||f.image===page.image));
@@ -36,7 +37,8 @@ export function createFeatureReview(options:{
     const page=selectedPage();
     const items=filtered();
     const index=items?items.findIndex(i=>i.name===state.active):page?Math.max(0,indexOf(page)):-1;
-    if(preview)preview.innerHTML=previewMarkup(page,index,items?.length??groups.length,items?state.active:'');
+    const named=page&&titles.get(page.url);
+    if(preview)preview.innerHTML=previewMarkup(page,index,items?.length??groups.length,named||(items?state.active:''));
     if(restart)preview?.querySelector('.fr-screen-head')?.append(restart);
     for(const button of container.querySelectorAll<HTMLButtonElement>('[data-feature-item]')){
       button.setAttribute('aria-pressed',String(button.dataset.featureItem===state.active));
@@ -197,6 +199,11 @@ export function createFeatureReview(options:{
     container=null;
     if(check.phase==='loading'||!job||(!study.serverId&&!current()?.recorded)||map?.mode!=='snapshot'||!map.pages.length||
       !['done','limited','paused'].includes(job.status)||(!options.canEdit()&&!current()))return false;
+    titles.clear();
+    map.pages.forEach((page,i)=>{
+      const title=map.feature_review?.screen_names?.[i];
+      if(title)titles.set(page.url,title);
+    });
     groups=snapshotGroups(map);
     pages=map.pages.filter(hasCapture);
     if(!groups.length)return false;
@@ -245,7 +252,7 @@ export function createFeatureReview(options:{
         const page=selectedPage();
         if(!page)return;
         const frames=groups[indexOf(page)]?.frames||[page];
-        options.open(frames.map(frame=>({...frame,label:cleanLabel(frame.label)})),Math.max(0,frames.findIndex(f=>f.url===page.url||f.image===page.image)));
+        options.open(frames.map(frame=>({...frame,label:titles.get(frame.url)||cleanLabel(frame.label)})),Math.max(0,frames.findIndex(f=>f.url===page.url||f.image===page.image)));
         return;
       }
       if(action==='prev'||action==='next'){step(action==='prev'?-1:1);return;}
