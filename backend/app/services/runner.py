@@ -39,6 +39,7 @@ from app.services import (
     review_overlap,
     review_signals,
     rule_agent,
+    screen_names,
     site_map,
     uiux_rag,
     ux_improve,
@@ -234,11 +235,13 @@ async def review_run(
     observed = await workflow_repo.observed_screens_meta(session, run.id)
     screen_map = {**screens, **{s["id"]: s for s in observed}}
     review, signals = review_signals.collect(results, screen_map, annotations)
+    site = ((workflow.source_json or {}).get("site_map") or {}) if workflow else {}
     if workflow:
         review.feature_checks = feature_review.cross_check(
             workflow.source_json or {}, workflow.scope_json or {}, results, screen_map, annotations
         )
     if not signals:
+        await screen_names.apply(review, screen_map, site, False)
         review_audit.record_warnings(review, results)
         return review
     drafts = []
@@ -388,6 +391,8 @@ async def review_run(
         except Exception as error:
             review.synthesis = "failed"
             log.warning("추가 해석 실패 run_id=%s type=%s", run.id, type(error).__name__)
+    if not await cancelled():
+        await screen_names.apply(review, screen_map, site, enabled and not fatal)
     return review
 
 

@@ -85,6 +85,7 @@ export interface SnapshotAction {
   status:'form'|'pending'|'skipped'|'depth'|'failed'|'missing'|'popup'|'file'|'dialog'|'protected'|'duplicate'|'unchanged'|'confirmation'|'captured';
 }
 export interface FeatureReview {
+  screen_names?: Record<string,string>;
   recorded?:boolean;
   engine:'ai'|'rules'|'fallback'|'reference';
   items:{name:string;status:'screen'|'control'|'related'|'unknown';url:string|null;label:string;added:boolean;condition:string;category?:string;description?:string;success?:string;requires?:string;origin?:'screen_rule'|'ai'}[];
