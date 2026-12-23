@@ -1,0 +1,63 @@
+.ur-panel .product-funnel {
+  --sf-blue:#285eed;
+  container-type:inline-size;
+  min-width:0;
+  margin:16px 0;
+  padding:20px;
+  background:white;
+  border:1px solid #e4ebf4;
+  border-radius:15px;
+  color:#203754;
+  font-variant-numeric:tabular-nums;
+  word-break:keep-all;
+}
+.product-funnel h3 {margin:0;font-size:18px}
+.pf-legend {display:flex;gap:16px;color:#536886;font-size:13px}
+.pf-legend span::before {content:"";display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:3px;background:var(--sf-blue)}
+.pf-legend span+span::before {background:#f08b56}
+.pf-plot {padding:18px 24px 14px 16px;--labels:142px}
+.pf-row,.pf-axis {display:grid;grid-template-columns:var(--labels) minmax(0,1fr);align-items:center}
+.pf-row {
+  --pf-fill:#739ff6;--edge:#477de7;--ink:#174dc8;--active:var(--sf-blue);
+  min-height:52px;text-align:right;font-size:13px;font-weight:600;cursor:help;
+}
+.pf-loss {--pf-fill:#fa9965;--edge:#df7137;--ink:#9d3a11;--active:#e96521}
+.pf-row>span {padding:6px 14px 6px 0;text-wrap:balance}
+.pf-track {
+  position:relative;align-self:stretch;display:flex;align-items:center;
+  background:linear-gradient(to right,#dce4f2 1px,transparent 1px) 0 0 / 20% 100%;
+  box-shadow:inset 1px 0 #a9bad4,inset -1px 0 #dce4f2;
+}
+.pf-bar {
+  flex:none;height:34px;border-radius:0 5px 5px 0;
+  background:var(--pf-fill);box-shadow:inset 0 0 0 1px var(--edge);
+}
+.pf-row:first-child .pf-bar,.pf-row:is(:hover,:focus) .pf-bar {background:var(--active);box-shadow:none}
+.pf-track b {
+  position:absolute;left:clamp(32px,var(--pf-rate),100% - 32px);transform:translateX(-50%);
+  background:white;border:1px solid var(--edge);color:var(--ink);border-radius:5px;
+  padding:3px 6px;font-size:12px;line-height:16px;white-space:nowrap;
+}
+.pf-track .sf-tip {
+  top:auto;bottom:calc(50% + 18px);left:clamp(96px,var(--pf-rate),100% - 96px);
+  width:192px;max-width:100%;font-weight:400;
+}
+.pf-row:nth-child(-n+2) .sf-tip {top:calc(50% + 18px);bottom:auto}
+.pf-row:is(:hover,:focus) .sf-tip {display:block}
+.pf-plot:has(.pf-row:hover) .pf-row:not(:hover) .sf-tip {display:none}
+.pf-axis>div {grid-column:2;display:flex;justify-content:space-between;border-top:1px solid #bccae0;padding-top:7px;font-size:11px;color:#536886}
+.pf-axis span {width:0;display:flex;justify-content:center;white-space:nowrap}
+@container (max-width:620px) {
+  .pf-plot {--labels:30%;padding:12px 16px 12px 6px}
+  .pf-row {font-size:12px;min-height:60px}
+  .pf-row>span {padding-right:7px;overflow-wrap:anywhere}
+  .pf-track b {padding:2px 4px;font-size:11px}
+  .pf-track .sf-tip {left:50%;padding:7px 9px}
+  .pf-axis>div {font-size:10px}
+}
+@container (max-width:360px) {
+  .pf-axis span:nth-child(2),.pf-axis span:nth-child(5) {visibility:hidden}
+}
+.product-funnel details {border-top:1px solid #e4ebf4;padding-top:14px;font-size:13px;color:#536886}
+.product-funnel summary {cursor:pointer;width:fit-content}
+.product-funnel p {margin:8px 0 0;line-height:1.6}

@@ -58,7 +58,5 @@ export function screenFunnel(study: Study, screens: Screens) {
       </div>
       <div class="sf-chart"><div class="sf-bars">${bars}</div></div>
     </div>
-    <p>도달률은 화면별 순방문자 수를 가장 많이 방문한 화면의 순방문자 수로 나눕니다. 같은 이름의 화면은 한 사람당 한 번만 셉니다.</p>
-    <p>이탈률은 화면 순방문자 중 그 화면에서 스스로 그만둔 비율입니다. 실행 오류가 난 사람도 방문에 포함하며, 오류 자체는 이탈에 포함하지 않습니다.</p>
   </section>`;
 }
