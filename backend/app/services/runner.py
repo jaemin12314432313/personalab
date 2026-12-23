@@ -48,7 +48,7 @@ from app.services import (
 from app.services.act.decide import decide_step
 from app.services.act.loop import agent_loop
 from app.services.ask.answer import ask_persona, check_ask
-from app.services.event_export import RunExport, now_utc
+from app.services.event_export import RunExport, action_profiles, now_utc
 from app.services.event_upload import uploader
 from app.services.llm import (
     FatalLLMError,
@@ -407,6 +407,7 @@ async def execute_run(session: AsyncSession, run_id: int) -> None:
 async def _execute_claimed_run(session, run, run_id, sink):
     run_meta: dict = {"engine": "rule", "model": None, "prompt_rev": PROMPT_REVISION}
     export = RunExport(run.study_id, run_id) if run.mode == "act" else None
+    profiles = None
     completed = False
     failures: list[tuple[int, str]] = []
     try:
@@ -526,7 +527,9 @@ async def _execute_claimed_run(session, run, run_id, sink):
                         await run_repo.add_ai_act_logs(sess, run.id, persona.id, [row])
 
                     if export:
-                        export.record(user_id, turn, screen, action, row, timestamp)
+                        export.record(
+                            user_id, turn, screen, action, row, timestamp, participant=persona
+                        )
 
                 async def cancelled_here():
                     return await cancelled_on(sess)
@@ -594,9 +597,15 @@ async def _execute_claimed_run(session, run, run_id, sink):
                             {"action": row["action"]},
                             row,
                             timestamps[index],
+                            participant=persona,
                         )
 
         total = len(personas)
+        if export and settings.personalab_upload_synthetic_profiles:
+            try:
+                profiles = action_profiles(run.study_id, run_id, personas)
+            except Exception:
+                log.exception("페르소나 내보내기 준비 실패 run_id=%s", run_id)
         concurrency = settings.run_concurrency if (run.mode == "act" and browser_source) else 1
 
         async def guarded(sess, persona):
@@ -714,7 +723,7 @@ async def _execute_claimed_run(session, run, run_id, sink):
         if export:
             path = await asyncio.to_thread(export.write, settings.event_export_dir)
             if completed and path and export.records:
-                await uploader.enqueue(path, export.study_id)
+                await uploader.enqueue(path, export.study_id, profiles=profiles)
 
 
 async def execute_in_background(run_id: int) -> None:
