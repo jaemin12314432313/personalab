@@ -1,0 +1,51 @@
+.ur-panel .screen-funnel{min-width:0;max-width:100%;margin:16px 0;padding:20px;border:1px solid #e4ebf4;border-radius:15px;background:white;color:#203754}
+.screen-funnel h3{margin:0;font-size:18px}
+.screen-funnel p{margin:6px 0 0;font-size:13px;line-height:1.6;color:#536886;word-break:keep-all}
+.screen-funnel{container-type:inline-size;font-variant-numeric:tabular-nums;--sf-blue:#285eed}
+.sf-top,.sf-layout{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.sf-top{flex-wrap:wrap}
+.screen-funnel .sf-switch{position:relative;display:flex;padding:4px;background:#eef3fa;border-radius:10px;cursor:pointer}
+.sf-switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.sf-switch:focus-within{outline:2px solid var(--sf-blue)}
+.sf-switch span{padding:7px 15px;border-radius:7px;color:#536886;font-size:13px;font-weight:650}
+.sf-switch input:not(:checked)+span,.sf-switch input:checked~span:last-child{background:white;color:#194fd0;box-shadow:0 1px 4px #13285218}
+.sf-layout{margin:24px 0;align-items:stretch}
+.sf-summary{flex:0 0 150px;padding:20px 6px;font-size:13px;color:#526582}
+.sf-summary strong{display:block;color:var(--sf-blue);font-size:34px;letter-spacing:-1px;margin:4px 0 20px}
+.sf-summary b{float:right;color:#192f50}
+.sf-summary div+div{margin-top:8px}
+.sf-chart{flex:1;min-width:0;overflow-x:auto;background:#f7f9fe;border-radius:12px;scrollbar-width:thin}
+.sf-bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(84px,1fr);padding:30px 10px 14px;width:auto}
+.sf-column{position:relative;text-align:center;min-width:0;cursor:help;outline-offset:2px}
+.sf-track{height:180px;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid #bccae0;background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),#e4eaf5 calc(25% - 1px) 25%)}
+.sf-bar{position:relative;width:87%;max-width:145px;height:var(--reach);background:#e0eaff;box-shadow:inset 0 0 0 1px #93b4fc;border-radius:5px 5px 0 0}
+.sf-column:first-child .sf-bar,.sf-column:is(:hover,:focus) .sf-bar{background:var(--sf-blue);box-shadow:none}
+.sf-bar b{position:absolute;top:0;left:50%;transform:translate(-50%,-50%);background:white;border:1px solid #93b4fc;color:#174dc8;border-radius:5px;padding:3px 6px;font-size:12px;line-height:16px;white-space:nowrap}
+.sf-name{margin:18px 4px 0;font-size:12px;font-weight:600;word-break:keep-all;overflow-wrap:anywhere}
+.screen-funnel .sf-name small{display:inline-block;margin-right:4px;border-radius:50%;min-width:16px;line-height:16px;font-size:10px;background:var(--sf-blue);color:white}
+.sf-bar span+span,.screen-funnel:has(.sf-switch input:checked) .sf-bar span:first-child{display:none}
+.screen-funnel:has(.sf-switch input:checked) .sf-bar span+span{display:inline}
+.screen-funnel:has(.sf-switch input:checked) .sf-bar{height:var(--loss);background:#f08b56;box-shadow:none}
+.screen-funnel:has(.sf-switch input:checked) .sf-bar b{color:#9d3a11;border-color:#eeab85}
+.sf-tip{display:none;position:absolute;z-index:3;top:24px;left:50%;transform:translateX(-50%);width:164px;box-sizing:border-box;padding:11px 13px;border-radius:9px;text-align:left;line-height:1.7;font-size:12px;color:#fff;background:#172d50;overflow-wrap:anywhere;pointer-events:none}
+.sf-column:first-child .sf-tip{left:0;transform:none}
+.sf-column:last-child .sf-tip{left:auto;right:0;transform:none}
+.sf-column:hover .sf-tip,.sf-column:focus .sf-tip{display:block}
+.sf-bars:has(:hover) .sf-column:not(:hover) .sf-tip{display:none}
+@container (max-width:740px){
+  .sf-layout{flex-direction:column;gap:8px;margin:14px 0}
+  .sf-summary{flex:auto;display:flex;align-items:center;gap:8px 12px;padding:0;flex-wrap:wrap}
+  .sf-summary strong{font-size:24px;margin:0}
+  .sf-summary div+div{margin:0}
+  .sf-summary b{margin-left:5px}
+}
+@media print {
+  .screen-funnel{container-type:normal}
+  .sf-layout{display:block}
+  .sf-summary{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .sf-summary b{margin-left:6px}
+  .sf-chart{overflow:visible}
+  .sf-bars{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));row-gap:28px}
+  .sf-column{break-inside:avoid;print-color-adjust:exact}
+  .sf-tip,.sf-switch input:checked+span,.sf-switch input:not(:checked)~span:last-child{display:none!important}
+}
