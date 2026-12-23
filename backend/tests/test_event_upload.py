@@ -42,3 +42,31 @@ async def test_no_key_no_queue(tmp_path, monkeypatch):
     async with uploader.running():
         await uploader.enqueue(tmp_path / "run-7.json", 3)
     assert uploader.queue is None
+
+
+async def test_csv_delivery_separate_from_events(tmp_path):
+    import asyncio
+
+    uploader = Uploader()
+    uploader.wake = asyncio.Event()
+    uploader.queue = tmp_path / ".upload"
+    src = tmp_path / "run-7.json"
+    src.write_text("[]")
+    src.with_suffix(".csv").write_text("페르소나,행동 순서\nP001,1\n", encoding="utf-8-sig")
+    await uploader.enqueue(src, 3)
+    path = uploader.queue / "study-3-run-7-actions.pending"
+
+    def handle(request):
+        assert request.url.path == "/v1/actions"
+        assert json.loads(request.content) == {
+            "study_id": 3,
+            "run_id": 7,
+            "csv_text": "페르소나,행동 순서\nP001,1\n",
+        }
+        return httpx.Response(201)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        await uploader.send(client, path)
+    assert not path.exists()
+    assert (uploader.queue / "study-3-run-7.pending").exists()
+    assert src.with_suffix(".csv").exists()

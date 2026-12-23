@@ -51,9 +51,18 @@ def device_key():
 
 def stage(path, study_id, queue):
     queue.mkdir(parents=True, exist_ok=True)
-    data = {"study_id": study_id, "events": json.loads(path.read_bytes())}
+    suffix = ""
+    if path.suffix == ".csv":
+        suffix = "-actions"
+        data = {
+            "study_id": study_id,
+            "run_id": int(path.stem.removeprefix("run-")),
+            "csv_text": path.read_text(encoding="utf-8-sig"),
+        }
+    else:
+        data = {"study_id": study_id, "events": json.loads(path.read_bytes())}
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
-    target = queue / f"study-{study_id}-{path.stem}.pending"
+    target = queue / f"study-{study_id}-{path.stem}{suffix}.pending"
     temp = target.with_suffix(".tmp")
     temp.write_bytes(body)
     temp.replace(target)
@@ -96,6 +105,10 @@ class Uploader:
             try:
                 await asyncio.to_thread(stage, path, study_id, self.queue)
                 self.wake.set()
+                csv_path = path.with_suffix(".csv")
+                if csv_path.is_file():
+                    await asyncio.to_thread(stage, csv_path, study_id, self.queue)
+                    self.wake.set()
             except Exception:
                 log.exception("Collector queue failed: %s", path.name)
 
@@ -121,7 +134,10 @@ class Uploader:
         if len(body) > EVENT_MAX_BYTES:
             status = 413
         else:
-            response = await client.post(EVENT_ENDPOINT, content=body)
+            endpoint = EVENT_ENDPOINT
+            if path.stem.endswith("-actions"):
+                endpoint = endpoint.rsplit("/", 1)[0] + "/actions"
+            response = await client.post(endpoint, content=body)
             status = response.status_code
         if status == 201:
             path.unlink()
