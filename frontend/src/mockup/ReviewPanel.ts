@@ -8,6 +8,7 @@ import { reactions, reactionSplit } from './ReviewReactions';
 import { balanceMarkup } from './ReviewBalance';
 import { insightCards } from './ReviewInsights';
 import { screenFunnel } from './ScreenFunnel';
+import { productFunnel } from './ProductFunnel';
 import { dashboard } from './ReportDashboard';
 import './review-overview.css';
 import { controlName, type Visit } from './ReviewScreens';
@@ -146,7 +147,11 @@ function screenProof(s:Study,feedback:Feedback,visit:Visit,cited?:ReviewIssue["e
 export type ReviewSection='overview'|'issues'|'screens';
 export function reviewPanel(s:Study,r:UXReview,section:ReviewSection,screenIndex=-1,elementIndex=0){
   const feedback=reactions(s,r);
-  if(section==='overview')return `<div class="ur-panel"><div data-rd-part="overview">${dashboard(s,r,feedback)||reviewSummary(s,r,feedback)}${insightCards(s,r,feedback)}${screenFunnel(s,feedback.screens)}</div></div>`;
+  if(section==='overview'){
+    const funnels=screenFunnel(s,feedback.screens)+productFunnel(s,feedback.screens);
+    const summary=dashboard(s,r,feedback,funnels)||reviewSummary(s,r,feedback)+funnels;
+    return `<div class="ur-panel"><div data-rd-part="overview">${summary}${insightCards(s,r,feedback)}</div></div>`;
+  }
   const {visits}=feedback.screens;
   const paths=visits.length?analyzePaths(s,feedback):undefined;
   const active=visits[screenIndex]||paths?.primary?.v||visits[0];

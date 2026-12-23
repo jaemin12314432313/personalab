@@ -141,7 +141,7 @@ function metrics(s:Study,r:UXReview,visits:number,exits:number){
 
 const endCap=`<span class="ds-end">${arrow}${chevron}</span>`;
 const pageSize=3;
-export function dashboard(s:Study,r:UXReview,f:Feedback){
+export function dashboard(s:Study,r:UXReview,f:Feedback,funnel=''){
   if(!r.metrics.participants)return '';
   const exits=s.results.filter(p=>p.act&&outcome(p)==='drop');
   const issues=r.issues.map((q,i)=>({q,i,scope:f.screens.scope(q)}))
@@ -174,6 +174,7 @@ export function dashboard(s:Study,r:UXReview,f:Feedback){
   });
   return `<div class="rd-main ds-main">
     ${metrics(s,r,f.screens.visits.length,exits.length)}
+    ${funnel}
     <div class="ds-layout"><div class="ds-list">
       ${lane('UX',ux)}${lane('UI',uiRows)}
       <section class="ds-group" data-tone="exit">

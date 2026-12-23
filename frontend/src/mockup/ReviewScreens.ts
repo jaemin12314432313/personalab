@@ -16,7 +16,7 @@ export function controlName(item: BrowserEvidence) {
 
 // 기록에 페이지 제목만 남은 SPA도 폼의 용도와 본문 제목으로 구분한다.
 // 오류 문구, 입력값, 스크롤 위치가 달라도 같은 화면으로 센다.
-function viewName(screen: BrowserEvidence['screen']) {
+export function viewName(screen: BrowserEvidence['screen']) {
   const lines = (screen.description || '').split(/\n+/).map(s => s.trim()).filter(Boolean);
   const intro = lines.slice(0, 12);
   const fields = screen.elements.filter(el => el.kind === 'input' || el.kind === 'textarea');

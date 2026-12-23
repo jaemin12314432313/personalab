@@ -30,7 +30,7 @@ test('counts distinct visitors by screen name and separates errors from voluntar
   } finally { await vite.close(); }
 });
 
-test('the report overview ends with one interactive screen funnel', async () => {
+test('the report overview shows one interactive screen funnel directly below the metrics', async () => {
   const vite = await createServer({server:{middlewareMode:true,hmr:false,ws:false},appType:'custom'});
   try {
     const {webSampleStudy} = await vite.ssrLoadModule('/src/mockup/WebSample.ts');
@@ -39,11 +39,29 @@ test('the report overview ends with one interactive screen funnel', async () => 
     const dom = JSDOM.fragment(reviewPanel(study, study.runMeta.review, 'overview'));
     const overview = dom.querySelector('[data-rd-part="overview"]');
     assert.equal(overview.querySelectorAll('.screen-funnel').length, 1);
-    const chart = overview.lastElementChild;
+    const chart = overview.querySelector('.ds-stats + .screen-funnel');
+    assert.ok(chart);
     assert.ok(chart.querySelector('.sf-bar'));
     const toggle = chart.querySelector('input[role="switch"]');
     assert.equal(toggle.checked, false);
     toggle.click();
     assert.equal(toggle.checked, true);
+    const log = (persona_id, turn, action, text='', reason='') => ({
+      persona_id, turn, action:{action, target:'button', reason},
+      screen:{id:'shared',label:'MarketLog',description:turn===1?'가입이 완료되었습니다!':'',
+        elements:[{id:'button',text}]}
+    });
+    study.evidence = [
+      log(1,1,'click','사진 불러오기'),log(1,2,'click','사진 불러오기'),
+      log(1,3,'click','사과 상품 상세'),log(1,4,'explored','','품질 확인'),
+      log(2,1,'click','사진 불러오기'),log(2,2,'abandon'),log(3,0,'abandon')
+    ];
+    const rates = () => Array.from(JSDOM.fragment(reviewPanel(study, study.runMeta.review, 'overview'))
+      .querySelectorAll('.ds-stats + .screen-funnel + .product-funnel .pf-track b'), el=>el.textContent);
+    const rows = JSDOM.fragment(reviewPanel(study, study.runMeta.review, 'overview')).querySelectorAll('.pf-row');
+    assert.deepEqual(Array.from(rows, row=>row.classList.contains('pf-loss')), [false,false,false,true,true,true]);
+    assert.deepEqual(rates(),['33.33%','66.67%','50%','66.67%','50%','50%']);
+    study.evidence = study.evidence.filter(e=>e.persona_id===1);
+    assert.deepEqual(rates(),['100%','100%','100%','0%','0%','—']);
   } finally { await vite.close(); }
 });
