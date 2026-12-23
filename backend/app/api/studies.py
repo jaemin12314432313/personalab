@@ -37,7 +37,7 @@ from app.schemas.study import (
     TaskOut,
 )
 from app.schemas.workspace import WorkspaceState
-from app.services import browser, heuristic, marketlog_fixture, rule_agent, runner
+from app.services import browser, heuristic, marketlog_fixture, marketlog_map, rule_agent, runner
 from app.services.figma.importer import FigmaImportError, import_file
 from app.services.persona.sample import sample_personas
 from app.services.report import build_results
@@ -348,6 +348,11 @@ async def start_run(
             await browser.check_local_test_server(workflow.source_json)
         except browser.BrowserError as exc:
             raise HTTPException(409, str(exc)) from None
+        if local or (settings.llm_api_key and not rule_agent.use_rule_engine()):
+            try:
+                await marketlog_map.verify_map(source, study.id)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from None
     run = await run_repo.create_run(session, study.id, body.mode)
     if body.confirm_local_marketlog:
         background.add_task(marketlog_fixture.launch_once, launch, run.id)
