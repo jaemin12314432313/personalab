@@ -77,24 +77,64 @@ def _cell(value):
     return value
 
 
+def action_profiles(study_id, run_id, participants):
+    """Only approved fields of synthetic library personas, keyed by run participant."""
+    profiles = {}
+    for participant in participants:
+        attrs = participant.attributes_json
+        origin = attrs.get("source") or {}
+        if origin.get("synthetic") is not True or not origin.get("panel_key"):
+            continue
+        profile = attrs.get("profile") or {}
+        traits = attrs.get("traits") or {}
+        labels = {
+            "novelty": "새 서비스 선호도",
+            "learn": "학습 용이성",
+            "info_check": "정보 확인 성향",
+            "privacy": "개인정보 민감도",
+            "help": "도움 요청 가능성",
+        }
+        personality = " · ".join(
+            f"{label} {traits[key]}" for key, label in labels.items() if traits.get(key) is not None
+        )
+        behavior = "\n".join(attrs.get("behavior_lines") or [])
+        profiles[f"s{study_id}-r{run_id}-{participant.id}"] = {
+            "age": profile.get("age"),
+            "gender": profile.get("sex"),
+            "region": profile.get("region"),
+            "job_group": profile.get("job_group"),
+            "occupation": profile.get("occupation"),
+            "education_level": profile.get("education_level") or profile.get("school"),
+            "digital_skill": traits.get("digital_skill") or traits.get("digital"),
+            "personality_traits": personality or None,
+            "behavior_traits": behavior or None,
+        }
+    return profiles
+
+
 class RunExport:
     def __init__(self, study_id: int, run_id: int):
         self.study_id = study_id
         self.run_id = run_id
         self.records = []
 
-    def record(self, user_id, turn, screen, action, row, timestamp):
+    def record(self, persona_id, turn, screen, action, row, timestamp, *, participant):
         try:
+            user_id = f"s{self.study_id}-r{self.run_id}-{participant.id}"
             event = make_event(
                 self.run_id, user_id, turn + TURN_NUMBER_OFFSET, screen, action, timestamp, row=row
             )
+            source = participant.attributes_json.get("source") or {}
+            panel = source.get("panel_key")
+            event["persona_id"] = str(persona_id)
+            event["persona_key"] = f"{panel}:{persona_id}" if panel else None
             params = event["event_params"]
             detail = row or action
             self.records.append(
                 (
                     event,
                     (
-                        user_id,
+                        event["persona_id"],
                         params["action_sequence"],
                         params["screen_name"],
                         action.get("action"),
@@ -104,6 +144,8 @@ class RunExport:
                         timestamp,
                         params["screen_id"],
                         params["action_status"],
+                        user_id,
+                        event["persona_key"],
                     ),
                 )
             )
@@ -115,7 +157,7 @@ class RunExport:
         try:
             directory = root / f"study-{self.study_id}"
             directory.mkdir(parents=True, exist_ok=True)
-            records = sorted(self.records, key=lambda item: item[1][:2])
+            records = sorted(self.records, key=lambda item: (item[0]["user_id"], item[1][1]))
             with TemporaryDirectory(dir=directory) as tmp:
                 stem = f"run-{self.run_id}"
                 data = Path(tmp) / f"{stem}.json"
@@ -138,6 +180,8 @@ class RunExport:
                             "기록 시각(UTC)",
                             "화면 ID",
                             "조작 상태",
+                            "참여자 ID",
+                            "페르소나 키",
                         ]
                     )
                     for _, values in records:

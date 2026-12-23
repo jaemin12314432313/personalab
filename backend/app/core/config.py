@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     # 그 밖의 주소는 지금처럼 모두 차단한다. 테스트 전용 데이터가 있는 자기 앱에만 쓴다
     sandbox_origins: str = ""
     event_export_dir: Path = ENV_FILE.parent / "exports"
+    personalab_upload_synthetic_profiles: bool = False
     run_mode: str = "live"
     auth_allowed_origins: list[str] = [
         "http://127.0.0.1:5173",

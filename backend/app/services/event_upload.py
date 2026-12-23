@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 from contextlib import asynccontextmanager, suppress
+from uuid import uuid4
 
 import httpx
 
@@ -49,11 +50,25 @@ def device_key():
     return key
 
 
-def stage(path, study_id, queue):
+def stage(path, study_id, queue, instance=None, profiles=None):
     queue.mkdir(parents=True, exist_ok=True)
-    data = {"study_id": study_id, "events": json.loads(path.read_bytes())}
+    suffix = ""
+    if path.suffix == ".csv":
+        suffix = "-actions"
+        data = {
+            "study_id": study_id,
+            "run_id": int(path.stem.removeprefix("run-")),
+            "csv_text": path.read_text(encoding="utf-8-sig"),
+        }
+        if profiles:
+            data["profiles"] = profiles
+    else:
+        data = {"study_id": study_id, "events": json.loads(path.read_bytes())}
+    if instance:
+        data["instance"] = instance
+        suffix = f"-{instance}{suffix}"
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
-    target = queue / f"study-{study_id}-{path.stem}.pending"
+    target = queue / f"study-{study_id}-{path.stem}{suffix}.pending"
     temp = target.with_suffix(".tmp")
     temp.write_bytes(body)
     temp.replace(target)
@@ -83,6 +98,10 @@ class Uploader:
         ) as client:
             task = asyncio.create_task(self.worker(client))
             log.info("Collector enabled. Queue: %s", self.queue)
+            log.info(
+                "Synthetic profile columns: %s",
+                "enabled" if settings.personalab_upload_synthetic_profiles else "disabled",
+            )
             try:
                 yield
             finally:
@@ -91,13 +110,20 @@ class Uploader:
                 with suppress(asyncio.CancelledError):
                     await task
 
-    async def enqueue(self, path, study_id):
+    async def enqueue(self, path, study_id, *, profiles=None):
         if self.queue is not None:
-            try:
-                await asyncio.to_thread(stage, path, study_id, self.queue)
-                self.wake.set()
-            except Exception:
-                log.exception("Collector queue failed: %s", path.name)
+            # The same DB sequence can recur after a reset. Persist one ID across all retries.
+            instance = uuid4().hex if profiles else None
+            batches = [(path, None)]
+            csv_path = path.with_suffix(".csv")
+            if csv_path.is_file():
+                batches.append((csv_path, profiles))
+            for file, cards in batches:
+                try:
+                    await asyncio.to_thread(stage, file, study_id, self.queue, instance, cards)
+                    self.wake.set()
+                except Exception:
+                    log.exception("Collector queue failed: %s", file.name)
 
     async def worker(self, client):
         while True:
@@ -121,7 +147,10 @@ class Uploader:
         if len(body) > EVENT_MAX_BYTES:
             status = 413
         else:
-            response = await client.post(EVENT_ENDPOINT, content=body)
+            endpoint = EVENT_ENDPOINT
+            if path.stem.endswith("-actions"):
+                endpoint = endpoint.rsplit("/", 1)[0] + "/actions"
+            response = await client.post(endpoint, content=body)
             status = response.status_code
         if status == 201:
             path.unlink()
