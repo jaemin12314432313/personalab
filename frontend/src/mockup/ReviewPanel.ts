@@ -9,6 +9,7 @@ import { balanceMarkup } from './ReviewBalance';
 import { insightCards } from './ReviewInsights';
 import { screenFunnel } from './ScreenFunnel';
 import { productFunnel } from './ProductFunnel';
+import { principleRadar } from './PrincipleRadar';
 import { dashboard } from './ReportDashboard';
 import './review-overview.css';
 import { controlName, type Visit } from './ReviewScreens';
@@ -150,7 +151,7 @@ export function reviewPanel(s:Study,r:UXReview,section:ReviewSection,screenIndex
   if(section==='overview'){
     const funnels=screenFunnel(s,feedback.screens)+productFunnel(s,feedback.screens);
     const summary=dashboard(s,r,feedback,funnels)||reviewSummary(s,r,feedback)+funnels;
-    return `<div class="ur-panel"><div data-rd-part="overview">${summary}${insightCards(s,r,feedback)}</div></div>`;
+    return `<div class="ur-panel"><div data-rd-part="overview">${summary}${insightCards(s,r,feedback)}${principleRadar(r)}</div></div>`;
   }
   const {visits}=feedback.screens;
   const paths=visits.length?analyzePaths(s,feedback):undefined;
