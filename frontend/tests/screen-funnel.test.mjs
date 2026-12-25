@@ -3,6 +3,30 @@ import assert from 'node:assert/strict';
 import {createServer} from 'vite';
 import {JSDOM} from 'jsdom';
 
+test('overview radar counts each participant once per principle and omits unavailable evaluations', async () => {
+  const vite = await createServer({server:{middlewareMode:true,hmr:false,ws:false},appType:'custom'});
+  try {
+    const {webSampleStudy} = await vite.ssrLoadModule('/src/mockup/WebSample.ts');
+    const {reviewPanel} = await vite.ssrLoadModule('/src/mockup/ReviewPanel.ts');
+    const {principleRadar} = await vite.ssrLoadModule('/src/mockup/PrincipleRadar.ts');
+    const study = webSampleStudy();
+    const review = study.runMeta.review;
+    review.evaluation = 'ready';
+    review.principles = Object.fromEntries(Array.from({length:7},(_,i)=>['5.'+(i+1),'원칙']));
+    const dom = JSDOM.fragment(reviewPanel(study,review,'overview'));
+    assert.ok(dom.querySelector('[data-rd-part="overview"] > .hr-card:last-child'));
+    const issue = (principle,...ids)=>({principle,evidence:ids.map(persona_id=>({persona_id}))});
+    review.metrics.participants = 4;
+    review.issues = [issue('5.2',1,1),issue('5.2',1,2),issue('5.7',2)];
+    const card = JSDOM.fragment(principleRadar(review));
+    assert.deepEqual([...card.querySelectorAll('.hr-axis strong')].map(el=>el.textContent),
+      ['0%','50%','0%','0%','0%','0%','25%']);
+    assert.match(card.querySelector('.hr-axis-1 .hr-info').textContent,/4명 중 2명 · 개선 후보 2건/);
+    assert.equal(principleRadar({...review,evaluation:'failed'}),'');
+    assert.equal(principleRadar({...review,metrics:{participants:0}}),'');
+  } finally { await vite.close(); }
+});
+
 test('counts distinct visitors by screen name and separates errors from voluntary exits',async()=>{
   const vite=await createServer({server:{middlewareMode:true,hmr:false,ws:false},appType:'custom'});
   try {
