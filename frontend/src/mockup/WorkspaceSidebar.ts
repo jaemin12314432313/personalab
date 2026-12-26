@@ -1,4 +1,6 @@
 import * as api from '../api/studio';
+import { audienceTraits, traitValueLabel } from './AudienceTraits';
+import './workspace-persona-traits.css';
 
 type Page = 'tests' | 'library' | 'history';
 interface HistoryEntry { study: number; name: string; run: api.Run; source?: string }
@@ -12,6 +14,36 @@ interface Options {
   openRun: (study: number, run: number) => void;
 }
 const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const traitLevels = ['낮음', '중간', '높음'] as const;
+const traitTones = ['low', 'medium', 'high'] as const;
+type LibraryTrait = { label: string; value: string; tone: string; description?: string };
+function libraryTraits(attributes: api.LibraryPersona['attributes'], detailed = false): LibraryTrait[] {
+  const grade = (label: string, value: unknown): LibraryTrait => {
+    const index = traitLevels.findIndex(level => level === value);
+    return { label, value: index < 0 ? '미등록' : traitLevels[index], tone: index < 0 ? 'unknown' : traitTones[index] };
+  };
+  if (detailed && Object.keys(attributes.audience_traits || {}).length) {
+    return audienceTraits.map(scale => {
+      const value = attributes.audience_traits?.[scale.key];
+      const index = scale.values.findIndex(option => option === value);
+      const rank = index < 0 ? -1 : index / (scale.values.length - 1);
+      return { label: scale.label, description: scale.description,
+        value: index < 0 ? '미등록' : String(traitValueLabel(scale, value!)),
+        tone: rank < 0 ? 'unknown' : rank < 1 / 3 ? 'low' : rank < 2 / 3 ? 'medium' : 'high' };
+    });
+  }
+  const traits = attributes.traits || {};
+  return [grade('새 서비스 적응', traits.digital), grade('새로운 기능 친숙도', traits.novelty), grade('개인정보 우려', traits.privacy),
+    ...(detailed && traits.help !== undefined ? [grade('도움 가용성', traits.help)] : [])];
+}
+function personaTraitsMarkup(attributes: api.LibraryPersona['attributes'], detailed = false) {
+  return `<span class="ws-trait-list${detailed ? ' ws-trait-list-detail' : ''}">${libraryTraits(attributes, detailed).map(trait =>
+    `<span class="ws-trait-row"><span class="ws-trait-name">${esc(trait.label)}${trait.description ? `<span class="ws-trait-description">${esc(trait.description)}</span>` : ''}</span><span class="ws-trait-badge" data-tone="${trait.tone}"><i aria-hidden="true"></i>${esc(trait.value)}</span></span>`
+  ).join('')}</span>`;
+}
+function traitLegend() {
+  return `<div class="ws-trait-legend" aria-label="특성 등급 색상"><span>특성 등급</span>${traitLevels.map((level, i) => `<span class="ws-trait-badge" data-tone="${traitTones[i]}"><i aria-hidden="true"></i>${level}</span>`).join('')}</div>`;
+}
 const pages = {
   tests: { title: '진행 중인 UX 리서치', description: '' },
   library: { title: '페르소나 보관함', description: '서로 다른 사용자들의 배경과 행동 특성을 살펴보세요.' },
@@ -37,12 +69,12 @@ export function mountWorkspaceSidebar(root: HTMLElement, options: Options) {
     const panels = options.panels();
     if (libraryPanel !== null) {
       const panel = panels.find(p => p.id === libraryPanel);
-      return `<div class="ws-library-heading"><button class="btn quiet" type="button" data-ws-library-back>← 전체 패널</button><span>${panel ? esc(options.panelName(panel)) : '패널'}${library ? ` · ${library.total}명` : ''}</span></div>${libraryBusy ? '<p class="ws-message" role="status">페르소나를 불러오는 중입니다.</p>' : libraryError ? `<div class="ws-message error" role="alert">${esc(libraryError)} <button type="button" class="btn" data-ws-panel="${libraryPanel}">다시 불러오기</button></div>` : library ? `<div class="ws-persona-grid">${library.items.map(p => {
+      return `<div class="ws-library-heading"><button class="btn quiet" type="button" data-ws-library-back>← 전체 패널</button><span>${panel ? esc(options.panelName(panel)) : '패널'}${library ? ` · ${library.total}명` : ''}</span></div>${libraryBusy ? '<p class="ws-message" role="status">페르소나를 불러오는 중입니다.</p>' : libraryError ? `<div class="ws-message error" role="alert">${esc(libraryError)} <button type="button" class="btn" data-ws-panel="${libraryPanel}">다시 불러오기</button></div>` : library ? `${traitLegend()}<div class="ws-persona-grid">${library.items.map(p => {
         const profile = p.attributes?.profile;
-        return `<button type="button" class="ws-persona-card" data-ws-person="${p.id}"><span class="ws-persona-code">${esc(p.source_persona_id)}</span><strong>${profile?.age ? `${esc(profile.age)}세 ` : ''}${esc(profile?.job_group || '페르소나')}</strong><span class="ws-persona-region">${[profile?.sex, profile?.region].filter(Boolean).map(esc).join(' · ')}</span><p>${esc(p.attributes?.card_text || '선택하면 요약 프로필을 살펴볼 수 있습니다.')}</p><span class="ws-persona-open">프로필 살펴보기 <span aria-hidden="true">↗</span></span></button>`;
+        return `<button type="button" class="ws-persona-card" data-ws-person="${p.id}"><span class="ws-persona-code">${esc(p.source_persona_id)}</span><strong>${profile?.age ? `${esc(profile.age)}세 ` : ''}${esc(profile?.job_group || '페르소나')}</strong><span class="ws-persona-region">${[profile?.sex, profile?.region].filter(Boolean).map(esc).join(' · ')}</span>${personaTraitsMarkup(p.attributes)}<span class="ws-persona-open">프로필 살펴보기 <span aria-hidden="true">↗</span></span></button>`;
       }).join('')}</div><div class="ws-pagination"><span>${library.total ? `${library.offset + 1}–${library.offset + library.items.length}` : '0'} / ${library.total}명</span><div><button class="btn" type="button" data-ws-offset="${Math.max(0, library.offset - library.limit)}" ${library.offset === 0 ? 'disabled' : ''}>이전</button><button class="btn" type="button" data-ws-offset="${library.offset + library.limit}" ${library.offset + library.items.length >= library.total ? 'disabled' : ''}>다음</button></div></div>` : ''}`;
     }
-    return panels.length ? `<div class="ws-library-summary"><span>저장된 패널 <b>${panels.length}</b>개</span><span>총 ${panels.reduce((n,p) => n + p.count, 0)}명의 페르소나</span></div><div class="ws-panel-grid">${panels.map(panel => `<article class="ws-panel-card"><span class="ws-panel-kicker">PERSONA PANEL</span><h2>${esc(options.panelName(panel))}</h2><p>기존 데이터로 구성한 ${panel.count}명의 배경과 행동 특성을 살펴보세요.</p><div><span>${panel.count}명</span><button type="button" class="btn" data-ws-panel="${panel.id}">패널 살펴보기 <span aria-hidden="true">→</span></button></div></article>`).join('')}</div>` : '<div class="ws-empty workspace-empty"><strong>저장된 패널이 없습니다.</strong><p>원본 패널을 가져오면 이곳에서 살펴볼 수 있습니다.</p></div>';
+    return panels.length ? `<div class="ws-library-summary"><span>저장된 패널 ${panels.length}개 · 총 ${panels.reduce((n,p) => n + p.count, 0).toLocaleString('ko-KR')}명</span></div><div class="ws-panel-grid ws-panel-catalog">${panels.map(panel => `<article class="ws-panel-card"><svg class="ws-panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/></svg><h2>${esc(options.panelName(panel))}</h2><div><span class="ws-panel-count"><strong>${panel.count}</strong><span>명</span></span><button type="button" class="btn" data-ws-panel="${panel.id}">패널 살펴보기 <span aria-hidden="true">→</span></button></div></article>`).join('')}</div>` : '<div class="ws-empty workspace-empty"><strong>저장된 패널이 없습니다.</strong><p>원본 패널을 가져오면 이곳에서 살펴볼 수 있습니다.</p></div>';
   }
   async function loadLibrary(panel: number, offset = 0) {
     const owner = options.sessionKey();
@@ -117,7 +149,8 @@ export function mountWorkspaceSidebar(root: HTMLElement, options: Options) {
     if (button.hasAttribute('data-ws-offset') && libraryPanel !== null && !(button as HTMLButtonElement).disabled) { void loadLibrary(libraryPanel,Number(button.dataset.wsOffset)); return; }
     if (button.dataset.wsPerson) {
       const persona = library?.items.find(p => p.id === Number(button.dataset.wsPerson)); if (!persona) return;
-      el('workspacePersonaContents').innerHTML = `<span class="ws-persona-code">${esc(persona.source_persona_id)}</span><h2 id="workspacePersonaTitle">${persona.attributes?.profile?.age ? `${esc(persona.attributes.profile.age)}세 ` : ''}${esc(persona.attributes?.profile?.job_group || '페르소나')}</h2><p class="ws-persona-full">${esc(persona.attributes?.card_text || '별도의 설명이 없는 프로필입니다.')}</p>`;
+      const profile = persona.attributes.profile;
+      el('workspacePersonaContents').innerHTML = `<span class="ws-persona-code">${esc(persona.source_persona_id)}</span><h2 id="workspacePersonaTitle">${profile?.age ? `${esc(profile.age)}세 ` : ''}${esc(profile?.job_group || '페르소나')}</h2><p class="ws-persona-detail-region">${[profile?.sex, profile?.region].filter(Boolean).map(esc).join(' · ')}</p><div class="ws-persona-trait-heading"><h3>주요 특성</h3>${traitLegend()}</div>${personaTraitsMarkup(persona.attributes, true)}<p class="ws-trait-note">등록된 특성의 정도를 표시합니다. 높고 낮음은 좋고 나쁨을 뜻하지 않아요.</p>`;
       dialog.showModal(); dialog.querySelector<HTMLButtonElement>('[data-ws-person-close]')?.focus(); return;
     }
     if (button.hasAttribute('data-ws-person-close')) { dialog.close(); return; }
