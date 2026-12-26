@@ -13,6 +13,7 @@ import time
 from urllib.request import urlopen
 
 from install import MARKET, MPY, NODE, PY, ROOT, RT, WEB, environment
+from maps import map_settings
 from preset import prepare_workspace
 from app.services.marketlog_fixture import URL
 
@@ -110,6 +111,7 @@ def seller(password):
         GEMINI_API_KEY="",
         KAMIS_CERT_KEY="",
         GCS_BUCKET_NAME="",
+        **({} if "--check" in sys.argv else map_settings(ROOT, directory)),
     )
     wait(p, "market-api", SELLER_API + "/api/health")
     subprocess.run(

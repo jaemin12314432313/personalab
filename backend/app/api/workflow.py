@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user_id
 from app.api.studies import editable_study, owned_study
-from app.core.config import SITE_DEFAULT_MAX_TURNS
+from app.core.config import SITE_DEFAULT_MAX_TURNS, settings
 from app.core.db import get_session
 from app.models import Study
 from app.repositories import exploration as exploration_repo
@@ -41,6 +41,8 @@ from app.services import (
     feature_plan,
     feature_review,
     marketlog_fixture,
+    marketlog_map,
+    rule_agent,
     sessions,
     site_map,
     team_workspace,
@@ -546,6 +548,17 @@ async def review_features(
         # Release study locks during browser and model calls. Recheck identity before saving.
         await session.commit()
         try:
+            paid = (
+                body.confirm_local_features
+                if local
+                else (
+                    settings.allow_persona_transmission
+                    and settings.llm_api_key
+                    and not rule_agent.use_rule_engine()
+                )
+            )
+            if paid:
+                await marketlog_map.verify_map(source, study_id)
             with browser.session_for(study_id), marketlog_fixture.page_scope(source):
                 await feature_review.review(
                     source,
