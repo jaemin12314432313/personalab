@@ -696,7 +696,7 @@ test('sidebar workspace keeps offline drafts searchable and resumes through the 
 });
 test('sidebar library browses stored cards locally and clears profile details on logout',async()=>{
   await environment(async({dom,mount})=>{
-    const calls=[];const card={id:107,panel_id:7,source_persona_id:'P701',profile_hash:'fixture',attributes:{profile:{age:21,job_group:'학생',region:'서울',sex:'여'},card_text:'<img src=x onerror=alert(1)> 보관함의 원본 설명',traits:{},source:{}}};
+    const calls=[];const card={id:107,panel_id:7,source_persona_id:'P701',profile_hash:'fixture',attributes:{profile:{age:21,job_group:'학생',region:'서울',sex:'여'},card_text:'<img src=x onerror=alert(1)> 보관함의 원본 설명',traits:{digital:'높음',novelty:'낮음',privacy:4},source:{}}};
     globalThis.fetch=async(url,options={})=>{calls.push({url,options});let data=[];if(url.endsWith('/capabilities'))data={persona_ready:true,llm_ready:false,provider:'openai',missing:[]};else if(url==='/api/persona-library/panels')data=[{id:7,panel_key:'panel_univ_fixture',version_hash:'v1',source_commit:'fixture',count:13,metadata:{}}];else if(url.startsWith('/api/persona-library/panels/7/personas')){const next=url.endsWith('offset=12');data={total:13,limit:12,offset:next?12:0,items:[{...card,id:next?108:107,source_persona_id:next?'P702':'P701'}]};}else if(url==='/api/auth/logout')data={message:'로그아웃했습니다.'};return new Response(JSON.stringify(data),{status:200});};
     dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false;};
     dom.window.location.hash='#workspace';mount();const d=dom.window.document;
@@ -705,6 +705,9 @@ test('sidebar library browses stored cards locally and clears profile details on
     d.querySelector('[data-ws-page="library"]').click();await until(()=>d.querySelector('[data-ws-panel="7"]'));assert.equal(d.querySelector('[data-ws-toggle]').getAttribute('aria-expanded'),'false');
     assert.equal(d.getElementById('workspace-title').textContent,'페르소나 보관함');assert.equal(d.querySelector('[data-ws-page="library"]').getAttribute('aria-current'),'page');
     d.querySelector('[data-ws-panel="7"]').click();await until(()=>d.querySelector('[data-ws-person="107"]'));
+    // 개인정보 우려는 1~5점으로 저장된다. 등급 글자가 아니어도 '미등록'이 되면 안 된다.
+    const traitBadges=()=>Object.fromEntries(Array.from(d.querySelectorAll('[data-ws-person="107"] .ws-trait-row'),row=>[row.querySelector('.ws-trait-name').textContent,[row.querySelector('.ws-trait-badge').textContent,row.querySelector('.ws-trait-badge').dataset.tone]]));
+    assert.deepEqual(traitBadges(),{'새 서비스 적응':['높음','high'],'새로운 기능 친숙도':['낮음','low'],'개인정보 우려':['4점','high']});
     d.querySelector('[data-ws-person="107"]').click();assert.equal(d.getElementById('workspacePersonaDialog').open,true);assert.equal(d.querySelector('#workspacePersonaContents img'),null);assert.ok(d.getElementById('workspacePersonaContents').textContent.includes('원본 설명'));
     d.querySelector('[data-ws-person-close]').click();d.querySelector('[data-ws-offset="12"]').click();await until(()=>d.querySelector('[data-ws-person="108"]'));
     d.querySelector('[data-ws-person="108"]').click();d.querySelector('[data-auth-logout]').click();await until(()=>d.getElementById('v-login').classList.contains('on'));
@@ -1967,7 +1970,7 @@ for(const flow of ['site','journey'])test('scope saves completion text only for 
   assert.equal(saved.scenario,flow==='site'?'':purpose.value);
   assert.equal(saved.max_turns,12);
   const review=d.querySelector('#runPreparation');
-  assert.deepEqual(Array.from(review.querySelectorAll('.studio-run-checks a > span'), label=>label.textContent),[
+  assert.deepEqual(Array.from(review.querySelectorAll('.run-confirm-setting h3'), label=>label.textContent),[
    '화면 연결','기능 확인','대상 사용자','참여 구성','탐색 설정',
   ]);
   assert.match(review.textContent,/검증용 사용자/);

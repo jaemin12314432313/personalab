@@ -22,18 +22,20 @@ function libraryTraits(attributes: api.LibraryPersona['attributes'], detailed = 
     const index = traitLevels.findIndex(level => level === value);
     return { label, value: index < 0 ? '미등록' : traitLevels[index], tone: index < 0 ? 'unknown' : traitTones[index] };
   };
+  // 척도 안의 위치로 낮음·중간·높음 색을 정한다. 개인정보 우려처럼 1~5점인 값도 같은 기준을 쓴다.
+  const scaled = (scale: (typeof audienceTraits)[number], value: unknown, label = scale.label): LibraryTrait => {
+    const index = scale.values.findIndex(option => option === value);
+    const rank = index < 0 ? -1 : index / (scale.values.length - 1);
+    return { label, description: detailed ? scale.description : undefined,
+      value: index < 0 ? '미등록' : String(traitValueLabel(scale, scale.values[index])),
+      tone: rank < 0 ? 'unknown' : rank < 1 / 3 ? 'low' : rank < 2 / 3 ? 'medium' : 'high' };
+  };
   if (detailed && Object.keys(attributes.audience_traits || {}).length) {
-    return audienceTraits.map(scale => {
-      const value = attributes.audience_traits?.[scale.key];
-      const index = scale.values.findIndex(option => option === value);
-      const rank = index < 0 ? -1 : index / (scale.values.length - 1);
-      return { label: scale.label, description: scale.description,
-        value: index < 0 ? '미등록' : String(traitValueLabel(scale, value!)),
-        tone: rank < 0 ? 'unknown' : rank < 1 / 3 ? 'low' : rank < 2 / 3 ? 'medium' : 'high' };
-    });
+    return audienceTraits.map(scale => scaled(scale, attributes.audience_traits?.[scale.key]));
   }
   const traits = attributes.traits || {};
-  return [grade('새 서비스 적응', traits.digital), grade('새로운 기능 친숙도', traits.novelty), grade('개인정보 우려', traits.privacy),
+  const privacy = audienceTraits.find(scale => scale.key === 'privacy_concern')!;
+  return [grade('새 서비스 적응', traits.digital), grade('새로운 기능 친숙도', traits.novelty), scaled(privacy, traits.privacy, '개인정보 우려'),
     ...(detailed && traits.help !== undefined ? [grade('도움 가용성', traits.help)] : [])];
 }
 function personaTraitsMarkup(attributes: api.LibraryPersona['attributes'], detailed = false) {
@@ -150,7 +152,7 @@ export function mountWorkspaceSidebar(root: HTMLElement, options: Options) {
     if (button.dataset.wsPerson) {
       const persona = library?.items.find(p => p.id === Number(button.dataset.wsPerson)); if (!persona) return;
       const profile = persona.attributes.profile;
-      el('workspacePersonaContents').innerHTML = `<span class="ws-persona-code">${esc(persona.source_persona_id)}</span><h2 id="workspacePersonaTitle">${profile?.age ? `${esc(profile.age)}세 ` : ''}${esc(profile?.job_group || '페르소나')}</h2><p class="ws-persona-detail-region">${[profile?.sex, profile?.region].filter(Boolean).map(esc).join(' · ')}</p><div class="ws-persona-trait-heading"><h3>주요 특성</h3>${traitLegend()}</div>${personaTraitsMarkup(persona.attributes, true)}<p class="ws-trait-note">등록된 특성의 정도를 표시합니다. 높고 낮음은 좋고 나쁨을 뜻하지 않아요.</p>`;
+      el('workspacePersonaContents').innerHTML = `<span class="ws-persona-code">${esc(persona.source_persona_id)}</span><h2 id="workspacePersonaTitle">${profile?.age ? `${esc(profile.age)}세 ` : ''}${esc(profile?.job_group || '페르소나')}</h2><p class="ws-persona-detail-region">${[profile?.sex, profile?.region].filter(Boolean).map(esc).join(' · ')}</p><p class="ws-persona-full">${esc(persona.attributes?.card_text || '별도의 설명이 없는 프로필입니다.')}</p><div class="ws-persona-trait-heading"><h3>주요 특성</h3>${traitLegend()}</div>${personaTraitsMarkup(persona.attributes, true)}<p class="ws-trait-note">등록된 특성의 정도를 표시합니다. 높고 낮음은 좋고 나쁨을 뜻하지 않아요.</p>`;
       dialog.showModal(); dialog.querySelector<HTMLButtonElement>('[data-ws-person-close]')?.focus(); return;
     }
     if (button.hasAttribute('data-ws-person-close')) { dialog.close(); return; }
