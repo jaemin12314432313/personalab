@@ -8,7 +8,7 @@ import { siteMode, siteCoverage, siteCoverageMarkup } from './SiteCoverage';
 import { studyTitle } from '../studio/model';
 import { DEMO, personaId } from '../studio/model';
 import type { Study, Result } from '../studio/model';
-import { analyzeReport, observationBasis, checkHypothesis, dropLabel, goalFlow, limitNote, outcome, outcomeLabel, RECORD_QUESTIONS, recordAnswer, screenTitle, sourceTitle } from './ReportModel';
+import { analyzeReport, observationBasis, checkHypothesis, dropLabel, goalFlow, limitNote, outcome, outcomeLabel, RECORD_QUESTIONS, suggestedQuestions, recordAnswer, screenTitle, sourceTitle } from './ReportModel';
 import { chartsMarkup } from './ReportCharts';
 import { DECISIONS, getDecision, setDecision } from './ReportDecision';
 import './report.css';
@@ -301,7 +301,7 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
         ${errorPerson===person?`<div class="rv-chat-error" role="alert">${esc(errorText)} <button type="button" class="rv-text-link" data-rv-retry>다시 불러오기</button></div>`:''}
         ${loading&&loading===person?'<p class="rv-chat-loading" role="status">문답 불러오는 중…</p>':''}
         <div class="rv-messages" aria-live="polite" aria-label="페르소나와의 대화">${thread.map(answer).join('')||`<div class="rv-chat-empty"><strong>${recordAvailable?'어떤 선택이 궁금하세요?':'탐색 종료 기록이 없습니다.'}</strong><p>${!recordAvailable?'':interviewMode()==='llm'?'화면에서 한 행동이나 그때의 생각을 물어보세요.':loading===person?'': '저장된 탐색 기록에서 답을 찾아요. 새 AI 답변은 생성하지 않아요.'}</p></div>`}</div>
-        ${!thread.length?`<div class="rv-question-chips">${RECORD_QUESTIONS.slice(0,2).map((q,i)=>`<button type="button" data-rv-question="${i}" ${disabled?'disabled':''}>${esc(q)} ↗</button>`).join('')}</div>`:''}
+        ${!thread.length?`<div class="rv-question-chips">${suggestedQuestions(study.results.find(r=>r.id===person)).map(i=>`<button type="button" data-rv-question="${i}" ${disabled?'disabled':''}>${esc(RECORD_QUESTIONS[i])} ↗</button>`).join('')}</div>`:''}
         <form data-rv-form><label class="sr-only" for="${uid}-question">질문</label><textarea id="${uid}-question" data-rv-input ${disabled?'disabled':''} maxlength="500" rows="1" placeholder="이 선택의 이유를 물어보세요" required>${esc(draft[person]||'')}</textarea><button type="submit" class="btn solid" ${disabled?'disabled':''}>${asking===person&&asking?'답변 중…':'보내기 ↑'}</button></form>
       </section></section>`;
   }

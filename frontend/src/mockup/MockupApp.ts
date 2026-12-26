@@ -27,7 +27,7 @@ import { withSampleMock } from './SampleMock';
 import marketLogStart from '../../samples/marketlog-start.jpg';
 import { workspaceHome } from './WorkspaceHome';
 import * as api from '../api/studio';
-import { DEFAULT_SCREENS, DROP_LABELS, studyTitle, newStudy, percent, personaId, reachable, statistics, validateScreens } from '../studio/model';
+import { DEFAULT_SCREENS, DROP_LABELS, studyTitle, newStudy, percent, personaId, reachable, statistics, validateScreens, withPersonaIds } from '../studio/model';
 import type { Persona, Result, Screen, Study, Revision, BrowserEvidence, AudienceDefinition, WorkflowScope } from '../studio/model';
 
 const STORAGE_PREFIX = 'personalab-connected-mockup-v1';
@@ -619,7 +619,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     el('v-workspace').dataset.workspaceScreen = workspaceScreen;
     el('workspaceHome').hidden = workspaceScreen !== 'home'; el('workspaceList').hidden = !listScreen; el('workspaceStudies').hidden = listScreen || workspaceScreen === 'home';
     if (workspaceScreen === 'home') el('workspaceHome').innerHTML = workspaceHome([...rows.values()], !workspaceChecked);
-    el('workspaceListTitle').textContent = workspaceScreen === 'trash' ? 'Trash' : '프로젝트';
+    el('workspaceListTitle').textContent = workspaceScreen === 'trash' ? '휴지통' : '프로젝트';
     input('workspaceListView').hidden = workspaceScreen === 'trash';
     root.querySelector<HTMLElement>('.ws-list-create')!.hidden = workspaceScreen === 'trash';
     el('workspaceListRows').innerHTML = workspaceTable([...rows.values()], query, input('workspaceSort').value, workspaceView, !workspaceChecked, user?.email);
@@ -706,7 +706,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
       restored = newStudy(); restored.serverId = serverId; restored.name = detail.name;restored.workspace=detail.workspace;
       if (detail.product) { const parts = detail.product.description.split('\n'); restored.product = { name: parts.length > 1 ? parts.shift()! : detail.name, description: parts.join('\n'), features: detail.product.features, price: detail.product.price }; }
       restored.screens = detail.prototype?.screens || []; restored.goal = detail.task?.goal_screen_id || ''; restored.task = detail.task?.description || '';
-      restored.personas = detail.personas.map(p=>({...p,attributes:displayAttributes(p.attributes)})); restored.count = detail.personas.length || DEFAULT_PANEL_COUNT; restored.results = report.results; restored.runMeta = report.meta ?? null; restored.heuristic = report.heuristic ?? null; restored.prescriptions = report.prescriptions ?? []; restored.reportSource=report.source==='local-demo'?'local-demo':undefined;
+      restored.personas = detail.personas.map(p=>({...p,attributes:displayAttributes(p.attributes)})); restored.count = detail.personas.length || DEFAULT_PANEL_COUNT; restored.results = withPersonaIds(report.results, restored.personas); restored.runMeta = report.meta ?? null; restored.heuristic = report.heuristic ?? null; restored.prescriptions = report.prescriptions ?? []; restored.reportSource=report.source==='local-demo'?'local-demo':undefined;
       restored.libraryPanelId = detail.personas[0]?.attributes.source.library_panel_id;
       restored.panelSource = restored.libraryPanelId ? 'library' : detail.personas.length ? 'engine' : 'library';
       restored.runs = Object.fromEntries([...(detail.runs || [])].sort((a,b) => a.id - b.id).map(run => [run.mode, run.id]));
@@ -971,7 +971,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     playTimer = setTimeout(() => { playTimer = undefined; play(); }, media.matches ? 300 : 1000);
   }
   function ingest(results: Result[], runId: number) {
-    study.results = results; persist(); renderRoster(); renderReport();
+    study.results = withPersonaIds(results, study.personas); persist(); renderRoster(); renderReport();
     for (const r of results) {
       const p = study.personas.find(p => p.id === r.id); if (!p) continue;
 
@@ -1013,7 +1013,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
           await new Promise(resolve => setTimeout(resolve, 1800));
         }
       }
-      const report = await currentReport(); requireSession(owner, draftId); study.results = report.results; study.runMeta = report.meta ?? null; study.heuristic = report.heuristic ?? null; study.prescriptions = report.prescriptions ?? []; study.status = 'done'; if (study.serverId) serverDetail.delete(study.serverId); persist(); renderReport(); notice('실행 기록이 서버에 저장되었습니다. 보고서에서 확인하세요.');if(capabilities?.workflow_ready)await loadRevisions();
+      const report = await currentReport(); requireSession(owner, draftId); study.results = withPersonaIds(report.results, study.personas); study.runMeta = report.meta ?? null; study.heuristic = report.heuristic ?? null; study.prescriptions = report.prescriptions ?? []; study.status = 'done'; if (study.serverId) serverDetail.delete(study.serverId); persist(); renderReport(); notice('실행 기록이 서버에 저장되었습니다. 보고서에서 확인하세요.');if(capabilities?.workflow_ready)await loadRevisions();
     } catch (error) { if (sameSession(owner, draftId)) { if(!study.runs?.act)study.status='ready';else if(study.status==='running')runRefreshPaused=true;persist(); } throw error; }
     finally { if (sameSession(owner, draftId)) { running = false; renderStudioContext(); lockInputs(); } }
   }
@@ -1027,7 +1027,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
       const [status,report]=await Promise.all([api.getRun(run),api.getRunReport(run)]);
       requireSession(owner,draftId);if(request!==runRefresh)return;
       if(!['pending','running','done','failed'].includes(status.status))throw new Error('실행 상태를 확인하지 못했습니다. 다시 새로고침해 주세요.');
-      recordRunStatus(study,run,status);study.results=report.results;study.runMeta=report.meta??null;study.heuristic=report.heuristic??null;study.prescriptions=report.prescriptions??[];
+      recordRunStatus(study,run,status);study.results=withPersonaIds(report.results,study.personas);study.runMeta=report.meta??null;study.heuristic=report.heuristic??null;study.prescriptions=report.prescriptions??[];
       let evidenceWarning='';try{await refreshEvidence();}catch{requireSession(owner,draftId);evidenceWarning='일부 화면 이미지를 불러오지 못했어요. 저장된 종료 기록과 리포트는 확인할 수 있습니다.';}requireSession(owner,draftId);if(request!==runRefresh)return;
       persist();renderRoster();renderReport();renderOverview();
       const destination=returnAfterRunCheck;if(destination&&destination.id===study.id&&destination.run===run&&destination.owner===sessionEpoch){returnAfterRunCheck=undefined;if(location.hash==='#run'&&!navigationIssue(destination.view)){location.hash='#'+destination.view;route();}}
@@ -1260,7 +1260,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
         const selected=pendingInterviewPersona||recording.state.interview||study.results[0].id;
         pendingInterviewPersona=0;
         reportView?.selectPersona(selected,'interview');
-      }else if(view==='interview'){reportView?.showTab('interview');if(pendingInterviewPersona){reportView?.selectPersona(pendingInterviewPersona,'interview');pendingInterviewPersona=0;}}else if(el('liveReport').querySelector('[data-report-tab="interview"]'))reportView?.showTab('records'); if (study.serverId && !running) { const owner = sessionEpoch, draftId = study.id; void currentReport().then(r => { if (!sameSession(owner, draftId)) return; study.results = r.results; persist(); renderReport(); }).catch(error => { if (sameSession(owner, draftId)) notice(message(error), true); }); } }
+      }else if(view==='interview'){reportView?.showTab('interview');if(pendingInterviewPersona){reportView?.selectPersona(pendingInterviewPersona,'interview');pendingInterviewPersona=0;}}else if(el('liveReport').querySelector('[data-report-tab="interview"]'))reportView?.showTab('records'); if (study.serverId && !running) { const owner = sessionEpoch, draftId = study.id; void currentReport().then(r => { if (!sameSession(owner, draftId)) return; study.results = withPersonaIds(r.results, study.personas); persist(); renderReport(); }).catch(error => { if (sameSession(owner, draftId)) notice(message(error), true); }); } }
     lockInputs();
     if(blocked?.focus){const target=document.getElementById(blocked.focus);target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});}
     if (landingAnchor) el(key).scrollIntoView({ behavior: media.matches ? 'auto' : 'smooth', block: 'start' }); else if(!blocked?.focus)window.scrollTo(0,0);
@@ -2275,7 +2275,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     el('comparisonResult').textContent='각 회차의 기록과 조건을 불러오고 있습니다.';
     const load=async(sid:number)=>{
       if(isMarketLog(sid))return (await import('./MarketLogSample')).marketLogRecord();
-      const [detail,report,workflow]=await Promise.all([api.getStudy(sid),api.getReport(sid),api.getWorkflow(sid,false)]);const s=newStudy();s.serverId=sid;s.workflow=workflow;s.task=detail.task?.description||'';s.goal=detail.task?.goal_screen_id||'';s.product.description=detail.product?.description||'';s.screens=detail.prototype?.screens||[];s.personas=detail.personas;s.results=report.results;s.runMeta=report.meta??null;s.heuristic=report.heuristic??null;s.prescriptions=report.prescriptions??[];s.runs={act:report.act_run_id||undefined};if(s.runs.act){s.evidence=await api.getEvidence(s.runs.act);mergeEvidenceScreens(s);}return s;};
+      const [detail,report,workflow]=await Promise.all([api.getStudy(sid),api.getReport(sid),api.getWorkflow(sid,false)]);const s=newStudy();s.serverId=sid;s.workflow=workflow;s.task=detail.task?.description||'';s.goal=detail.task?.goal_screen_id||'';s.product.description=detail.product?.description||'';s.screens=detail.prototype?.screens||[];s.personas=detail.personas;s.results=withPersonaIds(report.results,s.personas);s.runMeta=report.meta??null;s.heuristic=report.heuristic??null;s.prescriptions=report.prescriptions??[];s.runs={act:report.act_run_id||undefined};if(s.runs.act){s.evidence=await api.getEvidence(s.runs.act);mergeEvidenceScreens(s);}return s;};
     try{const [a,b]=await Promise.all([load(before),load(after)]);requireSession(owner,id);if(request===comparisonRequest)el('comparisonResult').innerHTML=comparisonMarkup(a,b);}
     catch(error){if(sameSession(owner,id)&&request===comparisonRequest)el('comparisonResult').textContent=message(error);}
   }

@@ -38,6 +38,8 @@ const ruleBased = (r: Result) => Boolean(r.act?.events.some(e => (e.reason || ''
 // 페르소나가 직접 '길을 잃었다'며 포기(abandon)한 기록만 사용자 이탈로 센다.
 const forcedStop = (r: Result) => r.act?.end.drop_reason === 'NAVIGATION_LOST' && r.act.events.at(-1)?.action !== 'abandon';
 export const outcome = (r?: Result): Outcome => !r?.act ? 'pending' : r.act.end.result !== 'drop' ? r.act.end.result : r.act.end.drop_reason === 'MAX_TURNS' || (r.act.end.drop_reason === 'NAVIGATION_LOST' && (ruleBased(r) || forcedStop(r))) ? 'system' : 'drop';
+/** 먼저 보여줄 질문 번호. 끝까지 마친 사람에게는 멈춘 이유를 묻지 않는다. */
+export const suggestedQuestions = (r?: Result) => ['complete','explored'].includes(outcome(r)) ? [1,2] : [0,1];
 export const outcomeLabel = (r?: Result) => outcome(r) === 'system' && r?.act?.end.drop_reason !== 'MAX_TURNS' ? '시스템 종료' : ({ complete:'목표 도달', explored:'탐색 마침', limited:'실행 제약', drop:'탐색 중단', system:'횟수까지 살펴봄', pending:'결과 없음' })[outcome(r)];
 // 목표 화면이 있는 탐색인가. 전반 탐색 마침은 목표 도달과 별도로 집계한다.
 export const goalFlow = (s: Study) => s.workflow?.scope.exploration === 'journey' || Boolean(s.workflow?.scope.goal_url || s.workflow?.scope.goal_text);

@@ -262,13 +262,16 @@ export function mountLiveStage(host:HTMLElement, options:{recording?:boolean;onF
   picker.value=String(person);
   picker.disabled=!study.personas.length;
   const roster=el('.studio-roster');
+  const ended=study.status==='done'||study.status==='failed';
   const rosterMarkup=`<h3>AI 페르소나 <b>${study.personas.length}명</b></h3>`+study.personas.map(p=>{
-    const end=study!.results?.find(r=>r.id===p.id)?.act?.end;
+    const result=study!.results?.find(r=>r.id===p.id);
+    // 이탈은 페르소나가 직접 그만둔 경우만. 시스템이 끊은 종료는 집계와 같이 이탈로 표시하지 않는다.
+    const badge=outcome(result)==='drop'?'이탈':ended&&!result?.act?'미완료':'';
     const label=personLabel(p.id);
     return `<button type="button" data-observe="${p.id}" aria-pressed="${p.id===person}">
       ${portraitMarkup(p.attributes,'ls-portrait-img')}
       <span><b>${esc(label)}</b><small>${p.attributes.profile.age}세 · ${esc(p.attributes.audience_traits?.digital_skills?'디지털 '+p.attributes.audience_traits.digital_skills:p.attributes.profile.job_group)}</small></span>
-      ${end?.result==='drop'?'<em>이탈</em>':''}</button>`;
+      ${badge?`<em>${badge}</em>`:''}</button>`;
   }).join('');
   if(roster.innerHTML!==rosterMarkup){
     const focused=roster.querySelector<HTMLElement>('button:focus')?.dataset.observe;

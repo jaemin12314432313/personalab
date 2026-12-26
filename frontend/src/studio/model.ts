@@ -155,6 +155,11 @@ export const DEMO: Study = {
   results: recorded.map((p, i) => ({ id: i + 1, persona_id: p.id, ask: { usage_intention: p.intention, willingness_to_pay: p.wtp, concern: p.concern, needed_features: [], unneeded_features: [], reason: p.ask }, act: { path: ["S01", "S02"], events: [{ turn: 1, screen: "S01", action: "click", target: "시작하기", to: "S02" }, { turn: 2, screen: "S02", action: "abandon", target: null, reason: p.act, drop_reason: p.drop }], end: { result: "drop", screen: "S02", drop_reason: p.drop } } })),
 };
 export function personaId(persona: Persona) { return persona.attributes.source.persona_id || `P${String(persona.id).padStart(3, "0")}`; }
+/** 결과의 persona_id는 원본 패널 안의 번호라 다른 패널 사람과 겹칠 수 있다. 화면에는 참여자 명단과 같은 번호를 쓴다. */
+export function withPersonaIds(results: Result[], personas: Persona[]): Result[] {
+  const labels = new Map(personas.map(p => [p.id, personaId(p)]));
+  return results.map(r => ({ ...r, persona_id: labels.get(r.id) ?? r.persona_id }));
+}
 export function distribution(values: string[]): [string, number][] {
   const counts = new Map<string, number>();
   values.forEach(value => counts.set(value, (counts.get(value) || 0) + 1));
