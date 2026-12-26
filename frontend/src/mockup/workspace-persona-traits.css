@@ -1,0 +1,45 @@
+/* 페르소나 보관함의 패널 목록과 특성별 등급 표시. */
+#v-workspace:has(#workspaceLibraryPanel:not([hidden])) #workspace-title{font-weight:600!important;color:#111111}
+#v-workspace #workspaceLibraryContents .ws-library-summary{color:#7b818a;font-weight:400}
+#v-workspace #workspaceLibraryContents .ws-library-heading>span{font-weight:600;color:#303640}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog .ws-panel-card{--panel-accent:#4674d8;--panel-tint:#f0f5ff;position:relative;display:flex;flex-direction:column;min-width:0;padding:24px;border:1px solid #e4e9f1;border-radius:18px;background:linear-gradient(150deg,var(--panel-tint),#fff 48%);box-shadow:0 2px 6px #25324704;overflow:hidden;transition:border-color .18s,box-shadow .18s,transform .18s}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog .ws-panel-card:nth-child(3n + 2){--panel-accent:#7966cb;--panel-tint:#f5f2fc}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog .ws-panel-card:nth-child(3n){--panel-accent:#3b8d91;--panel-tint:#eef8f7}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog .ws-panel-card::before{content:'';position:absolute;top:0;left:24px;width:40px;height:3px;border-radius:0 0 3px 3px;background:var(--panel-accent);opacity:.65}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog .ws-panel-card:hover,#v-workspace #workspaceLibraryContents .ws-panel-catalog .ws-panel-card:focus-within{border-color:var(--panel-accent);box-shadow:0 8px 24px #2532470d;transform:translateY(-2px)}
+#v-workspace #workspaceLibraryContents .ws-panel-icon{box-sizing:content-box;width:25px;height:25px;padding:10px;border:1px solid #fff;border-radius:13px;flex-shrink:0;color:var(--panel-accent);background:var(--panel-tint);margin-bottom:18px}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog h2{font:800 22px/1.5 var(--sans)!important;color:#111111;min-height:3em;margin:0 0 10px;letter-spacing:-.02em;overflow-wrap:anywhere}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog .ws-panel-card>div{display:flex;flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:auto;padding:17px 0 0;gap:16px;border:0;border-top:1px solid #e9edf3}
+#v-workspace #workspaceLibraryContents .ws-panel-count{display:inline-flex;align-items:baseline;gap:2px;color:#262626;transform:scaleX(1.06);transform-origin:left center}
+#v-workspace #workspaceLibraryContents .ws-panel-count strong{font:500 24px/1.15 var(--sans);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+#v-workspace #workspaceLibraryContents .ws-panel-count>span{font:400 20px/1.15 var(--sans);color:inherit}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog .btn{height:auto;min-height:0;padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;color:#697282;font:500 12px/1.6 var(--sans);gap:9px}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog .btn>span{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:var(--panel-tint);color:var(--panel-accent);font-size:15px}
+#v-workspace #workspaceLibraryContents .ws-panel-catalog .btn:hover{color:var(--panel-accent)}
+@media(max-width:1150px){#v-workspace #workspaceLibraryContents .ws-panel-catalog{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){#v-workspace #workspaceLibraryContents .ws-panel-catalog{grid-template-columns:1fr;gap:16px}#v-workspace #workspaceLibraryContents .ws-panel-catalog h2{min-height:0}}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-badge{--trait-color:#64748b;--trait-bg:#f1f5f9;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;min-width:56px;padding:5px 9px;border-radius:7px;background:var(--trait-bg);color:var(--trait-color);font:700 11px/1.4 var(--sans);white-space:nowrap}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-badge[data-tone="low"]{--trait-color:#245bc6;--trait-bg:#edf3ff}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-badge[data-tone="medium"]{--trait-color:#157347;--trait-bg:#edf9f1}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-badge[data-tone="high"]{--trait-color:#b42332;--trait-bg:#fff0f1}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-badge i{width:6px;height:6px;border-radius:50%;background:currentColor}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-list{display:grid;gap:11px;margin:20px 0 22px}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-name{font:500 12px/1.6 var(--sans);color:#525965;overflow-wrap:anywhere}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-legend{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px;margin:0 0 18px}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-legend>span:first-child{font:500 11px var(--sans);color:#737b87;margin-right:3px}
+:is(#workspaceLibraryContents,#workspacePersonaDialog) .ws-trait-legend .ws-trait-badge{background:transparent;min-width:0;padding:3px 2px;font-size:11px}
+#workspacePersonaDialog{background:#fff;border-color:#e3e7ee;border-radius:20px;color:#242b38;overflow-y:auto}
+#workspacePersonaDialog .ws-persona-code{font:600 12px var(--sans);color:#78818e;letter-spacing:.04em}
+#workspacePersonaDialog h2{color:#242b38;margin-bottom:3px;font-family:var(--sans)}
+#workspacePersonaDialog .ws-persona-detail-region{font:400 13px/1.6 var(--sans);color:#78818e;margin:0 0 25px}
+#workspacePersonaDialog .ws-persona-trait-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid #edf0f4;padding-top:20px}
+#workspacePersonaDialog .ws-persona-trait-heading h3{font:700 14px var(--sans);margin:0;color:#242b38}
+#workspacePersonaDialog .ws-persona-trait-heading .ws-trait-legend{margin:0}
+#workspacePersonaDialog .ws-trait-list-detail{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+#workspacePersonaDialog .ws-trait-list-detail .ws-trait-row{padding:15px;background:#fafbfc;border:1px solid #edf0f4;border-radius:12px;align-items:flex-start}
+#workspacePersonaDialog .ws-trait-list-detail .ws-trait-name{font-size:12px;font-weight:600}
+#workspacePersonaDialog .ws-trait-description{display:block;font:400 11px/1.6 var(--sans);color:#7a828f;margin-top:5px}
+#workspacePersonaDialog .ws-trait-note{font:400 11px/1.8 var(--sans);color:#78818e;margin:0 0 22px}
+@media(max-width:520px){#workspacePersonaDialog .ws-trait-list-detail{grid-template-columns:1fr}#workspacePersonaDialog .ws-persona-trait-heading{align-items:flex-start;flex-direction:column}#workspacePersonaDialog .ws-persona-trait-heading .ws-trait-legend{justify-content:flex-start}}
