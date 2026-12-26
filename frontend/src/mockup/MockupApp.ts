@@ -2,6 +2,7 @@ import type { Recording } from './MarketLogSample';
 import { compareSnapshots, snapshotGroups } from './SnapshotGroups';
 import type { SitePage } from '../studio/model';
 import {executionState} from './ExecutionState';
+import {runPreparationMarkup} from './RunPreparation';
 import {browserSnapshot,displayAttributes,portraitMarkup} from './DisplayPersona';
 import {connectStudyStorage,legacyStudyStorage} from './StudyStorage';
 import { siteMode } from './SiteCoverage';
@@ -869,7 +870,7 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     actionState.textContent=recording?'저장된 행동을 재생합니다. 새로운 AI 실행 비용은 들지 않아요.':reason||(runRefreshPaused?'서버 실행 상태를 다시 확인하세요. 연결 지연으로 완료 여부를 판단하지 않습니다.':'')||(executed?state.message:'');
     actionState.hidden=!actionState.textContent;
     el('runTitle').textContent=!executed?'테스트 설정을 확인하세요.':study.status==='failed'?'실행 상태를 확인해 주세요.':'테스트 실행';
-    el('runDescription').textContent=!executed?'수정할 항목을 선택하면 해당 단계로 돌아가요.':study.status==='running'?'저장된 행동과 화면이 순서대로 쌓입니다. 화면을 나가도 서버 실행은 계속됩니다.':study.status==='failed'?'완료하지 못한 실행입니다. 남은 기록을 확인하고, 다시 탐색하려면 수정 회차를 만들어 주세요.':records?'페르소나가 어떤 화면에서 무엇을 보고 어떻게 행동했는지 살펴보세요.':'실행은 종료됐지만 저장된 탐색 기록이 없습니다. 연결 상태를 확인하거나 수정 회차에서 다시 시작하세요.';
+    el('runDescription').textContent=!executed?'핵심 설정을 확인하고, 세부 설정은 펼쳐서 살펴보세요.':study.status==='running'?'저장된 행동과 화면이 순서대로 쌓입니다. 화면을 나가도 서버 실행은 계속됩니다.':study.status==='failed'?'완료하지 못한 실행입니다. 남은 기록을 확인하고, 다시 탐색하려면 수정 회차를 만들어 주세요.':records?'페르소나가 어떤 화면에서 무엇을 보고 어떻게 행동했는지 살펴보세요.':'실행은 종료됐지만 저장된 탐색 기록이 없습니다. 연결 상태를 확인하거나 수정 회차에서 다시 시작하세요.';
     const resultLink=el('runResultLink');
     resultLink.hidden=!executed;
     resultLink.setAttribute('aria-disabled',String(!state.canReport));
@@ -1095,25 +1096,20 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     const features=Array.from(groups,([category,names])=>`<div class="confirm-category">
       <b>${escape(category)} <small>${names.length}</small></b>
       <ul>${names.map(name=>`<li>${escape(name)}</li>`).join('')}</ul></div>`).join('');
-    const image=source?.entry_preview||source?.preview||study.screens[0]?.image;
     const portraits=study.personas.slice(0,12).map(p=>portraitMarkup(displayAttributes(p.attributes),'confirm-portrait')).join('');
     const extra:Record<string,string>={
-      product:image?`<img class="confirm-preview" src="${escape(image)}" alt="시작 화면">`:'',
-      'source-review':(recording?`<p>나중에 수집한 기능 목록이에요. 리포트는 최초 실행에서 추적한 ${study.runMeta?.review?.feature_checks?.length||0}개 기능을 기준으로 해요.</p>`:'')+features,
+      'source-review':features,
       personas:`<div class="confirm-people">${portraits}</div>`,
       scope:[scope?.goal_text,recording?'':scope?.focus,...notes].filter(Boolean).map(v=>`<p>${escape(v)}</p>`).join('')
     };
-    const rows=checks.map(({label,ok,value,detail,href})=>`
-      <a href="#${href}" data-confirm="${href}" class="${ok?'is-ready':''}">
-        <span>${label}</span>
-        <div><strong>${escape(value)}</strong>${detail?`<p>${escape(detail)}</p>`:''}</div>
-        <small>${executed?'설정 보기':ok?'수정':'설정하기'} ↗</small>
-        ${extra[href]||''}
-      </a>`).join('');
-
+    const preparation=el('runPreparation');
+    const open=preparation.dataset.studyId===study.id
+      ?new Set([...preparation.querySelectorAll<HTMLDetailsElement>('details[data-confirm-section][open]')].map(detail=>detail.dataset.confirmSection!))
+      :new Set<string>();
+    preparation.dataset.studyId=study.id;
     const turns=scope?.max_turns;
     const replay=hasActRecords()?'<button type="button" class="btn sm" data-replay-records>저장된 기록 재생 ▷</button>':'';
-    el('runPreparation').innerHTML=`<div class="studio-run-checks">${rows}</div>
+    preparation.innerHTML=`${runPreparationMarkup(study,checks,extra,{open,executed,recording:Boolean(recording)})}
       ${replay?`<div class="studio-run-meta">${turns?`<span>페르소나당 최대 ${turns}회 행동</span>`:''}${replay}</div>`:''}`;
   }
   function renderReport() {
