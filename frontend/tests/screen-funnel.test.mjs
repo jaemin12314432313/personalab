@@ -32,6 +32,11 @@ test('counts distinct visitors by screen name and separates errors from voluntar
   try {
     const {screenFunnel}=await vite.ssrLoadModule('/src/mockup/ScreenFunnel.ts');
     const {reviewScreens}=await vite.ssrLoadModule('/src/mockup/ReviewScreens.ts');
+    const visits = [10,10,9,9,9,9,9,9,9,7,7].flatMap((count,i)=>
+      Array.from({length:count},(_,persona_id)=>({persona_id,screen:{id:String(i+1)},action:{action:'click'}})));
+    const report = JSDOM.fragment(screenFunnel({screens:[],results:[],evidence:visits},{byScreen:new Map()}));
+    assert.deepEqual([...report.querySelectorAll('.sf-decline')].map(bar=>
+      bar.closest('.sf-column').querySelector('small').textContent),['3','10']);
     const evidence=[
       [1,'a','click'],[1,'b','abandon'],[2,'b','click'],[3,'a','click','failed'],[2,'c','explored'],
     ].map(([persona_id,id,action,status])=>({persona_id,screen:{id},action:{action,status}}));
@@ -49,8 +54,22 @@ test('counts distinct visitors by screen name and separates errors from voluntar
     evidence.push({persona_id:4,screen:{id:'c'},action:{action:'explored'}});
     const chart=JSDOM.fragment(screenFunnel(study,reviewScreens(study,review)));
     assert.equal(chart.querySelector('.sf-summary strong').textContent,'25.0%');
+    assert.deepEqual([...chart.querySelectorAll('.sf-decline span:first-child')].map(n=>n.textContent),['66.7%']);
     assert.deepEqual(Array.from(chart.querySelectorAll('.sf-bar span'),s=>s.textContent),
       ['100.0%','33.3%','66.7%','0.0%']);
+    const {compareScreenFunnels}=await vite.ssrLoadModule('/src/mockup/ScreenFunnel.ts');
+    const before={...study,runMeta:{review},workflow:{revision:1}};
+    const after={...before,workflow:{revision:2},results:[],evidence:evidence.slice(0,1)};
+    const comparison=JSDOM.fragment(compareScreenFunnels(before,after));
+    const rounds=[...comparison.querySelectorAll('.sf-layout')];
+    assert.deepEqual(rounds.map(r=>r.querySelector('h4').textContent),['이전 · 1차','이후 · 2차']);
+    assert.equal(comparison.querySelectorAll('.sf-switch').length,1);
+    for (const r of rounds) assert.deepEqual([...r.querySelectorAll('.sf-name')].map(n=>n.textContent),['1가입','2<완료>']);
+    assert.deepEqual([...comparison.querySelectorAll('.sf-bar span')].map(n=>n.textContent),
+      ['100.0%','33.3%','66.7%','0.0%','100.0%','0.0%']);
+    assert.equal(rounds[1].querySelector('.sf-empty .sf-track').textContent,'방문 기록 없음');
+    assert.deepEqual(rounds.map(r=>r.querySelectorAll('.sf-decline').length),[1,0]);
+    assert.doesNotMatch(compareScreenFunnels(before,{...after,evidence:[]}),/NaN/);
   } finally { await vite.close(); }
 });
 
@@ -60,6 +79,8 @@ test('the report overview shows one interactive screen funnel directly below the
     const {webSampleStudy} = await vite.ssrLoadModule('/src/mockup/WebSample.ts');
     const {reviewPanel} = await vite.ssrLoadModule('/src/mockup/ReviewPanel.ts');
     const study = webSampleStudy();
+    const {comparisonMarkup}=await vite.ssrLoadModule('/src/mockup/WorkflowView.ts');
+    assert.ok(JSDOM.fragment(comparisonMarkup(study,study)).querySelector('.cmp-funnel .sf-bars'));
     const dom = JSDOM.fragment(reviewPanel(study, study.runMeta.review, 'overview'));
     const overview = dom.querySelector('[data-rd-part="overview"]');
     assert.equal(overview.querySelectorAll('.screen-funnel').length, 1);
@@ -85,7 +106,18 @@ test('the report overview shows one interactive screen funnel directly below the
     const rows = JSDOM.fragment(reviewPanel(study, study.runMeta.review, 'overview')).querySelectorAll('.pf-row');
     assert.deepEqual(Array.from(rows, row=>row.classList.contains('pf-loss')), [false,false,false,true,true,true]);
     assert.deepEqual(rates(),['33.33%','66.67%','50%','66.67%','50%','50%']);
+    const before = {...study};
     study.evidence = study.evidence.filter(e=>e.persona_id===1);
     assert.deepEqual(rates(),['100%','100%','100%','0%','0%','—']);
+    const compare = after => JSDOM.fragment(comparisonMarkup(before,after))
+      .querySelector('.cmp-funnel + .product-funnel');
+    const task = compare(study);
+    assert.equal(task.querySelectorAll('details').length,1);
+    assert.deepEqual([...task.querySelectorAll('.sf-layout')].map(row=>
+      [...row.querySelectorAll('.pf-track b')].map(n=>n.textContent)),[
+      ['33.33%','66.67%','50%','66.67%','50%','50%'],
+      ['100%','100%','100%','0%','0%','—']
+    ]);
+    assert.match(compare({...study,evidence:[]}).textContent,/집계할 수 있는 기록이 없습니다/);
   } finally { await vite.close(); }
 });

@@ -1,4 +1,8 @@
-.ur-panel .hr-card {
+.cmp-radars {margin:24px 0;color:#203754;word-break:keep-all}
+.cmp-radars h2 {margin:0;font-size:18px}
+.cmp-radars>p {margin:6px 0 16px;font-size:13px;line-height:1.6;color:#536886}
+.hr-rounds {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px}
+.ur-panel .hr-card,.hr-rounds .hr-card {
   container-type:inline-size;
   margin:16px 0;
   padding:20px;
@@ -9,6 +13,7 @@
   font-variant-numeric:tabular-nums;
   break-inside:avoid;
 }
+.hr-rounds .hr-card {margin:0;min-width:0}
 .hr-heading {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .hr-heading h3 {margin:0;font-size:18px}
 .hr-heading span,.hr-card p,.hr-scale {font-size:13px;line-height:1.6;color:#536886}
