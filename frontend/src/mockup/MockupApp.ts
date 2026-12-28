@@ -2253,7 +2253,14 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     }finally{explorationBusy=false;if(sameSession(owner,id))renderSourceDetails();}
   }
 
+  function clearComparisonResult(){
+    comparisonRequest++;
+    el('comparisonResult').replaceChildren();
+  }
+  el('comparisonControls').addEventListener('change',clearComparisonResult);
   async function loadComparison(){
+    clearComparisonResult();
+    el('comparisonControls').replaceChildren();
     if(!study.serverId||!capabilities?.workflow_ready){el('comparisonResult').textContent='서버에 저장된 두 회차가 있어야 비교할 수 있습니다.';return;}
     await loadRevisions();
     const options=revisions.filter(r=>isMarketLog(r.study_id)||r.runs.some(x=>x.mode==='act'&&x.status==='done'));
@@ -2262,7 +2269,6 @@ export function mountMockup(root: HTMLElement, recording?:Recording) {
     const current=options.findIndex(r=>r.study_id===study.serverId);
     const after=current>=0&&current+1<options.length?current:0;
     el('comparisonControls').innerHTML=select('compareBefore',after+1)+select('compareAfter',after)+'<button type="button" class="btn solid" id="compareRounds">결과 비교</button>';
-    await compareRounds();
   }
   async function compareRounds(){
     const owner=sessionEpoch,id=study.id,request=++comparisonRequest;

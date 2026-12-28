@@ -35,6 +35,10 @@ test('linked issue list includes all findings, filters shared areas, and keeps q
   const view=mount('a',s,{compact:true});
   view.showTab('issues');
   const list=()=>root.querySelectorAll('.pl-issues .record');
+  const selectedFilter=()=>root.querySelector('[data-filter][aria-pressed="true"]').dataset.filter;
+  assert.equal(selectedFilter(),'3');
+  assert.equal(list().length,3);
+  root.querySelector('[data-filter="0"]').click();
   assert.equal(list().length,21);
   list()[20].click();
   assert.equal(root.querySelector('.summary h3').textContent,'후보 20');
@@ -47,11 +51,17 @@ test('linked issue list includes all findings, filters shared areas, and keeps q
   assert.equal(root.querySelector('.sync').getAttribute('aria-checked'),'true');
   view.showTab('overview');
   view.showTab('issues');
+  assert.equal(selectedFilter(),'3');
   assert.equal(root.querySelector('.sync').getAttribute('aria-checked'),'false');
   for(const [key,count] of [[1,9],[2,13],[3,3],[0,21]]){
     root.querySelector(`[data-filter="${key}"]`).click();
     assert.equal(list().length,count);
   }
+  review.issues=review.issues.slice(3);
+  view.showTab('overview');
+  root.querySelector('[data-rv-tab="issues"]').click();
+  assert.equal(selectedFilter(),'0');
+  assert.equal(list().length,18);
   review.issues=[];view.update(s);
   assert.equal(list().length,0);
   assert.match(root.querySelector('.pl-issues').textContent,/0건/);
@@ -84,6 +94,7 @@ test('issue detail separates evidence, proposal and acceptance criteria and supp
   assert.equal(pick('.plan script'),null);
   assert.ok(exporter.reportMarkdown(s).includes(steps[0]));
   assert.ok(printer.printableReport(s).includes('&lt;script&gt;안내 문구&lt;/script&gt;'));
+  pick('[data-filter="0"]').click();
   pick('[data-issue="1"]').click();
   assert.equal(pick('.suggestion p').textContent,older.fix.change);
   assert.equal(pick('.plan .retest span').textContent,older.fix.retest);
@@ -351,6 +362,7 @@ test('review follows the cited turn and exports all issues safely without decisi
   mount('a',s,{compact:true,independentInterview:true});
   const root=dom.window.document.querySelector('#a');
   root.querySelector('[data-rv-tab="issues"]').click();
+  root.querySelector('[data-filter="0"]').click();
   assert.equal(root.querySelectorAll('.pl-issues .record').length,3);
   assert.equal(root.querySelector('script'),null);
   assert.ok(root.querySelector('.citation').textContent.includes('p.754'));
@@ -449,6 +461,7 @@ test('the remaining detailed views link figures to the selected issue, screen, p
   review.issues[1].fix.retest='<script>test</script>';
   mount('a',s,{compact:true,independentInterview:true});
   pick('[data-rv-tab="issues"]').click();
+  pick('[data-filter="0"]').click();
   assert.equal(d.querySelectorAll('.pl-issues .record').length,review.issues.length);
   pick('.record[data-issue="1"]').click();
   assert.equal(pick('.plan script'),null);
@@ -500,6 +513,7 @@ test('review shows the suggested change even when the capture is missing',()=>wi
   assert.equal(root.querySelector('.ri-criteria'),null);
   root.querySelector('[data-rv-tab="issues"]').click();
   assert.equal(root.querySelector('.device img'),null);
+  root.querySelector('[data-filter="0"]').click();
   root.querySelector('[data-issue="2"]').click();
   assert.equal(root.querySelector('.record[aria-current=true]').dataset.issue,'2');
   assert.equal(root.querySelector('.suggestion p').textContent,s.runMeta.review.issues[2].fix.change);
@@ -612,19 +626,17 @@ test('same-address views include interrupted visits without inflating the evalua
   assert.match(exporter.reportMarkdown(study),/계정 정보 · 방문 1명 · 분석 0명 · 반응 기록 없음 · 실행 오류 1명/);
 }));
 
-test('comparison keeps missing coverage, changed conditions and non-observation separate',()=>withReport(async({webSampleStudy,workflow})=>{
+test('comparison ends with seven usability principles for each round',()=>withReport(async({webSampleStudy,workflow})=>{
   const a=webSampleStudy(),b=webSampleStudy();
-  b.runMeta.review.issues.shift();
-  const compared=workflow.comparisonMarkup(a,b);
-  assert.ok(compared.includes('재발')&&compared.includes('이번 회차 미관찰'));
-  assert.match(compared,/자발적 이탈률/);
-  b.runMeta.review.journey_evaluation='partial';
-  assert.doesNotMatch(workflow.comparisonMarkup(a,b),/재발/);
-  b.runMeta.review.journey_evaluation='ready';
-  delete b.runMeta.review.exposure.signup;
-  assert.ok(workflow.comparisonMarkup(a,b).includes('미확인'));
-  b.runMeta.review.rev='newer';
-  assert.ok(!workflow.comparisonMarkup(a,b).includes('재발'));
+  a.workflow={revision:2};b.workflow={revision:4};
+  b.runMeta.review.issues=[];
+  const dom=JSDOM.fragment(workflow.comparisonMarkup(a,b));
+  const last=dom.lastElementChild;
+  assert.ok(last.matches('.cmp-radars'));
+  assert.deepEqual([...last.querySelectorAll('h3')].map(h=>h.textContent),['이전 · 2차','이후 · 4차']);
+  assert.deepEqual([...last.querySelectorAll('.hr-card')].map(c=>c.querySelectorAll('.hr-axis').length),[7,7]);
+  assert.ok([...last.querySelectorAll('.hr-card:last-child .hr-axis strong')].every(n=>n.textContent==='0%'));
+  assert.equal(dom.querySelector('.wf-compare-note,.cmp-grid,.wf-compare-table'),null);
 }));
 
 test('mixed outcomes keep unreceived and system stops out of user findings and export provenance',async()=>withReport(async({fixture,model,exporter,DEMO})=>{
@@ -685,24 +697,12 @@ test('print report includes every finding, coverage, source and original quote s
   for(const screen of s.screens)assert.ok(host.textContent.includes(screen.label));
 }));
 
-test('revision comparison distinguishes changed goals and unobserved issues from fixes',async()=>withReport(async({fixture,workflow})=>{
-  const a=fixture(),b=structuredClone(a);
-  a.workflow={revision:1,source:{kind:'web'},scope:{goal_url:'https://example.com/done',goal_text:'',scenario:'탐색',viewport:'desktop',focus:''}};
-  b.workflow=structuredClone(a.workflow);b.workflow.revision=2;
-  assert.ok(workflow.comparisonMarkup(a,b).includes('페르소나와 탐색 조건이 같습니다.'));
-  b.workflow.scope.test_location={latitude:35,longitude:127};
-  assert.match(workflow.comparisonMarkup(a,b),/가상 위치 · 미사용 → 사용/);
-  a.workflow.scope.test_location={latitude:35,longitude:128};
-  assert.match(workflow.comparisonMarkup(a,b),/위도 또는 경도가 변경/);
-  assert.doesNotMatch(workflow.comparisonMarkup(a,b),/페르소나와 탐색 조건이 같습니다/);
-  a.workflow.scope.test_location={...b.workflow.scope.test_location};
-  assert.match(workflow.comparisonMarkup(a,b),/페르소나와 탐색 조건이 같습니다/);
-  b.workflow.scope.goal_url='https://example.com/other';
-  assert.ok(workflow.comparisonMarkup(a,b).includes('탐색 조건이 달라졌습니다.'));
-  b.results=[];
-  const out=workflow.comparisonMarkup(a,b);
-  assert.ok(out.includes('관련 화면을 이번 회차에서 아무도 방문하지 않음'));
-  assert.ok(out.includes('해결로 볼 수 없어요'));   // 안 본 화면의 문제를 해결로 표시하지 않는다
+test('location matching still checks both coordinates',()=>withReport(async({workflow})=>{
+  const location={latitude:35,longitude:127};
+  assert.ok(workflow.sameLocation(location,{...location}));
+  assert.ok(!workflow.sameLocation(location,undefined));
+  assert.ok(!workflow.sameLocation(location,{...location,longitude:128}));
+  assert.ok(!workflow.sameLocation(location,{...location,latitude:36}));
 }));
 
 test('browser reports keep captured evidence and unknown site coverage in exports',async()=>withReport(async({fixture,exporter,printer,mount,dom})=>{
@@ -787,26 +787,14 @@ test('system-forced NAVIGATION_LOST is not a user drop, but a persona-chosen aba
   assert.equal(model.outcomeLabel(forced),'시스템 종료');
 }));
 
-test('comparison keeps neutral metrics neutral, flags AI noise and changed model, and uses arrivals as the denominator',async()=>withReport(async({fixture,workflow})=>{
-  const a=fixture(),b=structuredClone(a);
-  a.workflow={revision:1,source:{kind:'web'},scope:{goal_url:'https://example.com/done',goal_text:'',scenario:'탐색',viewport:'desktop',focus:''}};
-  b.workflow=structuredClone(a.workflow);b.workflow.revision=2;
-  // 시스템 종료만 늘어난 비교: 개선이 아니므로 good/bad 색이 붙으면 안 된다
-  const sys=(s,n)=>{s.results=s.results.map((r,i)=>i<n&&r.act?{...r,act:{...r.act,end:{result:'drop',screen:r.act.path.at(-1),drop_reason:'MAX_TURNS'}}}:r);};
-  sys(a,0);sys(b,2);
-  const rule=workflow.comparisonMarkup(a,b);
-  const systemCard=rule.split('<div class="cmp-card">').find(c=>c.includes('시스템 종료'));
-  assert.ok(systemCard&&!/cmp-delta (good|bad)/.test(systemCard));
-  assert.ok(!rule.includes('오차 범위'));   // 규칙 기반은 같은 입력이면 같은 결과라 오차 경고가 없다
-  // AI(LLM) 실행: 작은 차이는 오차 범위, 모델·프롬프트가 달라지면 조건 변경 안내
-  a.runMeta={engine:'llm',model:'gpt-5.4-mini',prompt_rev:'r1'};b.runMeta={engine:'llm',model:'gpt-5.4-mini',prompt_rev:'r1'};
-  const ai=workflow.comparisonMarkup(a,b);
-  assert.ok(ai.includes('cmp-noise-note')&&ai.includes('같은 조건에서도 매번 조금씩'));
-  b.runMeta={engine:'llm',model:'other-model',prompt_rev:'r2'};
-  const changed=workflow.comparisonMarkup(a,b);
-  assert.ok(changed.includes('탐색 조건이 달라졌습니다.')&&changed.includes('AI 엔진·모델·프롬프트 개정이 달라서'));
-  // 문제 표의 분모는 전체 참여가 아니라 그 화면에 도착한 사람
-  assert.ok(/명 멈춤 \/ 도착 \d+명/.test(workflow.comparisonMarkup(a,b))||workflow.comparisonMarkup(a,b).includes('cmp-empty'));
+test('missing heuristic results stay distinct from zero and partial results',()=>withReport(async({webSampleStudy,workflow})=>{
+  const a=webSampleStudy(),b=webSampleStudy();
+  a.runMeta.review.evaluation='partial';
+  b.runMeta.review.evaluation='failed';
+  const dom=JSDOM.fragment(workflow.comparisonMarkup(a,b));
+  assert.ok(dom.querySelector('.cmp-radars .hr-warning'));
+  assert.equal(dom.querySelectorAll('.cmp-radars .hr-plot').length,1);
+  assert.match(dom.querySelector('.cmp-radars .hr-card:last-child').textContent,/평가 결과가 없습니다/);
 }));
 
 test('a persona who reached the goal still contributes UX observations by dimension, without counting as a drop',async()=>withReport(async({fixture,model,mount,dom})=>{
@@ -1001,6 +989,9 @@ test('links between flow, filtered problems and detail keep the chosen context',
   assert.equal(root.querySelectorAll('.record').length,1);
   filter.selectedIndex=0;
   filter.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+  assert.equal(root.querySelector('[data-filter="3"]').getAttribute('aria-pressed'),'true');
+  assert.equal(root.querySelectorAll('.record').length,1);
+  root.querySelector('[data-filter="0"]').click();
   assert.equal(root.querySelectorAll('.record').length,3);
 
 }));

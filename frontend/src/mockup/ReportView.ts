@@ -662,6 +662,10 @@ export function mountReport(host: HTMLElement, initial: Study, options: ReportOp
   function openTab(next:Tab){
     appendix=undefined;
     tab=next;
+    if(next==='issues'){
+      reviewIndex=-1;
+      reviewTurn=0;
+    }
     if(next==='screens'){
       reviewScreen=-1;
       activeControl=-1;

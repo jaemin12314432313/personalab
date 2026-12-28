@@ -267,7 +267,6 @@ export function screenDetail(s:Study,r:UXReview,f:Feedback,screen:number,control
     <article><div class="title"><h3>${visitName(f,v)}</h3><span>방문 <b>${v.visitors.size}명</b></span>
     <span class="screen-positive">긍정 언급 <b>${reactions?reactions.good+'명':'—'}</b></span>
     <span class="screen-negative">불편 언급 <b>${reactions?reactions.friction+'명':'—'}</b></span>
-    ${reactions?.both?`<small>둘 다 ${reactions.both}명</small>`:''}
     <span class="${drop?'screen-loss':''}">자발적 이탈 <b>${drop}명</b></span></div>
     ${failure?`<div class="screen-error">실행 오류 ${v.failures.size}명 · ${failureLabel} · ${esc(controlName(failure))} · ${esc(failure.action.error||'오류 내용 없음')}</div>`:''}
     ${rows.length?controlFocus(rows[picked],picked,evidence,candidates)+controlTable(rows,picked,v.analyzed.size,stats.reactions,all):hint('이 화면에는 연결된 요소 기록이 없어요.')}

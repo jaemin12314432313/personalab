@@ -108,7 +108,9 @@ export function mountIssues(root:HTMLElement,s:Study,r:UXReview,f:Feedback,start
   const dropdown=root.querySelector('select')!;
   const sort=root.querySelector<HTMLSelectElement>('[data-ar-sort]')!;
   const view=root.ownerDocument.defaultView!;
-  let active=-1,note=0,filter=0,linked=false,raf=0;
+  // Direct links must keep their target visible. draw falls back to 전체 for an empty filter.
+  let filter=start<0 || issues[start]?.priority==='우선 수정' ? 3 : 0;
+  let active=-1,note=0,linked=false,raf=0;
   let rows:HTMLButtonElement[]=[],ids:number[]=[];
   let anchor:{top:number;middle:number}|undefined;
   function proof(){

@@ -1,4 +1,4 @@
-.ur-panel .product-funnel {
+.ur-panel .product-funnel, #comparisonResult .product-funnel {
   --sf-blue:#285eed;
   container-type:inline-size;
   min-width:0;
@@ -12,6 +12,12 @@
   word-break:keep-all;
 }
 .product-funnel h3 {margin:0;font-size:18px}
+.product-funnel .sf-summary h4 {margin:0 0 14px;font-size:16px;color:#192f50}
+#comparisonResult .pf-row {min-height:40px}
+#comparisonResult .pf-bar {height:26px}
+@container (max-width:740px) {
+  .product-funnel .sf-summary h4 {margin:0}
+}
 .pf-legend {display:flex;gap:16px;color:#536886;font-size:13px}
 .pf-legend span::before {content:"";display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:3px;background:var(--sf-blue)}
 .pf-legend span+span::before {background:#f08b56}
