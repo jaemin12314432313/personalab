@@ -6,27 +6,44 @@ import './product-funnel.css';
 type Progress = { signup:boolean; attempt?:number; detail?:number; confirmed?:number; abandon?:number };
 
 export function productFunnel(study: Study, screens: ReturnType<typeof reviewScreens>) {
-  const layout = productLayout(study,screens);
-  return layout ? productSection(layout) : '';
+  const stats = productStats(study,screens);
+  return stats ? productSection(productLayout(stats)) : '';
 }
 
 export function compareProductFunnels(before: Study, after: Study) {
-  const rounds = [before,after].map((study,i)=>{
+  const [a,b] = [before,after].map((study,i)=>{
     const review = study.runMeta?.review;
     const revision = study.workflow?.revision;
     const label = (i ? '이후' : '이전') + (revision ? ' · '+revision+'차' : '');
-    const layout = productLayout(study,review ? reviewScreens(study,review) : undefined,label);
-    return {label,layout};
+    return {label, stats:productStats(study,review ? reviewScreens(study,review) : undefined)};
   });
-  if (!rounds.some(r=>r.layout)) return '';
-  return productSection(rounds.map(({label,layout})=>layout ||
-    `<div class="sf-layout"><div class="sf-summary"><h4>${label}</h4></div><p>과업을 집계할 수 있는 기록이 없습니다.</p></div>`
-  ).join(''));
+  const stats = a.stats || b.stats;
+  if (!stats) return '';
+  function value(label:string, metric?:Metric) {
+    return `<div role="group" aria-label="${label}"><strong>${metric ? percent(metric.count,metric.total) : '—'}</strong>
+      <small>${!metric ? '기록 없음' : metric.total ? metric.base+' '+metric.total+'명 중 '+metric.count+'명' : metric.base+' 없음'}</small></div>`;
+  }
+  const cards = stats.metrics.map(({label,loss},i)=>{
+    const prev = a.stats?.metrics[i], next = b.stats?.metrics[i];
+    const delta = prev?.total && next?.total
+      ? Number((100*(next.count/next.total-prev.count/prev.total)).toFixed(2)) : null;
+    const change = delta === null ? '비교 불가' : (delta>0?'+':'')+delta+'%';
+    return `<article class="pf-metric${loss?' pf-loss':''}">
+      <header><h4>${label}</h4><b class="${delta ? 'pf-change' : ''}" aria-label="이전 대비 ${change}">${change.replace('%','<span>%</span>')}</b></header>
+      <div class="pf-values">${value(a.label,prev)}<span aria-hidden="true">→</span>${value(b.label,next)}</div>
+    </article>`;
+  }).join('');
+  const missing = !a.stats ? a.label : !b.stats ? b.label : '';
+  return productSection(`${missing ? `<p>${missing} 회차는 집계할 수 있는 기록이 없습니다.</p>` : ''}
+    <div class="pf-metrics">${cards}</div>`, `<div class="pf-rounds">${a.label}<span>→</span><b>${b.label}</b></div>`);
 }
 
-function productLayout(study: Study, screens?: ReturnType<typeof reviewScreens>, label = '') {
+type Metric = {label:string; count:number; total:number; base:string; loss?:boolean};
+const percent = (n:number, total:number) => total ? Number((100*n/total).toFixed(2))+'%' : '—';
+
+function productStats(study: Study, screens?: ReturnType<typeof reviewScreens>) {
   const logs = study.evidence ?? [];
-  if (!logs.some(e => /마켓로그|MarketLog/i.test(e.screen.label) || e.screen.url?.includes('role=merchant'))) return '';
+  if (!logs.some(e => /마켓로그|MarketLog/i.test(e.screen.label) || e.screen.url?.includes('role=merchant'))) return;
   const people = new Map<number, Progress>();
   for (const item of logs) {
     const { persona_id, screen, action, turn } = item;
@@ -46,12 +63,23 @@ function productLayout(study: Study, screens?: ReturnType<typeof reviewScreens>,
   }
   const all = [...people.values()];
   const attempts = all.filter(p => p.attempt != null);
-  if (!attempts.length && !logs.some(e => e.screen.url?.includes('role=merchant'))) return '';
+  if (!attempts.length && !logs.some(e => e.screen.url?.includes('role=merchant'))) return;
   const success = all.filter(p => p.attempt != null && p.detail != null && p.confirmed != null
     && p.attempt < p.detail && p.detail < p.confirmed).length;
   const exits = all.filter(p => p.abandon != null);
   const dropped = exits.filter(p => p.attempt != null && p.abandon! > p.attempt).length;
-  const percent = (n:number, total:number) => total ? Number((100*n/total).toFixed(2))+'%' : '—';
+  const metrics:Metric[] = [
+    {label:'목표 행동 완료율', count:success, total:all.length, base:'참여자'},
+    {label:'가입 완료율', count:all.filter(p=>p.signup).length, total:all.length, base:'참여자'},
+    {label:'진입 후 성공률', count:success, total:attempts.length, base:'진입자'},
+    {label:'자발적 이탈률', count:exits.length, total:all.length, base:'참여자', loss:true},
+    {label:'진입 후 이탈률', count:dropped, total:attempts.length, base:'진입자', loss:true},
+    {label:'진입 후 이탈 비중', count:dropped, total:exits.length, base:'이탈자', loss:true},
+  ];
+  return {metrics,success,participants:all.length,entries:attempts.length};
+}
+
+function productLayout({metrics,success,participants,entries}: NonNullable<ReturnType<typeof productStats>>) {
   function bar(label:string, count:number, total:number, base:string, loss=false) {
     const rate = percent(count,total);
     return `<div class="pf-row${loss ? ' pf-loss' : ''}" tabindex="0" role="img"
@@ -67,26 +95,21 @@ function productLayout(study: Study, screens?: ReturnType<typeof reviewScreens>,
     </div>`;
   }
   return `<div class="sf-layout">
-      <div class="sf-summary">${label ? `<h4>${label}</h4>` : ''}
-        <div>목표 행동 완료율</div><strong>${percent(success,all.length)}</strong>
-        <div>전체 참여 <b>${all.length}명</b></div><div>핵심 단계 진입 <b>${attempts.length}명</b></div><div>목표 성공 <b>${success}명</b></div>
+      <div class="sf-summary">
+        <div>목표 행동 완료율</div><strong>${percent(success,participants)}</strong>
+        <div>전체 참여 <b>${participants}명</b></div><div>핵심 단계 진입 <b>${entries}명</b></div><div>목표 성공 <b>${success}명</b></div>
       </div>
       <div class="sf-chart"><div class="pf-plot">
-          ${bar('목표 행동 완료율', success, all.length, '참여자')}
-          ${bar('가입 완료율', all.filter(p => p.signup).length, all.length, '참여자')}
-          ${bar('진입 후 성공률', success, attempts.length, '진입자')}
-          ${bar('자발적 이탈률', exits.length, all.length, '참여자', true)}
-          ${bar('진입 후 이탈률', dropped, attempts.length, '진입자', true)}
-          ${bar('진입 후 이탈 비중', dropped, exits.length, '이탈자', true)}
+          ${metrics.map(m=>bar(m.label,m.count,m.total,m.base,m.loss)).join('')}
         <div class="pf-axis" aria-hidden="true"><div>${[0,20,40,60,80,100].map(n=>`<span>${n}%</span>`).join('')}</div></div>
       </div></div>
     </div>`;
 }
 
-function productSection(layout: string) {
+function productSection(layout: string, rounds = '') {
   return `<section class="product-funnel" aria-label="목표 성공과 이탈">
     <div class="sf-top"><h3>목표 성공과 이탈</h3>
-      <div class="pf-legend"><span>성공·전환</span><span>이탈</span></div>
+      ${rounds || '<div class="pf-legend"><span>성공·전환</span><span>이탈</span></div>'}
     </div>
     ${layout}
     <details><summary>집계 기준 보기</summary>
