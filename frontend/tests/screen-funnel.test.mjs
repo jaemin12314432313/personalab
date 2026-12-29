@@ -113,11 +113,13 @@ test('the report overview shows one interactive screen funnel directly below the
       .querySelector('.cmp-funnel + .product-funnel');
     const task = compare(study);
     assert.equal(task.querySelectorAll('details').length,1);
-    assert.deepEqual([...task.querySelectorAll('.sf-layout')].map(row=>
-      [...row.querySelectorAll('.pf-track b')].map(n=>n.textContent)),[
-      ['33.33%','66.67%','50%','66.67%','50%','50%'],
-      ['100%','100%','100%','0%','0%','—']
+    assert.deepEqual([...task.querySelectorAll('.pf-metric')].map(card=>
+      [...card.querySelectorAll('header b, strong')].map(n=>n.textContent)),[
+      ['+66.67%','33.33%','100%'],['+33.33%','66.67%','100%'],['+50%','50%','100%'],
+      ['-66.67%','66.67%','0%'],['-50%','50%','0%'],['비교 불가','50%','—']
     ]);
+    assert.equal(task.querySelector('.pf-values small').textContent,'참여자 3명 중 1명');
+    assert.equal(compare(before).querySelector('.pf-metric b').textContent,'0%');
     assert.match(compare({...study,evidence:[]}).textContent,/집계할 수 있는 기록이 없습니다/);
   } finally { await vite.close(); }
 });

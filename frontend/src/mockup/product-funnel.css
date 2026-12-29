@@ -12,11 +12,41 @@
   word-break:keep-all;
 }
 .product-funnel h3 {margin:0;font-size:18px}
-.product-funnel .sf-summary h4 {margin:0 0 14px;font-size:16px;color:#192f50}
-#comparisonResult .pf-row {min-height:40px}
-#comparisonResult .pf-bar {height:26px}
-@container (max-width:740px) {
-  .product-funnel .sf-summary h4 {margin:0}
+.pf-rounds {display:flex;align-items:center;gap:12px;color:#62728a;font-size:13px}
+.pf-rounds b {color:#203754}
+.pf-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:18px}
+.pf-metric {--accent:var(--sf-blue);padding:20px 24px;border-top:1px solid #e7ecf3;position:relative}
+.pf-metric.pf-loss {--accent:#ba501f}
+.pf-metric::before {content:"";position:absolute;inset:22px auto 22px 0;border-left:1px solid #e7ecf3}
+.pf-metric h4 {font-size:15px;font-weight:600;color:#354860;margin:0}
+.pf-metric header b {display:block;margin-top:4px;color:#64748b;font-size:19px;line-height:42px;letter-spacing:-.03em;font-weight:600}
+.pf-metric header b:has(span) {font-size:clamp(30px,3.5cqi,36px);font-weight:750}
+.pf-metric header b span {font-size:.63em;margin-left:3px;font-weight:600}
+.pf-metric header .pf-change {color:var(--accent)}
+.pf-values {display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;gap:6px;margin-top:14px;color:#64748b}
+.pf-values>span {font-size:17px;color:#94a3b8}
+.pf-values>div:last-child {text-align:right}
+.pf-values strong {display:block;font-size:19px;font-weight:500;letter-spacing:-.025em;line-height:1.25}
+.pf-values>div:last-child strong {color:#142944;font-weight:700}
+.pf-values small {display:block;margin-top:4px;font-size:12px;overflow-wrap:anywhere}
+@container (width > 870px) {
+  .pf-metric:nth-child(3n+1) {padding-left:0}
+  .pf-metric:nth-child(3n+1)::before {display:none}
+  .pf-metric:nth-child(3n) {padding-right:0}
+}
+@container (570px < width <= 870px) {
+  .pf-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pf-metric:nth-child(odd) {padding-left:0}
+  .pf-metric:nth-child(odd)::before {display:none}
+  .pf-metric:nth-child(even) {padding-right:0}
+}
+@container (max-width:570px) {
+  .pf-metrics {grid-template-columns:minmax(0,1fr);margin-top:14px}
+  .pf-metric {padding:16px 0}
+  .pf-metric::before {display:none}
+  .pf-values {margin-top:6px}
+  .pf-rounds {gap:6px;font-size:12px}
+  .product-funnel .sf-top:has(.pf-rounds) {gap:8px}
 }
 .pf-legend {display:flex;gap:16px;color:#536886;font-size:13px}
 .pf-legend span::before {content:"";display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:3px;background:var(--sf-blue)}
