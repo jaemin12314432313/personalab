@@ -138,9 +138,6 @@
 #browserExecution .ls-frames{margin-top:14px}
 #browserExecution .ls-frame{box-shadow:0 18px 50px #2a241822,0 2px 6px #2a24180d;border-radius:16px}
 
-/* 수정 회차: 이전 회차 설정을 그대로 가져왔다는 안내 */
-.wf-carry{margin:0 0 0 14px;padding:6px 14px;background:var(--rd-warn-bg);color:#6b5a2c;font:700 12.5px var(--sans);border:1px solid #ead9a6;border-radius:99px;white-space:nowrap;flex:none}
-.wf-carry[hidden]{display:none}
 
 /* ============ 리포트: 문제 카드 ============ */
 .rp-conclusion{margin:14px 0 4px;font:800 22px/1.4 var(--sans);letter-spacing:-.03em;color:var(--rd-ink)}
@@ -169,14 +166,14 @@
 @media(max-width:820px){.rp-card{grid-template-columns:1fr}.rp-shot{max-height:220px}}
 
 /* 수정 회차: 같은 화면을 한 번에 다시 캡처 */
-.wf-recapture{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;margin-bottom:16px;border:1px solid #ead9a6;border-radius:16px;background:var(--rd-warn-bg)}
+.wf-recapture{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;margin-bottom:16px;border:1px solid #dce6fa;border-radius:12px;background:#f4f7fe}
 .wf-recapture[hidden]{display:none}
 .wf-recapture strong{font:800 15px var(--sans)}
-.wf-recapture p{margin:2px 0 0;font-size:13px;color:#6b5a2c}
-.wf-recapture .btn{flex:none;height:42px;border-radius:99px;padding:0 20px}
+.wf-recapture p{margin:2px 0 0;font-size:13px;color:#536680}
+.wf-recapture .btn{flex:none;height:38px;border-radius:9px;padding:0 14px}
 
-.new-test-reuse{display:block;margin-top:8px;padding:8px 14px;border:1px dashed #c8bfae;border-radius:12px;background:transparent;font:600 12.5px var(--sans);color:var(--rd-ink);text-align:left;cursor:pointer;max-width:100%}
-.new-test-reuse:hover{border-color:var(--rd-ink);background:var(--rd-soft)}
+.new-test-reuse{display:block;margin-top:4px;padding:9px 12px;border:1px solid #dce6fa;border-radius:9px;background:#f4f7fe;font:600 12.5px var(--sans);color:#2352c7;text-align:left;cursor:pointer;max-width:100%}
+.new-test-reuse:hover{border-color:#a7bff7;background:#edf3ff}
 .new-test-reuse[hidden]{display:none}
 
 /* 회차 카드: 카드 어디를 눌러도 리포트로, 1대1 인터뷰는 따로 */

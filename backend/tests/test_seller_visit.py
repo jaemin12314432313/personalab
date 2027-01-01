@@ -207,6 +207,13 @@ def test_market_selection_is_not_location_or_listing_completion():
     state = observe(v, ["점포 상세 정보"], "선택 완료")
     assert "시장명 확인" in state["진행 상황"]
     assert "상품" in state["원래 방문 목적"]
+    save = {"kind": "button", "id": "save", "text": "이 위치로 등록하기"}
+    near = observe(v, ["위도 35.155 경도 126.901"], elements=[save])
+    assert "가상 위치 주변" in near["위치 확인"]
+    assert not near["점포 위치 저장 확인"] and not v.checks()["지정 시장 일치"]
+    far = observe(v, ["위도 37.57 경도 126.98"], elements=[save])
+    assert "가상 위치 주변" not in far["위치 확인"]
+    assert far["상황과 불일치해 확정할 수 없는 요소"] == ["save"]
     assert not visit().listing_intent
 
 
@@ -392,3 +399,20 @@ def test_registered_form_pairs_only_valid_fields(monkeypatch, choice, expected):
     }
     out = browser.decide_browser({"card_text": "가상"}, "상품 등록", screen, "", [])
     assert (out["action"], out["target"], out["value"]) == expected
+
+
+def test_completed_account_does_not_reenter_signup_from_login():
+    screen = {
+        "elements": [
+            dict(id="pw", type="password", kind="input"),
+            dict(id="login", kind="button", text="로그인"),
+            dict(id="role", kind="button", text="판매자 (상인)"),
+            dict(id="join", kind="button", text="회원가입"),
+            dict(id="find", kind="button", text="아이디 찾기"),
+        ]
+    }
+    before = browser.signup_view(screen, "submitted")
+    after = browser.signup_view(screen, "registered")
+    assert [e["id"] for e in before["elements"]] == ["role", "join", "find"]
+    assert [e["id"] for e in after["elements"]] == ["pw", "login", "role", "find"]
+    assert len(screen["elements"]) == 5

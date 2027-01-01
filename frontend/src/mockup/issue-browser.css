@@ -12,7 +12,7 @@
 .choose select{border:1px solid #dbe1eb;padding:9px 38px 9px 15px;border-radius:10px;appearance:none;font-size:14px;font-weight:600;min-width:132px;max-width:min(250px,75vw);white-space:nowrap;text-overflow:ellipsis}
 
 .layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(470px,38vw,660px);gap:var(--gap);align-items:start}
-.columns{display:grid;grid-template-columns:48px minmax(0,1fr) 108px 26px;align-items:center;padding:0 14px;column-gap:14px}
+.columns{display:grid;grid-template-columns:48px minmax(0,1fr) 108px;align-items:center;padding:0 14px;column-gap:14px}
 .tabletop span:first-child,.tabletop span:last-child{text-align:center;white-space:nowrap}
 .tabletop{height:44px;border-radius:10px;background:#f3f6fa;color:#5c687d;font-weight:630;font-size:14px;position:sticky;top:var(--pl-top);z-index:5;box-shadow:0 -18px white}
 
@@ -96,7 +96,7 @@ blockquote{font-size:16px;font-weight:540;margin:10px 0;line-height:1.64;color:#
 .plan .citation{padding:9px 0;color:#65748d;font-size:12px;line-height:1.5}
 .plan a{color:#415bb7;text-decoration:underline;text-underline-offset:3px}
 
-@media(max-width:1350px){.columns{grid-template-columns:46px minmax(0,1fr) 94px 26px;column-gap:10px;padding-inline:10px}
+@media(max-width:1350px){.columns{grid-template-columns:46px minmax(0,1fr) 100px;column-gap:10px;padding-inline:10px}
 .record{font-size:15px}
 .record[aria-current=true] .go{transform:translateX(14px)}
 .dots{gap:2px}
@@ -224,8 +224,6 @@ blockquote{font-size:14px}
   .outcomes .key{font-size:13px;gap:5px 16px;color:#41516b}
   .outcomes .key i{width:8px;height:8px;border-radius:3px}
   .outcomes p,.plan .citation p{margin-top:5px;color:#5e6e89;font-size:13px}
-  select.decision{font-size:13px;letter-spacing:-.03em;padding:4px 7px;border:1px solid #d8e2f5;border-radius:7px;color:#40517a;background:white;appearance:auto}
-  .review-status:not(:empty){font-size:12px;color:#25685b;padding:3px 6px;background:#e0f6ef;border-radius:5px;white-space:nowrap}
   .evidence{padding-block:16px}
 }
 
@@ -238,7 +236,7 @@ blockquote{font-size:14px}
   .outcomes{border-top:1px solid var(--line)}
   .plan .outcomes{border-bottom:0}
   @media(min-width:1180px){
-    .columns{grid-template-columns:48px minmax(0,1fr) 108px 76px 26px;column-gap:9px}
+    .columns{grid-template-columns:48px minmax(0,1fr) 108px;column-gap:9px}
   }
   @media(max-width:1179px){.repeat{display:none}}
   @media(min-width:981px){

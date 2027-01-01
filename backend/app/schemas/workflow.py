@@ -150,6 +150,7 @@ class ExplorationReviewIn(BaseModel):
 
 
 class FeatureReviewIn(ExplorationReviewIn):
+    confirm_local_features: bool = False
     version: int = Field(ge=1)
     message: str = Field(default="", max_length=FEATURE_REVIEW_MESSAGE_LENGTH)
     selected: (

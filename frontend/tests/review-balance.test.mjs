@@ -50,7 +50,7 @@ test('report distinguishes continued actions, stops, unique mentions and matched
   r.evaluation='ready';
   r.issues[0].area='UI';
   const markup=dashboard(s,r,f);
-  assert.match(markup,/앱·웹 이름<\/span>\s*<strong[^>]*>테스트 &lt;앱&gt;<\/strong>/);
+  assert.match(markup,/앱 이름<\/span>\s*<strong[^>]*>테스트 &lt;앱&gt;<\/strong>/);
   assert.doesNotMatch(markup,/<test>|목표 도달/);
   assert.match(markup.replace(/<[^>]*>/g,''),/자발적 이탈률50%1 \/ 2명/);
   assert.doesNotMatch(markup,/TOP 3|[123]위|rd-foot|rd-good/);

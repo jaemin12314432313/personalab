@@ -12,7 +12,7 @@ if not key.startswith("sk-") or len(key) < 30 or any(c.isspace() for c in key):
     raise SystemExit("Key format is invalid.")
 try:
     with httpx.Client(timeout=20) as client:
-        response = client.get("https://api.openai.com/v1/models/gpt-5.4-mini",
+        response = client.get("https://api.openai.com/v1/models/gpt-6.2-sol",
                               headers={"Authorization": "Bearer " + key})
     status = response.status_code
     if status != 200:
@@ -24,7 +24,7 @@ except httpx.HTTPError:
 root = Path(__file__).resolve().parents[1]
 path = root / ".env"
 text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
-values = {"LLM_PROVIDER": "openai", "LLM_MODEL": "gpt-5.4-mini", "LLM_API_KEY": key}
+values = {"LLM_PROVIDER": "openai", "LLM_MODEL": "gpt-6.2-sol", "LLM_API_KEY": key}
 lines = []
 written = set()
 for line in text.splitlines():
@@ -40,4 +40,4 @@ for name, value in values.items():
         lines.append(name + "=" + value)
 path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 key = None
-print("Server .env configured: provider=openai, model=gpt-5.4-mini. Key is not displayed.")
+print("Server .env configured: provider=openai, model=gpt-6.2-sol. Key is not displayed.")

@@ -42,6 +42,7 @@ test('recommendation is the default and exact profiles can be replaced and saved
   assert.equal(d.querySelector('.ab-roster-toolbar'),null);
   assert.equal(d.querySelector('[data-audience-action="manual"],[data-audience-action="clear"]'),null);
   const table=d.getElementById('audienceDistribution');
+  assert.match(table.querySelector('.studio-age').textContent,/20대 1명.*30대 1명.*40대 1명/);
   const privacy=table.querySelector('[data-trait-distribution="privacy_concern"]');
   assert.equal(table.querySelectorAll('[data-trait-distribution]').length,8);
   const learningHelp=table.querySelector('[data-trait-distribution="learning_ease"] .ab-distribution-help-icon');
@@ -56,17 +57,17 @@ test('recommendation is the default and exact profiles can be replaced and saved
   assert.match(privacy.querySelector('.ab-distribution-grade[data-grade="4"]').textContent,/2명$/);
   assert.doesNotMatch(privacy.querySelector('.ab-distribution-grade[data-grade="4"]').textContent,/%/);
   const breakdown=privacy.querySelector('.ab-distribution-breakdown');
-  assert.equal(breakdown.querySelector('[data-grade="4"]').textContent,'4점 66.7%');
-  assert.equal(breakdown.querySelector('[data-grade="missing"]').textContent,'미등록 33.3% (1명)');
+  assert.equal(breakdown.querySelector('[data-grade="4"]').textContent,'4점 2명 (66.7%)');
+  assert.equal(breakdown.querySelector('[data-grade="missing"]').textContent,'미등록 1명 (33.3%)');
   assert.deepEqual([...table.querySelectorAll('.ab-distribution-legend li')].map(entry=>entry.textContent),['매우 낮음','낮음','보통','높음','매우 높음','미등록']);
   assert.equal(table.querySelector('.ab-plot'),null);
   const profile=table.parentElement.querySelector('[data-audience-profile="401"]').parentElement;
   assert.equal(profile.open,false);
   assert.equal(profile.querySelector('summary').textContent,'특성 보기');
-  assert.equal(d.querySelector('[data-audience-replace="401"]').textContent,'다른 사람으로 교체');
+  assert.equal(d.querySelector('[data-audience-replace="401"]').textContent,'교체');
   click('[data-audience-profile="401"]');
   assert.equal(profile.open,true);
-  assert.equal(profile.closest('article').querySelector('.ab-review-profile small').textContent,'남 · 서울특별시');
+  assert.equal(profile.closest('article').querySelector('.ab-review-profile small').textContent,'서울특별시 · 자영업');
   assert.equal(profile.querySelectorAll('[data-profile-trait]').length,8);
   assert.equal(profile.querySelector('[data-profile-trait="learning_ease"] dd').textContent,'높음');
   assert.equal(profile.querySelector('[data-profile-trait="privacy_concern"] dd').textContent,'4점');
@@ -88,7 +89,7 @@ test('recommendation is the default and exact profiles can be replaced and saved
   assert.equal(d.querySelector('.ab-results-heading .ab-participant-summary').textContent,'AI 페르소나 3명 · 사무·관리, 자영업 · 35–67세');
   assert.equal(d.querySelector('[data-audience-profile="403"]').parentElement.open,true);
   assert.equal(d.querySelector('[data-audience-profile="402"]').parentElement.open,false);
-  assert.equal(d.querySelector('#audienceDistribution [data-trait-distribution="privacy_concern"] .ab-distribution-breakdown [data-grade="missing"]').textContent,'미등록 66.7% (2명)');
+  assert.equal(d.querySelector('#audienceDistribution [data-trait-distribution="privacy_concern"] .ab-distribution-breakdown [data-grade="missing"]').textContent,'미등록 2명 (66.7%)');
   assert.equal(d.querySelector('[data-audience-remove]'),null);assert.equal(await builder.save(),true);assert.deepEqual(env.applied.entry_ids,[404,402,403]);assert.equal(env.applied.requested_count,3);assert.ok(!calls.some(c=>/runs|panel\/generate/.test(c.url)));
  });
 });

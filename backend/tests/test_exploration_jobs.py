@@ -283,6 +283,8 @@ async def test_review_requests_and_confirms_features_without_changing_the_snapsh
     version = (await repo.snapshot(session, sid))["exploration"]["version"]
     endpoint = f"/studies/{sid}/exploration/features"
     body = {"job_id": jid, "version": version}
+    denied = await client.post(endpoint, json={**body, "confirm_local_features": True})
+    assert denied.status_code == 409
     first = await client.post(endpoint, json=body)
     assert first.status_code == 200, first.text
     review = first.json()["source"]["site_map"]["feature_review"]

@@ -1,8 +1,11 @@
 """설정과 상수. 매직 넘버는 여기에만 선언한다."""
 
+import os
+import sys
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 저장소 루트의 .env (backend/app/core/config.py 기준 세 단계 위)
@@ -29,6 +32,8 @@ class Settings(BaseSettings):
     rule_step_delay_ms: int = 1800
     # 브라우저 탐색을 동시에 돌리는 사람 수(각자 브라우저를 따로 연다). 1이면 한 명씩
     run_concurrency: int = 4
+    browser_run_profile: Literal["standard", "sol-lite1"] = "standard"
+    sol_lite_estimate_stop_usd: float = Field(default=8.0, gt=0, allow_inf_nan=False)
     # 기존 HEURISTIC_EVAL 설정은 두 후속 분석 단계의 공통 스위치로 유지한다.
     heuristic_eval: bool = True
 
@@ -53,6 +58,21 @@ class Settings(BaseSettings):
     ]
     auth_cookie_secure: bool = False
 
+    @model_validator(mode="after")
+    def check_browser_provider(self):
+        if "llm_provider" not in self.model_fields_set and self.llm_api_key.startswith("sk-"):
+            self.llm_provider = "openai"
+        if self.browser_run_profile == "sol-lite1" and self.llm_provider != "openai":
+            raise ValueError("sol-lite1 requires LLM_PROVIDER=openai")
+        return self
+
+
+SOL_LITE_MODEL = "gpt-6.2-sol"
+SOL_LITE_TIMEOUT = 75
+SOL_LITE_OUTPUT_FLOOR = 1800
+SOL_LITE_REASONING = "low"
+# 보관한 실험의 추정식. 단위는 토큰당 백만분의 1달러이며 청구서 금액과 다를 수 있다.
+SOL_INPUT, SOL_CACHED, SOL_WRITE, SOL_OUTPUT = 2, 0.1, 2.5, 10
 
 settings = Settings()
 
@@ -133,7 +153,7 @@ MAX_WTP = 1_000_000  # Q6 월 지불 의향 상한 (원). 이상치 차단용
 # ── LLM 호출 (services/llm.py) ─────────────────────────────────
 # 무료 티어 모델. 한도는 https://aistudio.google.com/rate-limit. .env 의 LLM_MODEL 로 교체
 LLM_DEFAULT_MODEL = "gemini-3.5-flash-lite"
-OPENAI_DEFAULT_MODEL = "gpt-5.4-mini"
+OPENAI_DEFAULT_MODEL = SOL_LITE_MODEL
 OPENAI_API_BASE = "https://api.openai.com/v1"
 OPENAI_RETRY_WAIT_SEC = 2
 OPENAI_TRUNCATION_RETRY_TOKENS = 1800  # 기본 한도에서 잘렸을 때만 재시도 여유를 준다.
@@ -281,7 +301,23 @@ BROWSER_LOCAL_PORTS = (3000, 4173, 5173, 8080)
 # 로그인한 브라우저 세션을 서버 메모리에 두는 시간(초). DB·디스크에는 저장하지 않는다
 BROWSER_SESSION_TTL_S = 3600
 BROWSER_LOGIN_SETTLE_MS = 2500
-BROWSER_RUNTIME = Path(__file__).resolve().parents[3] / ".localtools" / "personalab" / "browsers"
+
+
+def browser_runtime():
+    configured = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if configured:
+        return Path(configured)
+    bundled = ENV_FILE.parent / ".localtools" / "personalab" / "browsers"
+    if any(bundled.glob("chromium*/*/chrome*")):
+        return bundled
+    if sys.platform == "win32":
+        return Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local")) / "ms-playwright"
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Caches/ms-playwright"
+    return Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")) / "ms-playwright"
+
+
+BROWSER_RUNTIME = browser_runtime()
 
 SITE_SCAN_MAX_PAGES = 20
 SITE_SCAN_MAX_DISCOVERED = 200
@@ -319,8 +355,8 @@ OBS_SEVERITIES: tuple[str, ...] = (
     "moderate",
     "blocking",
 )  # blocking: 이 사람이라면 여기서 그만둘 만한 수준
-PROMPT_REVISION = "act-2026-12-18.14"
-REVIEW_REVISION = "ux-review-19"
+PROMPT_REVISION = "act-2026-12-18.22"
+REVIEW_REVISION = "ux-review-35"
 # 가상 위치가 있는 한국 시장 방문에서 멀리 떨어진 지도 선택을 구분하는 범위.
 MARKET_LOCATION_RADIUS_KM = 5
 EARTH_RADIUS_KM = 6371
@@ -328,11 +364,15 @@ REPEATED_ALERT_LIMIT = 2
 REVIEW_JOURNEY_BATCH = 4
 REVIEW_GUIDE_LIMIT = 12
 REVIEW_GUIDE_QUERIES = 24
+GUIDE_POOL_FACTOR = 8
 REVIEW_GUIDE_ALTERNATIVES = 2
 REVIEW_GUIDE_EXCERPT = 600
 REVIEW_GUIDE_CONTEXTS = 4
 REVIEW_MAX_ISSUES = 8
 REVIEW_AUDIT_LIMIT = 50
+REVIEW_AUDIT_IMAGES = 20
+REVIEW_FRAME_CHARS = 8_000_000
+REVIEW_MIN_GROUP = 3
 REVIEW_MAX_TOKENS = 6400
 REVIEW_MAX_IMAGES = 3
 REVIEW_BATCH_CHARS = 44000
@@ -340,6 +380,11 @@ REVIEW_TEXT_LIMIT = 160
 REVIEW_MAX_ELEMENTS = 24
 REVIEW_MIN_QUOTE = 10
 REVIEW_CANDIDATES = 4
+GUIDE_HEAD_CHARS = 110
+GUIDE_BODY_WEIGHT = 0.65
+GUIDE_TITLE_WEIGHT = 2.0
+GUIDE_LEXICAL_WEIGHT = 0.48
+GUIDE_SOURCE_BONUS = 0.08
 REVIEW_PRINCIPLES = {
     "5.1": "과제 적합성",
     "5.2": "정보 명확성",
@@ -408,6 +453,9 @@ SNAPSHOT_STATE_LIMIT = 64
 SNAPSHOT_STATE_DEPTH = 6
 SNAPSHOT_STATE_SETTLE_MS = 350
 SNAPSHOT_MISSING_WAITS_MS = (150, 300, 450)
+SELLER_MENU_RETRIES = 2
+SELLER_STABLE_MS = 200
+SELLER_PATH_CONCURRENCY = 2
 SNAPSHOT_SCROLL_PARTS = 3
 SNAPSHOT_SCROLL_WAIT_MS = 180
 SNAPSHOT_SCROLL_MIN_PX = 64
@@ -422,7 +470,10 @@ FEATURE_REVIEW_MAX_ITEMS = 24
 FEATURE_REVIEW_MAX_LABELS = 100
 FEATURE_REVIEW_LABEL_LENGTH = 64
 FEATURE_REVIEW_MESSAGE_LENGTH = 500
-FEATURE_REVIEW_MAX_TOKENS = 1800
+FEATURE_REVIEW_CATEGORY_LENGTH = 12
+FEATURE_REVIEW_DESCRIPTION_LENGTH = 48
+# 기능마다 근거 번호, 카테고리, 한국어 한 줄 설명까지 한 번에 생성한다.
+FEATURE_REVIEW_MAX_TOKENS = 3200
 FEATURE_RECHECK_PAGES = 12
 FEATURE_RECHECK_SECONDS = 18
 FEATURE_RECHECK_ACTIONS = 16

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { createServer } from 'vite';
@@ -736,6 +737,43 @@ test('late library page response after logout cannot restore private cards',asyn
   });
 });
 
+test('MarketLog registers inline on step one and preserves the previous draft',async()=>{
+  await environment(async({dom,mount})=>{
+    const requests=[];
+    globalThis.fetch=async(url)=>{
+      if(String(url).endsWith('.zip'))return new Response(readFileSync(new URL('../samples/'+String(url).split('/').pop(),import.meta.url)));
+      requests.push(url);
+      if(url.endsWith('/studies/samples/marketlog'))return Response.json({id:42,name:'마켓로그',saved_sample:'marketlog',status:'done'});
+      return new Response(JSON.stringify(url.endsWith('/capabilities')?{persona_ready:true,llm_ready:false,workflow_ready:true,missing:[]}:[]));
+    };
+    mount();
+    const d=dom.window.document;
+    await until(()=>d.getElementById('engineStatus').textContent.includes('서버 연결'));
+    dom.window.location.hash='#workspace';
+    await until(()=>d.querySelector('#v-workspace.on .home-dashboard'));
+    assert.equal(d.querySelectorAll('[data-marketlog-preview], a[href*="sample=marketlog"]').length,1);
+    assert.ok(d.querySelector('#v-product #connectSample[data-marketlog-preview]'));
+    assert.equal(d.querySelectorAll('.home-dashboard [data-home-nav="projects"]').length,2);
+    startNew(d);
+    await until(()=>dom.window.location.hash==='#product'&&d.getElementById('v-product').classList.contains('on'));
+    const fields=['pname','pdesc','sourceUrl','sourceLoginUser','sourceLoginPass'].map(id=>d.getElementById(id));
+    const values=['기존 초안','입력 중인 설명','https://example.org/','tester','test-only'];
+    fields.forEach((field,i)=>{field.value=values[i];field.dispatchEvent(new dom.window.Event('input',{bubbles:true}));});
+    requests.length=0;
+    d.getElementById('connectSample').click();
+    await until(()=>d.getElementById('root').classList.contains('studio-recording'));
+    assert.equal(dom.window.location.hash,'#product');
+    assert.equal(d.querySelector('dialog[open],iframe[src*="sample=marketlog"]'),null);
+    assert.equal(fields[0].value,'마켓로그');
+    assert.equal(fields[2].value,'/rehearsal.html?role=merchant&ux=before');
+    assert.equal(fields[4].value,'');
+    assert.deepEqual(requests,['/api/studies/samples/marketlog']);
+    d.getElementById('connectSample').click();
+    assert.deepEqual(fields.map(field=>field.value),values);
+    assert.equal(dom.window.location.hash,'#product');
+  });
+});
+
 test('new test starts empty and exposes six separate setup pages',async()=>{
   await environment(async({dom,mount})=>{
     globalThis.fetch=async(url)=>new Response(JSON.stringify(url.endsWith('/capabilities')?{persona_ready:true,llm_ready:false,workflow_ready:true,missing:[]}:[]));
@@ -1027,6 +1065,7 @@ test('late audience recommendation after logout cannot restore private profiles'
  await environment(async({dom,mount})=>{const calls=[];const normal=audienceFetch(calls);let finish;
  globalThis.fetch=(url,options)=>url.endsWith('/audience/recommend')?new Promise(resolve=>{finish=resolve;}):normal(url,options);
  mount();const d=dom.window.document;await until(()=>audienceReady(d));registerFixtureScreens(dom);
+ dom.window.location.hash='#panel';await until(()=>d.getElementById('v-panel').classList.contains('on'));
  d.getElementById('audienceDescription').value='예약 서비스를 이용하는 디자이너';
  d.getElementById('panelContinue').click();await until(()=>!d.querySelector('.ab-persona-browser').hidden);
  d.getElementById('audienceCount').value='4';d.querySelector('[data-audience-action="auto"]').click();
@@ -1101,7 +1140,9 @@ test('source review groups features, rechecks missing items and saves the select
   const more=url+'/store';
   workflow.source.site_map.pages.push({label:'사장님 등록 상품 (5) 클릭 시 미리보기',url:more,image:image+'2',state:'loaded',issues:[]});
   const review={engine:'ai',items:[{name:'상품 등록',status:'control',url,label:'클릭하여 AI 스캔 실행 사진 파일 드래그 또는 카메라 촬영으로 빠른 등록'},
-    {name:'내 정보',status:'screen',url:more,label:'내 정보'}],selected:[],last_request:[]};
+    {name:'내 정보',status:'screen',url:more,label:'내 정보',category:'계정',description:'내 프로필과 연락처를 살펴봐요.'}],selected:[],last_request:[]};
+  review.items[0].category='상품';
+  review.items[0].description='상품 이름과 판매 가격을 입력해요.';
   let resolveAnalysis,resolveSearch;
   const analysis=new Promise(r=>resolveAnalysis=r),search=new Promise(r=>resolveSearch=r);
   globalThis.fetch=async(path,options)=>{
@@ -1137,7 +1178,15 @@ test('source review groups features, rechecks missing items and saves the select
   assert.equal(d.querySelectorAll('#sourceDetails img').length,1);
   assert.ok(d.querySelector('.fr-screen-head [data-exploration-action=start]'));
   assert.doesNotMatch(d.getElementById('sourceDetails').textContent,/수집한 화면 \d+개/);
-  assert.match(d.querySelector('#v-source-review .qdesc').textContent,/화면을 수집한 뒤 주요 기능을 정리해요/);
+  assert.match(d.querySelector('#v-source-review .qdesc').textContent,/체크한 기능을 테스트에 포함해요/);
+  assert.equal(d.querySelector('.fr-proof').textContent,'상품 이름과 판매 가격을 입력해요.');
+  assert.equal(d.getElementById('fr-add').hidden,true);
+  d.querySelector('[data-feature-filter="category:계정"]').click();
+  assert.equal(d.querySelectorAll('.fr-item').length,1);
+  assert.equal(d.querySelector('.fr-photo img').src,image+'2');
+  assert.equal(d.querySelector('.fr-count').textContent,'2개 선택');
+  d.querySelector('[data-feature-filter=""]').click();
+  d.querySelector('[data-feature-item="상품 등록"]').click();
   assert.equal(d.querySelector('.fr-photo img').src,image);
   d.querySelector('[data-feature-item="내 정보"]').click();
   assert.equal(d.querySelector('.fr-screen-head h3').textContent,'사장님 등록 상품 클릭 시 미리보기');
@@ -1145,7 +1194,7 @@ test('source review groups features, rechecks missing items and saves the select
   assert.equal(d.querySelector('.fr-photo img').src,image+'2');
   assert.equal(d.querySelectorAll('[data-feature-name]:checked').length,2);
   assert.equal(d.querySelector('[data-feature-action=all]').textContent,'전체 해제');
-  assert.equal(d.getElementById('featureReviewSave').textContent,'선택 2개 · 범위 확정');
+  assert.equal(d.getElementById('featureReviewSave').textContent,'선택 저장');
   d.querySelector('[data-feature-action=all]').click();
   assert.equal(d.querySelectorAll('[data-feature-name]:checked').length,0);
   assert.equal(d.querySelector('[data-feature-action=all]').textContent,'전체 선택');
@@ -1153,6 +1202,10 @@ test('source review groups features, rechecks missing items and saves the select
   d.querySelector('[data-feature-action=prev]').click();
   assert.equal(d.querySelector('.fr-photo img').src,image);
   d.querySelector('[data-feature-name][value="내 정보"]').click();
+  d.querySelector('[data-feature-filter="selected"]').click();
+  assert.equal(d.querySelectorAll('.fr-item').length,1);
+  d.querySelector('[data-feature-action=toggle]').click();
+  assert.equal(d.getElementById('fr-add').hidden,false);
   const input=d.getElementById('missingFeatures');
   input.value='상품 등록 후 재고 관리도 있어요';
   input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
@@ -1171,7 +1224,7 @@ test('source review groups features, rechecks missing items and saves the select
   await until(()=>d.querySelector('.fr-foot')?.textContent.includes('저장했어요'));
   assert.deepEqual(calls.map(c=>c.version),[2,3,4]);
   assert.deepEqual(calls[2].selected,['상품 등록','재고 관리']);
-  assert.equal(d.getElementById('scopePriorities').value,'상품 등록\n재고 관리');
+  assert.equal(d.getElementById('scopePriorities').value,'','선택한 기능은 중점 관찰 입력란에 중복 표시하지 않는다');
   assert.equal(d.querySelectorAll('[data-feature-name]:checked').length,2);
   d.querySelector('[data-feature-action=all]').click();
   d.querySelector('[data-feature-action=all]').click();
@@ -1179,6 +1232,10 @@ test('source review groups features, rechecks missing items and saves the select
   await until(()=>calls.length===4&&!d.getElementById('featureReviewSave').disabled);
   assert.deepEqual(calls[3].selected,[]);
   assert.equal(d.querySelectorAll('[data-feature-name]:checked').length,0);
+  d.querySelector('[data-feature-name][value="내 정보"]').click();
+  d.getElementById('sourceReviewContinue').click();
+  await until(()=>dom.window.location.hash==='#panel');
+  assert.deepEqual(calls[4].selected,['내 정보']);
  });
 });
 
@@ -1321,6 +1378,63 @@ test('the scope can set a location and prepare or remove a test photo without ca
  });
 });
 
+test('sample revision recalls its audience and uses current library IDs',async()=>{
+ await environment(async({dom,mount})=>{
+  const fixture=navigationStudy(),normal=audienceFetch([]);
+  fixture.workflow.revision=2;
+  fixture.personas=[];fixture.results=[];
+  const scope=fixture.workflow.scope;
+  Object.assign(scope.audience,{description:'',context:'',entry_ids:[]});
+  const chosen=audienceCards.slice(0,2);
+  globalThis.fetch=async(url,options)=>{
+   if(String(url).endsWith('marketlog.zip'))return new Response(readFileSync(new URL('../samples/marketlog.zip',import.meta.url)));
+   if(url.endsWith('/revisions'))return Response.json([{revision:1,study_id:80},{revision:2,study_id:81}]);
+   if(url.endsWith('/80/workflow?images=0'))return Response.json({source:{saved_sample:'marketlog'},scope:{...scope,audience:{...scope.audience,entry_ids:chosen.map(p=>p.id),requested_count:2}}});
+   const match=chosen.find(p=>url.endsWith('/personas/'+p.id));
+   return match?Response.json(match):normal(url,options);
+  };
+  const key='personalab-connected-mockup-v1:user:7',d=dom.window.document;
+  dom.window.localStorage.setItem(key,JSON.stringify(fixture));
+  dom.window.location.hash='#panel';mount();
+  const reuse=page=>d.querySelector('[data-carry-apply="'+page+'"]');
+  await until(()=>reuse('panel'));
+  reuse('panel').click();
+  await until(()=>d.getElementById('audienceDescription').value.includes('상인'));
+  assert.match(d.getElementById('audienceContext').value,/양동시장/);
+  dom.window.location.hash='#personas';
+  await until(()=>reuse('personas'));
+  reuse('personas').click();
+  await until(()=>d.getElementById('audienceSelectedCount')?.textContent==='2');
+  assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(key)).audienceDraft.entry_ids,chosen.map(p=>p.id));
+ });
+});
+
+test('revision reuses focus without replacing current feature selections',async()=>{
+ await environment(async({dom,mount})=>{
+  const fixture=navigationStudy(),normal=audienceFetch([]);
+  fixture.workflow.revision=2;
+  fixture.workflow.scope.focus='';
+  fixture.workflow.scope.priorities=['새로 고른 기능'];
+  fixture.workflow.source.site_map={pages:[],feature_review:{selected:['새로 고른 기능']}};
+  globalThis.fetch=async(url,options)=>{
+    if(url.endsWith('/revisions'))return Response.json([{revision:1,study_id:80},{revision:2,study_id:81}]);
+    if(url.endsWith('/80/workflow?images=0'))return Response.json({
+      source:{site_map:{feature_review:{selected:['예전 기능']}}},
+      scope:{mode:'focused',focus:'가입 단계 확인',priorities:['예전 기능','버튼 이해 여부']}
+    });
+    return normal(url,options);
+  };
+  const key='personalab-connected-mockup-v1:user:7',d=dom.window.document;
+  dom.window.localStorage.setItem(key,JSON.stringify(fixture));
+  dom.window.location.hash='#scope';mount();
+  await until(()=>d.querySelector('[data-carry-apply="scope"]'));
+  d.querySelector('[data-carry-apply="scope"]').click();
+  const saved=JSON.parse(dom.window.localStorage.getItem(key)).workflow.scope;
+  assert.deepEqual(saved.priorities,['새로 고른 기능','버튼 이해 여부']);
+  assert.equal(d.getElementById('scopeFocus').value,'가입 단계 확인');
+ });
+});
+
 test('revision can recall the previous virtual location without replacing the new priorities',async()=>{
  await environment(async({dom,mount})=>{
   const fixture=navigationStudy(),normal=audienceFetch([]);
@@ -1399,8 +1513,9 @@ test('authenticated source connection retains credentials across setup pages and
   d.getElementById('connectWeb').click();
   await until(()=>d.querySelector('#sourcePreview .ri-capture img'));
   assert.equal(d.querySelector('#sourcePreview figcaption span').textContent,'로그인 전');
-  assert.match(d.querySelector('#sourcePreview .ri-entry-note').textContent,/로그인 후 화면은 ‘화면 확인’/);
-  assert.equal(d.querySelector('#sourcePreview .ri-review-brief, #sourcePreview .ri-status'),null);
+  assert.match(d.querySelector('#sourcePreview .ri-entry-note').textContent,/로그인 후 화면은 ‘기능 확인’/);
+  assert.equal(d.querySelector('#sourcePreview .ri-review-brief'),null);
+  assert.equal(d.querySelector('#sourcePreview .ri-status').textContent,'연결됨');
   assert.equal(d.querySelector('#sourcePreview img').getAttribute('src'),'data:image/png;base64,aGVsbG8y');
   assert.ok(!d.getElementById('sourcePreview').textContent.includes('상인 홈'));
   assert.deepEqual(calls.map(call=>call.login),Array(2).fill({username:'seller',password:'example-only'}));
@@ -1564,7 +1679,7 @@ test('settings stay read only after route rendering and inspecting screens remai
   assert.equal(d.querySelector('.figma-row button').disabled,true);assert.equal(d.getElementById('goal').disabled,true);
   d.querySelector('[data-edit-screen="S2"]').click();assert.equal(d.getElementById('editScreenLabel').value,'도착');assert.equal(d.getElementById('editScreenLabel').disabled,true);
   dom.window.location.hash='#run';await until(()=>d.getElementById('v-run').classList.contains('on'));
-  assert.equal(d.getElementById('studioReadonly').hidden,true);assert.equal(d.getElementById('runTitle').textContent,'탐색 기록이 저장됐어요.');
+  assert.equal(d.getElementById('studioReadonly').hidden,true);assert.equal(d.getElementById('runTitle').textContent,'테스트 실행');
   assert.equal(d.getElementById('runResultLink').hidden,false);assert.ok(d.getElementById('runPreparation').textContent.includes('설정 보기'));assert.ok(!d.getElementById('runPreparation').textContent.includes('확인 / 수정'));
  });
 });
@@ -1579,7 +1694,7 @@ test('pending and failed executions expose status, not empty reports or duplicat
    return new Response(JSON.stringify(data));};
   dom.window.location.hash='#report';mount();const d=dom.window.document;await until(()=>dom.window.location.hash==='#run'&&d.getElementById('engineStatus').textContent.includes('서버 연결'));
   assert.equal(d.querySelector('#stepper a[href="#report"]').getAttribute('aria-disabled'),'true');assert.equal(d.querySelector('#stepper a[href="#interview"]').getAttribute('aria-disabled'),'true');
-  assert.equal(d.getElementById('newConnectedStudy').disabled,true);assert.equal(d.getElementById('runResultLink').getAttribute('aria-disabled'),'true');assert.ok(d.getElementById('runTitle').textContent.includes('살펴보고'));
+  assert.equal(d.getElementById('newConnectedStudy').disabled,true);assert.equal(d.getElementById('runResultLink').getAttribute('aria-disabled'),'true');assert.equal(d.getElementById('runTitle').textContent,'테스트 실행');assert.match(d.getElementById('runDescription').textContent,/서버 실행/);
   d.getElementById('cancelRun').click();d.getElementById('cancelRun').click();await until(()=>calls.some(c=>c.url.endsWith('/cancel')));assert.equal(calls.filter(c=>c.url.endsWith('/cancel')).length,1);assert.equal(d.getElementById('cancelRun').disabled,true);
   failedRead=true;d.getElementById('startRun').click();await until(()=>d.getElementById('liveNotice').textContent.includes('조회 연결 실패'));
   assert.equal(JSON.parse(dom.window.localStorage.getItem(key)).status,'running');
@@ -1614,7 +1729,7 @@ test('reopened running test refreshes saved results automatically without queuin
    else if(url.endsWith('/report'))data={results:done.results};
    return new Response(JSON.stringify(data));};
   dom.window.location.hash='#run';mount();const d=dom.window.document;
-  await until(()=>d.getElementById('runTitle').textContent==='탐색 기록이 저장됐어요.');
+  await until(()=>d.getElementById('runTitle').textContent==='테스트 실행');
   assert.equal(JSON.parse(dom.window.localStorage.getItem(key)).status,'done');
   assert.equal(d.getElementById('runResultLink').hidden,false);assert.equal(d.querySelector('#stepper a[href="#interview"]').hidden,false);
   assert.ok(calls.some(c=>c.url==='/api/runs/900/status'));assert.ok(!calls.some(c=>c.method==='POST'));
@@ -1795,7 +1910,7 @@ test('browser run shows actual 3D captures and reaches report and interview afte
    else if(url.endsWith('/interview'))data={messages:[],llm_allowed:true};
    return new Response(JSON.stringify(data));};
   dom.window.location.hash='#run';mount();const d=dom.window.document;
-  await until(()=>d.getElementById('runTitle').textContent==='탐색 기록이 저장됐어요.');
+  await until(()=>d.getElementById('runTitle').textContent==='테스트 실행');
   assert.equal(d.getElementById('browserExecution').hidden,false);
   for(const image of d.querySelectorAll('.ls-image-buffer'))image.dispatchEvent(new dom.window.Event('load'));await Promise.resolve();
   assert.equal(d.getElementById('browserEvidenceImage').getAttribute('src'),evidence[1].image);
@@ -1853,7 +1968,7 @@ for(const flow of ['site','journey'])test('scope saves completion text only for 
   assert.equal(saved.max_turns,12);
   const review=d.querySelector('#runPreparation');
   assert.deepEqual(Array.from(review.querySelectorAll('.studio-run-checks a > span'), label=>label.textContent),[
-   '화면 연결','화면 확인','대상 사용자','참여 구성','탐색 범위',
+   '화면 연결','기능 확인','대상 사용자','참여 구성','탐색 설정',
   ]);
   assert.match(review.textContent,/검증용 사용자/);
   assert.match(review.textContent,/중점 관찰 2개/);

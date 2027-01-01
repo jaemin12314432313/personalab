@@ -1,6 +1,6 @@
 import type { Heuristic, RagPrescription, AudienceDefinition, AudienceFilters, Persona, Result, RunMeta, Study, TestPhoto, WorkspaceState, Workflow, WorkflowScope, BrowserEvidence, Revision } from "../studio/model";
 
-export interface Capabilities { audience_builder_ready?:boolean; workspace_management_ready?:boolean; workflow_ready?:boolean; browser_ready?:boolean; persona_ready: boolean; llm_ready: boolean; provider: string; missing: string[]; max_turns?: number; library_ready?: boolean; library_count?: number; model?: string; persona_transmission_allowed?: boolean; figma_ready?: boolean; local_tools_enabled?: boolean; interview_records_ready?: boolean; interview_llm_ready?: boolean; agent_engine?: 'rule'|'llm'; uiux_rag_ready?: boolean; uiux_rag_chunks?: number }
+export interface Capabilities { audience_builder_ready?:boolean; workspace_management_ready?:boolean; workflow_ready?:boolean; browser_ready?:boolean; persona_ready: boolean; llm_ready: boolean; provider: string; missing: string[]; max_turns?: number; library_ready?: boolean; library_count?: number; model?: string; browser_run_profile?: 'standard'|'sol-lite1'; browser_run_model?: string|null; browser_estimate_stop_usd?: number|null; persona_transmission_allowed?: boolean; figma_ready?: boolean; local_tools_enabled?: boolean; interview_records_ready?: boolean; interview_llm_ready?: boolean; agent_engine?: 'rule'|'llm'; uiux_rag_ready?: boolean; uiux_rag_chunks?: number }
 export interface Run { id: number; status: string; progress: number; mode: "ask" | "act" }
 export interface Report { source?: "live"|"local-demo"; study_id: number; ask_run_id: number | null; act_run_id: number | null; results: Result[]; engine?: "rule"|"llm"|null; meta?: RunMeta | null; heuristic?: Heuristic | null; prescriptions?: RagPrescription[] }
 export interface AuthUser { id: number; email: string }
@@ -29,7 +29,10 @@ export async function prepareStudy(study: Study, onCreated: (id: number) => void
   const id = study.serverId || (await request<{ id: number }>("/studies", { name: study.name })).id;
   onCreated(id);
   await request(`/studies/${id}/name`, {name:study.product.name||study.name});
-  await request(`/studies/${id}/product`, { description: `${study.product.name}\n${study.product.description}`, features: study.product.features, price: study.product.price });
+  // The prepared local run had no extra product prompt. Don't add an inferred page title.
+  const preset = import.meta.env.VITE_MARKETLOG17 === '1' && study.workflow?.scope.product_id?.startsWith('m17-');
+  const team = study.workflow?.source.team_setup && !study.product.description.trim();
+  if (!preset && !team) await request(`/studies/${id}/product`, { description: `${study.product.name}\n${study.product.description}`, features: study.product.features, price: study.product.price });
   if (study.workflow?.source.kind === 'web' || study.workflow?.source.kind === 'html') {
     await saveWorkflow(id, scopeWithNote(study));
   } else {
@@ -40,12 +43,13 @@ export async function prepareStudy(study: Study, onCreated: (id: number) => void
   return id;
 }
 export const generatePanel = (id: number, study: Study) => request<Persona[]>(`/studies/${id}/panel/generate`, { conditions: { preset: study.conditions.preset, age: study.conditions.age, ...(study.conditions.price.length ? { price: study.conditions.price } : {}) }, n: study.count, seed: study.seed });
-export const startRun = (id: number, mode: "ask" | "act") => request<Run>(`/studies/${id}/runs`, { mode });
+export const startRun = (id: number, mode: "ask" | "act", local=false) => request<Run>(`/studies/${id}/runs`, { mode, ...(local?{confirm_local_marketlog:true}:{}) });
 export const getRun = (id: number, signal?: AbortSignal) => request<Run>(`/runs/${id}/status`, undefined, signal);
 export const getReport = (id: number) => request<Report>(`/studies/${id}/report`);
 export const getRunReport = (id: number) => request<Report>(`/runs/${id}/report`);
 export const importFigma = (id: number, url: string) => request<{screens:Study["screens"]; warnings:string[]}>(`/studies/${id}/prototype`, { url });
-export interface StudyListEntry { id:number;name:string;status:string;root_study_id?:number;revision?:number;product_id?:string;test_title?:string;round_note?:string;workspace?:WorkspaceState }
+export interface StudyListEntry { saved_sample?:string;id:number;name:string;status:string;root_study_id?:number;revision?:number;product_id?:string;test_title?:string;round_note?:string;workspace?:WorkspaceState }
+export const registerMarketLog=()=>request<StudyListEntry>('/studies/samples/marketlog',{});
 export const listStudies=(includeHidden=false)=>request<StudyListEntry[]>(includeHidden?'/studies?include_hidden=true':'/studies');
 export type ManagementAction='rename'|'duplicate'|'archive'|'unarchive'|'trash'|'restore'|'delete';
 export interface ManagementResult {root_study_id:number;affected_study_ids:number[];workspace:WorkspaceState;deleted:boolean;duplicate_id?:number|null}
@@ -80,7 +84,7 @@ export interface PersonaPromptPreview {
 }
 export const getPersonaPrompt = (studyId:number, personaId:number) => request<PersonaPromptPreview>(`/studies/${studyId}/personas/${personaId}/prompt`);
 
-export interface InterviewMessage {id:number;question:string;answer:string;mode:'records'|'llm';evidence:{log_id:number;screen_id:string;screen_label:string;quote?:string|null}[];created_at:string}
+export interface InterviewMessage {id:number;question:string;answer:string;mode:'records'|'llm';evidence:{log_id:number;screen_id:string;screen_label:string;turn?:number;quote?:string|null}[];created_at:string}
 export const getInterview=(runId:number,personaId:number)=>request<{messages:InterviewMessage[];llm_allowed:boolean;source:string}>(`/runs/${runId}/personas/${personaId}/interview`);
 export const askInterview=(runId:number,personaId:number,question:string,mode:'records'|'llm'='records')=>request<InterviewMessage>(`/runs/${runId}/personas/${personaId}/interview`,{question,mode});
 export const createLocalDemo=()=>request<{study_id:number;run_id:number;source:'local-demo'}>('/local/demo',{});
@@ -121,8 +125,8 @@ export const selectAudience=(id:number,audience:AudienceDefinition)=>request<Per
 export interface ExplorationUpdate {job:import('../studio/model').ExplorationJob|null;source:Pick<import('../studio/model').WorkflowSource,'site_map'|'preflight'>|null}
 export const getExploration=(id:number,version=-1)=>request<ExplorationUpdate>(`/studies/${id}/exploration?after_version=${version}`);
 export type ExplorationAction='begin'|'start'|'pause'|'resume';
-export const reviewFeatures=(id:number,job_id:string,version:number,message:string,selected?:string[])=>
-  request<Workflow>(`/studies/${id}/exploration/features`,{job_id,version,message,selected});
+export const reviewFeatures=(id:number,job_id:string,version:number,message:string,selected?:string[],confirmLocal=false)=>
+  request<Workflow>(`/studies/${id}/exploration/features`,{job_id,version,message,selected,...(confirmLocal?{confirm_local_features:true}:{})});
 export const controlExploration=(id:number,action:ExplorationAction,job_id?:string)=>request<ExplorationUpdate>(`/studies/${id}/exploration`,{action,job_id});
 
 export const recaptureSource=(id:number)=>request<Workflow & {screens:Study['screens']}>(`/studies/${id}/sources/recapture`,{});

@@ -43,6 +43,20 @@ async def test_collects_real_images_and_links_without_clicking_or_models(monkeyp
     assert all("127.0.0.1" not in p["url"] for p in result["pages"])
 
 
+async def test_seller_capture_waits_for_menu_and_replaces_stale_preview(monkeypatch):
+    monkeypatch.setattr(snapshots.marketlog_features, "seller", lambda source: True)
+    data = source(0)
+    data["inspection"] = {"capture_ready": True}
+    data["preview"] = "stale"
+    html = """<meta charset="utf-8"><body>마켓로그를 불러오는 중
+    <script>setTimeout(() => { document.body.innerHTML =
+      '<button>사장님 등록 상품</button>' }, 900)</script>"""
+    data["files"][0]["data"] = base64.b64encode(html.encode()).decode()
+    (page,) = (await snapshots.collect(data))["pages"]
+    assert page["feature_controls"] == ["사장님 등록 상품"]
+    assert page["image"].startswith("data:image/jpeg;base64,")
+
+
 async def test_parallel_pages_stay_bounded_and_do_not_duplicate_completed_captures(monkeypatch):
     original = browser.open_page
     active = 0
@@ -301,6 +315,55 @@ async def test_sandbox_single_page_app_collects_one_screen_per_menu_button(monke
     assert result["clicks"] == 3 and "로그아웃" not in labels
     assert all(p["image"] for p in result["pages"])
     assert any(e["label"] == "지도" for e in result["edges"])
+
+
+@pytest.mark.parametrize("fails,expected", [(2, "captured"), (3, "failed")])
+async def test_seller_retries_menu_twice_without_assuming_entry(monkeypatch, fails, expected):
+    server, url = _spa_server(nested_panels=True)
+    monkeypatch.setattr(browser.settings, "sandbox_origins", url)
+    original = snapshots.marketlog_features.wait_for_menu
+    attempts = 0
+
+    async def wait_for_menu(page, *, account=False, home=False):
+        nonlocal attempts
+        if account:
+            attempts += 1
+            if attempts <= fails:
+                raise TimeoutError("menu not ready")
+        await original(page, account=account, home=home)
+
+    monkeypatch.setattr(snapshots.marketlog_features, "wait_for_menu", wait_for_menu)
+    data = {
+        "kind": "web",
+        "title": "마켓로그",
+        "url": url + "/?role=merchant",
+        "inspection": {"authenticated": True},
+    }
+    try:
+        result = await snapshots.collect(data, max_pages=2, timeout=40)
+    finally:
+        server.shutdown()
+    action = next(a for a in result["actions"] if a["label"] == "내 정보")
+    assert attempts == 3
+    assert action["retries"] == 2 and action["status"] == expected
+    assert any(p.get("label") == "내 정보" for p in result["pages"]) == (expected == "captured")
+    assert server.write_requests == []
+
+
+async def test_only_empty_seller_notifications_stop_background_discovery():
+    check = snapshots.marketlog_features.empty_notifications
+    async with browser.open_page(source(0)) as (page, _, _):
+        await page.set_content(
+            "<button>수정하기</button><section><div><h3>notifications 실시간 전통시장 알림</h3>"
+            "</div><div id='message'>아직 새로운 알림이 없습니다.</div></section>"
+        )
+        assert await check(page, ["아이콘 버튼"])
+        assert not await check(page, ["내 정보"])
+        await page.locator("section").evaluate("el => el.hidden = true")
+        assert not await check(page, ["아이콘 버튼"])
+        await page.locator("section").evaluate("el => el.hidden = false")
+        await page.locator("#message").evaluate("el => el.textContent = '새 알림'")
+        assert not await check(page, ["아이콘 버튼"])
 
 
 async def test_feature_recheck_opens_the_requested_menu_first(monkeypatch):

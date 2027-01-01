@@ -147,3 +147,26 @@ def test_navigation_recall_resolves_only_a_current_visible_menu():
     m.view(view, 4)
     hidden = dict(view, elements=[dict(button, in_view=False)])
     assert "navigation_notice" not in m.view(hidden, 5)["journey_memory"]
+
+
+async def test_busy_signup_button_settles_before_observation():
+    source = pages("<button disabled>가입 처리 중...</button><button>돌아가기</button>")
+    async with browser.open_page(source, "mobile") as (page, _, _):
+        await page.evaluate("""() => {setTimeout(() => {
+           document.body.innerHTML='<button>가입 완료</button><button disabled>비활성</button>';
+        }, 900)}""")
+        await browser.settle(page)
+        assert await page.get_by_text("가입 완료").is_visible()
+
+
+async def test_example_store_name_is_not_shared_between_sellers(monkeypatch):
+    monkeypatch.setattr(browser, "is_authorized_test_source", lambda _: True)
+    source = pages('<div><label>상호명</label><input type="text" placeholder="예: ABC"></div>')
+    async with browser.open_page(source, "mobile") as (page, _, _):
+        screen, _ = await browser.observe(page, read_messages=True)
+    key = browser.signup_field(screen["elements"][0])
+    assert key == "shop_name"
+    scope = {"scenario": "판매자 회원가입 후 상품 등록"}
+    assert browser.signup_inputs(source, scope)[key] != browser.signup_inputs(source, scope)[key]
+    assert key not in browser.signup_inputs(source, dict(scope, focus="상호명은 가나다로 등록"))
+    assert browser.signup_field({"type": "text", "text": "상품명"}) is None

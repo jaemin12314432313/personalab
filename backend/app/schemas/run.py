@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict
 
 class RunCreate(BaseModel):
     mode: Literal["ask", "act"]
+    confirm_local_marketlog: bool = False
 
 
 class RunOut(BaseModel):

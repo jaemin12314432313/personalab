@@ -63,7 +63,7 @@ const LANES = [
 const KIND = { rep: '반복 관찰', new: '새로 관찰', gone: '이번엔 관찰 안 됨' };
 type Tab = 'overview' | 'board' | 'rounds' | 'cal';
 const TAB_NAME: Record<Tab, string> = { overview: '개요', board: '보드', rounds: '회차', cal: '캘린더' };
-const SETUP_STEPS = ['화면 연결', '화면 확인', '대상 사용자', '참여 구성', '탐색 범위', '실행'];
+const SETUP_STEPS = ['화면 연결', '기능 확인', '대상 사용자', '참여 구성', '탐색 설정', '최종 확인'];
 const I = {
   cmt: '<path d="M5 6h14v10H9l-4 3z"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -352,7 +352,6 @@ function detail(entry: WorkspaceEntry, entries: WorkspaceEntry[], calendar?: Cal
     </header>
     <div class="ws-project-tabs" role="tablist" aria-label="프로젝트 보기">${projectTabs.map(t=>`<button type="button" role="tab" id="ws-project-tab-${t}" data-ws-tab="${t}" aria-selected="${t===tab}" aria-controls="ws-project-tabpanel" tabindex="${t===tab?0:-1}">${TAB_NAME[t]}</button>`).join('')}</div>
     <div id="ws-project-tabpanel" role="tabpanel" aria-labelledby="ws-project-tab-${tab}">${body}</div>
-    ${tab==='overview' ? '<p class="ws-dt-note">얼굴은 AI 대표 이미지이며 여러 프로필에 재사용될 수 있어요. AI 페르소나의 탐색 기록이며 실제 사용자 조사가 아닙니다.</p>' : ''}
   </section>`;
 }
 
@@ -372,7 +371,6 @@ export function workspaceTable(entries: WorkspaceEntry[], query: string, sort: s
   const rows = visible.map(entry => {
     const { menu } = parts(entry);
     const creator = entry.manageable && owner ? owner : '—';
-    if (entry.key === 'web-ui-sample') return `<div class="ws-list-row" role="row"><div class="ws-list-name" role="cell"><button type="button" data-open-web-sample><span class="ws-list-icon" aria-hidden="true">W</span><span>${escape(entry.name)} <small>· UI 예시</small></span></button></div><span role="cell">${entry.personas ?? '—'}</span><span role="cell">—</span><span role="cell">—</span><span role="cell"><button type="button" class="ws-list-result" data-open-web-sample data-web-interview>바로 가기</button></span><span role="cell"><button type="button" class="ws-list-result" data-open-web-sample data-web-result>결과 보기</button></span><span></span></div>`;
     const canOpenResult = !entry.trashed && !entry.key?.startsWith('demo:') && (entry.state === 'done' || (entry.state === 'failed' && Boolean(entry.records))) && Boolean(entry.local || entry.server);
     const openResult = entry.local ? `data-open-local="${escape(entry.local)}"` : `data-open-server="${entry.server}"`;
     const result = canOpenResult ? `<button type="button" class="ws-list-result" ${openResult} data-then-hash="report">결과 보기</button>` : '<span class="ws-list-no-result">—</span>';

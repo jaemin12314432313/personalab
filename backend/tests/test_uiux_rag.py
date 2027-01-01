@@ -15,8 +15,11 @@ def test_rag_corpus_contains_all_four_korean_design_authorities():
     assert stats["ready"] is True
     assert stats["total_chunks"] >= 2000
     sources = stats["sources"]
-    assert set(sources.keys()) == {"krds", "toss", "daangn_seed", "line_lds"}
-    assert all(sources[k]["chunks"] >= 200 for k in sources)
+    for k in ("krds", "toss", "daangn_seed", "line_lds"):
+        assert sources[k]["chunks"] >= 200
+    for k in ("microsoft_hax", "google_pair", "nngroup"):
+        assert sources[k]["chunks"] >= 1
+    assert sum(s["chunks"] for s in sources.values()) == stats["total_chunks"]
 
 
 def test_retrieval_prioritizes_design_material_and_keeps_citations():

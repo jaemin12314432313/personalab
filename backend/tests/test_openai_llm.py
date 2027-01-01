@@ -42,6 +42,15 @@ def success(value):
     )
 
 
+def test_default_openai_sol_without_run_context(transport, monkeypatch):
+    calls, responses = transport
+    monkeypatch.setattr(llm.settings, "llm_model", "")
+    responses.append(success({"ok": True}))
+    llm.call_llm("features", ["menu"], {"type": "object", "properties": {}})
+    body = json.loads(calls[0].content)
+    assert body["model"] == "gpt-6.2-sol" and body["reasoning"]["effort"] == "low"
+
+
 def test_openai_sends_strict_server_only_payload(transport):
     calls, responses = transport
     responses.append(success({"ok": True}))
@@ -57,6 +66,30 @@ def test_openai_sends_strict_server_only_payload(transport):
     assert body["max_output_tokens"] == llm.settings.llm_max_output_tokens
     assert body["reasoning"] == {"effort": "none"}
     assert "test-secret-not-real" not in calls[0].content.decode()
+
+
+def test_sol_lite_request_and_budget_are_local_to_one_run(transport, monkeypatch):
+    calls, responses = transport
+    monkeypatch.setattr(llm.settings, "sol_lite_estimate_stop_usd", 0.00014)
+    responses.extend(success({"ok": True}) for _ in range(3))
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
+    with llm.run_usage() as sink:
+        sink.sol_lite = True
+        for limit in (1500, 4000):
+            llm.call_llm("rules", ["screen"], schema, max_output_tokens=limit)
+        assert sink.snapshot()["estimated_usd"] == 0.00014
+        with pytest.raises(llm.FatalLLMError, match="추정 비용"):
+            llm.call_llm("rules", ["screen"], schema)
+    assert len(calls) == 2
+    for req, limit in zip(calls, [1800, 4000], strict=True):
+        body = json.loads(req.content)
+        assert body["model"] == "gpt-6.2-sol"
+        assert body["reasoning"] == {"effort": "low"}
+        assert body["max_output_tokens"] == limit
+        assert body["store"] is False
+        assert req.extensions["timeout"]["read"] == 75
+    llm.call_llm("rules", ["interview"], schema)
+    assert json.loads(calls[-1].content)["model"] == "gpt-5.4-mini"
 
 
 def incomplete(reason):
@@ -188,3 +221,53 @@ def test_reasoning_only_when_requested(transport):
         deliberate=True,
     )
     assert json.loads(calls[0].content)["reasoning"] == {"effort": "low"}
+
+
+def test_only_structured_final_message_is_parsed(transport):
+    calls, responses = transport
+    body = success({"ok": True}).json()
+    body["output"][0]["phase"] = "final_answer"
+    body["output"].insert(
+        0,
+        {
+            "type": "message",
+            "phase": "commentary",
+            "content": [{"type": "output_text", "text": "intermediate"}],
+        },
+    )
+    responses.append(httpx.Response(200, json=body))
+    assert llm.call_llm("rules", ["persona"], {"type": "object"}) == {"ok": True}
+    assert len(calls) == 1
+
+
+def test_invalid_action_json_reprompts_without_executing_or_disclosing_it(transport):
+    calls, responses = transport
+    bad = success({}).json()
+    bad["output"][0]["content"][0]["text"] = "private and incomplete"
+    responses.extend([httpx.Response(200, json=bad), success({"action": "scroll"})])
+    checked = []
+    result = llm.call_llm(
+        "rules",
+        ["persona"],
+        {"type": "object", "properties": {"action": {"type": "string"}}},
+        checked.append,
+        feedback_on_retry=True,
+    )
+    assert result == {"action": "scroll"} and checked == [result]
+    assert len(calls) == 2 and b"private" not in calls[1].content
+    assert json.loads(calls[1].content)["reasoning"]["effort"] == "low"
+
+
+def test_service_unavailable_respects_wait_and_retry_limit(transport, monkeypatch):
+    calls, responses = transport
+    sleeps = []
+    monkeypatch.setattr(llm.time, "sleep", sleeps.append)
+    responses.extend(
+        [
+            httpx.Response(503, json={}),
+            httpx.Response(503, headers={"Retry-After": "17"}, json={}),
+            success({"ok": True}),
+        ]
+    )
+    assert llm.call_llm("rules", ["screen"], {"type": "object"}) == {"ok": True}
+    assert sleeps == [4, 17] and len(calls) == 3

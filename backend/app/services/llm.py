@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from copy import deepcopy
 from functools import cache
 
@@ -24,6 +25,14 @@ from app.core.config import (
     OPENAI_RETRY_WAIT_SEC,
     OPENAI_TRUNCATION_RETRY_TOKENS,
     PERSONA_TRANSMISSION_BLOCKED,
+    SOL_CACHED,
+    SOL_INPUT,
+    SOL_LITE_MODEL,
+    SOL_LITE_OUTPUT_FLOOR,
+    SOL_LITE_REASONING,
+    SOL_LITE_TIMEOUT,
+    SOL_OUTPUT,
+    SOL_WRITE,
     settings,
 )
 
@@ -37,15 +46,40 @@ class UsageSink:
 
     def __init__(self):
         self._lock = threading.Lock()
+        self.sol_lite = False
+        self.local_approval = False
+        self.estimate_limit = settings.sol_lite_estimate_stop_usd
+        self._estimate_micro = 0.0
         self.calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
 
-    def add(self, input_tokens: int, output_tokens: int):
+    def add(self, input_tokens: int, output_tokens: int, *, estimate_micro: float = 0):
         with self._lock:
             self.calls += 1
+            self._estimate_micro += estimate_micro
             self.input_tokens += int(input_tokens or 0)
             self.output_tokens += int(output_tokens or 0)
+
+    def check_budget(self):
+        with self._lock:
+            if self.sol_lite and self._estimate_micro >= self.estimate_limit * 1_000_000:
+                raise FatalLLMError("실행의 추정 비용 중단선에 도달해 추가 AI 요청을 중단했습니다.")
+
+    def record_openai(self, usage: dict):
+        inputs, outputs = usage.get("input_tokens") or 0, usage.get("output_tokens") or 0
+        estimate = 0.0
+        if self.sol_lite:
+            details = usage.get("input_tokens_details") or {}
+            cached = details.get("cached_tokens") or 0
+            write = details.get("cache_write_tokens") or 0
+            estimate = (
+                SOL_INPUT * max(0, inputs - cached - write)
+                + SOL_CACHED * cached
+                + SOL_WRITE * write
+                + SOL_OUTPUT * outputs
+            )
+        self.add(inputs, outputs, estimate_micro=estimate)
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -53,6 +87,11 @@ class UsageSink:
                 "calls": self.calls,
                 "input_tokens": self.input_tokens,
                 "output_tokens": self.output_tokens,
+                **(
+                    {"estimated_usd": round(self._estimate_micro / 1_000_000, 6)}
+                    if self.sol_lite
+                    else {}
+                ),
             }
 
 
@@ -66,12 +105,30 @@ def start_usage() -> UsageSink:
     return sink
 
 
+@contextmanager
+def run_usage():
+    """실행과 하위 작업에만 설정을 적용하고 같은 요청의 다음 작업에는 넘기지 않는다."""
+    sink = UsageSink()
+    token = _USAGE.set(sink)
+    try:
+        yield sink
+    finally:
+        _USAGE.reset(token)
+
+
+def sol_lite_active() -> bool:
+    sink = _USAGE.get()
+    return sink is not None and sink.sol_lite
+
+
 class LLMError(RuntimeError):
     """비밀정보를 포함하지 않는 실행 실패."""
 
 
 class RetryableLLMError(LLMError):
-    pass
+    def __init__(self, message: str, retry_after: str = ""):
+        super().__init__(message)
+        self.delay = int(retry_after) if retry_after.isdecimal() and len(retry_after) <= 4 else 0
 
 
 class InvalidBatch(LLMError):
@@ -87,7 +144,8 @@ class FatalLLMError(LLMError):
 
 
 def require_persona_transmission() -> None:
-    if not settings.allow_persona_transmission:
+    sink = _USAGE.get()
+    if not settings.allow_persona_transmission and not (sink and sink.local_approval):
         raise FatalLLMError(PERSONA_TRANSMISSION_BLOCKED)
 
 
@@ -145,7 +203,9 @@ def openai_text(
             user_content.append(part)
         else:
             raise LLMError("지원하지 않는 LLM 입력 형식입니다.")
-    model = settings.llm_model or OPENAI_DEFAULT_MODEL
+    sink = _USAGE.get()
+    lite = sol_lite_active()
+    model = SOL_LITE_MODEL if lite else settings.llm_model or OPENAI_DEFAULT_MODEL
     payload = {
         "model": model,
         "instructions": system,
@@ -161,10 +221,18 @@ def openai_text(
         "max_output_tokens": max_output_tokens or settings.llm_max_output_tokens,
         "store": False,
     }
-    if model.startswith("gpt-5.4") or model == "gpt-6-luna":
+    if model == SOL_LITE_MODEL:
+        payload["reasoning"] = {"effort": SOL_LITE_REASONING}
+        payload["max_output_tokens"] = max(max_output_tokens or 0, SOL_LITE_OUTPUT_FLOOR)
+        if lite:
+            sink.check_budget()
+    elif model.startswith("gpt-5.4") or model == "gpt-6-luna":
         payload["reasoning"] = {"effort": "low" if deliberate else "none"}
     response = get_openai_client().post(
-        "responses", json=payload, headers={"Authorization": "Bearer " + settings.llm_api_key}
+        "responses",
+        json=payload,
+        headers={"Authorization": "Bearer " + settings.llm_api_key},
+        **({"timeout": SOL_LITE_TIMEOUT} if model == SOL_LITE_MODEL else {}),
     )
     try:
         body = response.json()
@@ -178,9 +246,8 @@ def openai_text(
             usage.get("input_tokens", 0),
             usage.get("output_tokens", 0),
         )
-        sink = _USAGE.get()
         if sink is not None:
-            sink.add(usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+            sink.record_openai(usage)
     status = response.status_code
     if status >= 400:
         error = body.get("error", {}) if isinstance(body, dict) else {}
@@ -194,7 +261,10 @@ def openai_text(
                 f"OpenAI 키 또는 프로젝트의 모델 접근 권한을 확인해 주세요. (HTTP {status})"
             )
         if status == 429 or status >= 500:
-            raise RetryableLLMError(f"OpenAI 일시적 호출 제한 또는 서버 오류 (HTTP {status})")
+            raise RetryableLLMError(
+                f"OpenAI 일시적 호출 제한 또는 서버 오류 (HTTP {status})",
+                response.headers.get("retry-after", ""),
+            )
         raise LLMError(f"OpenAI 요청 형식 또는 모델 설정을 확인해 주세요. (HTTP {status})")
     if isinstance(body, dict) and body.get("status") == "incomplete":
         details = body.get("incomplete_details")
@@ -207,6 +277,7 @@ def openai_text(
     if not isinstance(body, dict) or body.get("status") != "completed":
         raise LLMError("OpenAI 응답이 완료되지 않았습니다. 출력 한도와 모델 상태를 확인해 주세요.")
     texts = []
+    final_texts = []
     for item in body.get("output", []):
         if item.get("type") != "message":
             continue
@@ -214,8 +285,12 @@ def openai_text(
             if content.get("type") == "refusal":
                 raise LLMError("모델이 이 요청에 응답하지 못했습니다.")
             if content.get("type") == "output_text":
-                texts.append(content.get("text", ""))
-    return "".join(texts)
+                # 명시적으로 구분된 중간 설명을 구조화된 최종 응답에 붙이지 않는다.
+                if item.get("phase") == "commentary":
+                    continue
+                parts = final_texts if item.get("phase") == "final_answer" else texts
+                parts.append(content.get("text", ""))
+    return "".join(final_texts or texts)
 
 
 def call_llm(
@@ -233,6 +308,7 @@ def call_llm(
     """max_output_tokens: 응답이 긴 호출(휴리스틱 평가 등)만 기본 한도보다 크게 줄 때 쓴다."""
     last_error = "사용할 수 있는 JSON 응답이 없습니다."
     last_validation_error = ""
+    default_limit = SOL_LITE_OUTPUT_FLOOR if sol_lite_active() else settings.llm_max_output_tokens
     output_limit = max_output_tokens
     attempts = 1 if last_attempt else settings.llm_max_retries
     for attempt in range(attempts):
@@ -275,17 +351,29 @@ def call_llm(
                 return out
             last_error = last_validation_error = problem
         except json.JSONDecodeError:
-            last_error = last_validation_error = "JSON 형식이 아닌 응답"
+            last_error = "JSON 형식이 아닌 응답"
+            last_validation_error = (
+                f"{attempt + 1}번째 응답을 읽을 수 없습니다. 설명이나 코드 블록 없이 "
+                "현재 화면에서 선택한 한 행동을 스키마에 맞는 JSON 객체 하나로만 답하세요"
+                if feedback_on_retry and "action" in schema.get("properties", {})
+                else last_error
+            )
+            if feedback_on_retry and settings.llm_provider == "openai":
+                deliberate = True
+                if max_output_tokens is None:
+                    output_limit = max(default_limit, OPENAI_TRUNCATION_RETRY_TOKENS)
         except TruncatedOutput as exc:
             # 같은 화면에서 다시 판단한다. 잘린 JSON으로 브라우저 동작을 실행하지 않는다.
             last_error = str(exc)
             last_validation_error = "설명을 짧게 줄이고 JSON을 끝까지 작성하세요"
             if max_output_tokens is None:
-                output_limit = max(settings.llm_max_output_tokens, OPENAI_TRUNCATION_RETRY_TOKENS)
+                output_limit = max(default_limit, OPENAI_TRUNCATION_RETRY_TOKENS)
         except RetryableLLMError as exc:
             last_error = str(exc)
             if attempt + 1 < attempts:
-                time.sleep(OPENAI_RETRY_WAIT_SEC * (attempt + 1))
+                # 일시적 장애에서 같은 화면을 즉시 재요청하지 않는다. 시도 횟수는 그대로 둔다.
+                wait = OPENAI_RETRY_WAIT_SEC * (2 if attempt == 0 else 6)
+                time.sleep(min(30, max(wait, exc.delay)))
         except httpx.RequestError:
             last_error = "OpenAI 연결 시간이 초과됐거나 연결할 수 없습니다."
             if attempt + 1 < attempts:

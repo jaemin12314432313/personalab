@@ -73,9 +73,17 @@ def test_audit_removes_only_existing_refs_then_recounts_people(monkeypatch):
     def check(system, content, schema, validate, **kwargs):
         assert "original_row" not in content[0] and "person_id" not in content[0]
         assert len(json.loads(content[0])) == 2
-        row = dict(keep=[1, 1], earlier="", pending=[], pending_reason="", assessment_ok=False)
-        answer = {"I1": row, "I2": dict(row, keep=[])}
+        reason = "대상이나 현상이 다름"
+        one = dict(number=1, reason=reason)
+        two = dict(number=2, reason=reason)
+        row = dict(
+            keep=[1], earlier="", pending=[], pending_reason="", assessment_ok=False, excluded=[two]
+        )
+        answer = {"I1": row, "I2": dict(row, keep=[], excluded=[one, two])}
         assert validate(answer) is None
+        assert validate({**answer, "I1": dict(row, keep=[1, 1])})
+        assert validate({**answer, "I2": dict(row, keep=[])})
+        assert validate({**answer, "I1": dict(row, excluded=[dict(two, reason="기타")])})
         assert validate({"I1": row})
         assert validate({**answer, "I2": dict(row, keep=[3])})
         assert validate({**answer, "I1": dict(row, earlier="I2")})
@@ -87,6 +95,10 @@ def test_audit_removes_only_existing_refs_then_recounts_people(monkeypatch):
     assert issue.affected == len(issue.evidence) == 1
     assert issue.exposed == 2 and issue.priority == "개선 권장"
     assert review.audit_counts["excluded"] == 1
+    assert review.audit_counts["eligible_observations"] == 4
+    assert review.audit_counts["confirmed_observations"] == 1
+    assert review.audit_counts["omitted_observations"] == 3
+    assert set(review.audit_omissions.values()) == {"대상이나 현상이 다름"}
 
 
 def test_merge_cannot_move_evidence_across_pages():

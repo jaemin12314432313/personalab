@@ -8,7 +8,6 @@ import * as api from '../api/studio';
 import type {AudienceDefinition, AudienceFilters, Study} from '../studio/model';
 import './audience.css';
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const profileName=({age,job_group}:api.LibraryPersona['attributes']['profile'])=>[Number.isFinite(age)?`${age}세`:'',job_group||'사용자'].filter(Boolean).join(' · ');
 export const emptyAudience=():AudienceDefinition=>({description:'',context:'',filters:{query:'',age_min:null,age_max:null,jobs:[],regions:[],digital:[]},entry_ids:[]});
 const PAGE_SIZE=4, REVIEW_SIZE=6, RESTORE_BATCH=4, TRAIT_PAGE_SIZE=100;
 
@@ -60,14 +59,14 @@ export function mountAudienceBuilder(host:HTMLElement,options:{get:()=>Study;key
   const a=audience,f=a.filters;
   host.innerHTML=`<p id="audienceError" class="ab-error" role="alert" tabindex="-1" ${error?'':'hidden'}>${esc(error)}</p><div class="ab-layout">
    <section class="ab-definition" id="audienceDefinition" tabindex="-1" aria-label="대상 사용자와 사용 상황"><div class="ab-description-fields">
-    <label class="label" for="audienceDescription">대상 사용자 <span class="ab-required">필수</span><textarea class="textarea" id="audienceDescription" required maxlength="1000" rows="3" placeholder="예: 매장 운영을 직접 맡는 자영업자">${esc(a.description)}</textarea></label>
-    <label class="label" for="audienceContext">사용 상황 <span>선택</span><textarea class="textarea" id="audienceContext" maxlength="1000" rows="3" placeholder="예: 주로 매장에서 휴대폰으로 업무 정보를 확인해요">${esc(a.context)}</textarea></label>
+    <label class="label" for="audienceDescription">대상 사용자 <span class="ab-required">필수</span><small data-length="audienceDescription">${a.description.length} / 1000</small><textarea class="textarea" id="audienceDescription" required maxlength="1000" rows="3" placeholder="예: 매장 운영을 직접 맡는 자영업자">${esc(a.description)}</textarea></label>
+    <label class="label" for="audienceContext">사용 상황 <span>선택</span><small data-length="audienceContext">${a.context.length} / 1000</small><textarea class="textarea" id="audienceContext" maxlength="1000" rows="3" placeholder="예: 주로 매장에서 휴대폰으로 업무 정보를 확인해요">${esc(a.context)}</textarea></label>
     </div>
    </section>
    <div class="ab-persona-browser">
-    <section class="ab-compose"><div class="ab-compose-heading"><h2>참여 조건과 인원</h2><span class="ab-source-label">AI 페르소나</span></div>
+    <section class="ab-compose"><div class="ab-compose-heading"><h2>참여 조건</h2><span class="ab-source-label">AI 페르소나</span></div>
      <fieldset class="ab-conditions"><legend class="sr-only">참여 조건과 인원</legend><p id="audienceCriteriaState" class="ab-criteria-state"></p>
-      <div class="ab-condition-basics"><div class="ab-age"><label for="audienceAgeMin">나이<input class="input" type="number" min="0" max="120" id="audienceAgeMin" value="${f.age_min??''}" placeholder="최소"></label><span>—</span><label for="audienceAgeMax"><span class="sr-only">최대 나이</span><input class="input" type="number" min="0" max="120" id="audienceAgeMax" value="${f.age_max??''}" placeholder="최대"></label></div><label class="ab-count-field" for="audienceCount">참여 인원<div><input class="input" id="audienceCount" type="number" min="1" max="${facets?.max_selection||100}" value="${desiredCount}"><span>명</span></div></label></div>
+      <div class="ab-condition-basics"><div class="ab-age"><label for="audienceAgeMin">나이<input class="input" type="number" min="0" max="120" id="audienceAgeMin" value="${f.age_min??''}" placeholder="최소"></label><span>—</span><label for="audienceAgeMax"><span class="sr-only">최대 나이</span><input class="input" type="number" min="0" max="120" id="audienceAgeMax" value="${f.age_max??''}" placeholder="최대"></label></div><div class="ab-count-field"><label for="audienceCount">참여 인원</label><div><button type="button" data-count-step="-1" aria-label="참여 인원 줄이기">−</button><input class="input" id="audienceCount" type="number" min="1" max="${facets?.max_selection||100}" value="${desiredCount}"><button type="button" data-count-step="1" aria-label="참여 인원 늘리기">+</button></div></div></div>
       <div class="ab-condition-facets">${chips('jobs','직무·생활',facets?.jobs||[])}${chips('regions','거주 지역',facets?.regions||[])}</div>
       <details class="ab-advanced-filters" id="audienceAdvancedFilters" ${advancedOpen?'open':''}>
        <summary class="ab-disclosure">상세 조건</summary>
@@ -82,7 +81,7 @@ export function mountAudienceBuilder(host:HTMLElement,options:{get:()=>Study;key
     <div class="ab-results-column"><section class="ab-review" id="audienceCandidatesSection" tabindex="-1">
       <div class="ab-results-heading">
         <div>
-          <h2>이번 테스트의 참여 구성</h2>
+
           <p class="ab-participant-summary">AI 페르소나 <strong><span id="audienceSelectedCount">${selected.size}</span>명</strong><span id="audienceComposition"></span></p>
         </div>
         <p id="audienceConditionsChanged" role="status"></p>
@@ -116,13 +115,13 @@ export function mountAudienceBuilder(host:HTMLElement,options:{get:()=>Study;key
   const ids=[...selected];
   // 선택이 없을 땐 목록의 시작 안내를 펼친다.
   const roster=host.querySelector<HTMLDetailsElement>('#audienceRoster');
-  if(roster){roster.classList.toggle('is-empty',!ids.length);if(!ids.length)roster.open=true;host.querySelector('#audienceRosterSummary')!.textContent=`참여자 ${ids.length}명 전체 목록 보기`;}
-  host.querySelector('#audienceSelectedList')!.innerHTML=ids.length?ids.slice(0,reviewLimit).map(id=>{
+  if(roster){roster.classList.toggle('is-empty',!ids.length);if(!ids.length)roster.open=true;host.querySelector('#audienceRosterSummary')!.textContent=`참여자 명단`;}
+  host.querySelector('#audienceSelectedList')!.innerHTML=ids.length?ids.slice(0,ids.length<=12?ids.length:reviewLimit).map(id=>{
    const p=known.get(id),a=p?displayAttributes(p.attributes):undefined;
-   const name=a?profileName(a.profile):'선택한 프로필을 확인하고 있어요.';
-   const location=[a?.profile.sex,a?.profile.region].filter(Boolean).join(' · ');
-   return `<article class="ab-review-person ab-selected-person"><div class="ab-review-profile">${a?portraitMarkup(a,'ab-portrait',selectedPortraits.get(id)):'<span class="ab-initial">AI</span>'}<div><strong>${esc(name)}</strong><small>${esc(location)}</small></div></div><div class="ab-review-controls"><button type="button" data-audience-replace="${id}" ${locked()?'disabled':''}>다른 사람으로 교체</button></div>${a?profileDetails(a,id,name,openProfiles.has(id)):''}</article>`;
-  }).join('')+(ids.length>reviewLimit?`<button class="btn ab-review-more" data-audience-action="review-more" type="button">나머지 ${ids.length-reviewLimit}명 더 보기 ↓</button>`:''):'<div class="ab-empty ab-recommend-empty"><strong>어떤 시선이 모일지 확인해보세요.</strong><p>왼쪽에서 조건과 인원을 정한 뒤 추천받으세요.<br>확인 후 필요한 사람만 교체할 수 있어요.</p></div>';
+   const name=a?[p?.source_persona_id,a.profile.age+'세'].filter(Boolean).join('　'):'선택한 프로필을 확인하고 있어요.';
+   const location=[a?.profile.region,a?.profile.job_group].filter(Boolean).join(' · ');
+   return `<article class="ab-review-person ab-selected-person"><div class="ab-review-profile">${a?portraitMarkup(a,'ab-portrait',selectedPortraits.get(id)):'<span class="ab-initial">AI</span>'}<div><strong>${esc(name)}</strong><small>${esc(location)}</small></div></div><div class="ab-review-controls"><button type="button" data-audience-replace="${id}" ${locked()?'disabled':''}>교체</button></div>${a?profileDetails(a,id,name,openProfiles.has(id)):''}</article>`;
+  }).join('')+(ids.length>Math.max(12,reviewLimit)?`<button class="btn ab-review-more" data-audience-action="review-more" type="button">나머지 ${ids.length-reviewLimit}명 더 보기 ↓</button>`:''):'<div class="ab-empty ab-recommend-empty"><strong>어떤 시선이 모일지 확인해보세요.</strong><p>왼쪽에서 조건과 인원을 정한 뒤 추천받으세요.<br>확인 후 필요한 사람만 교체할 수 있어요.</p></div>';
   const f=audience.filters,conditions=[f.age_min!==null||f.age_max!==null?`${f.age_min??'최소'}–${f.age_max??'최대'}세`:'',...f.jobs,...f.regions,...f.digital.map(v=>`친숙도 ${v}`),...traitFilterSummary(f.traits),f.query?`단어: ${f.query}`:''].filter(Boolean);
   for(const field of ['jobs','regions'] as const){const label=host.querySelector(`[data-audience-selection="${field}"]`);if(label)label.textContent=facetValue(field);}
   host.querySelector('#audienceCriteriaState')!.textContent=conditions.length?conditions.join(' · '):'조건 제한 없음';
@@ -277,6 +276,12 @@ export function mountAudienceBuilder(host:HTMLElement,options:{get:()=>Study;key
      }
      return;
     }
+   if(b.dataset.countStep){
+     const count=host.querySelector<HTMLInputElement>('#audienceCount')!;
+     count.stepUp(Number(b.dataset.countStep));
+     count.dispatchEvent(new host.ownerDocument.defaultView!.Event('input',{bubbles:true}));
+     return;
+   }
    if(b.hasAttribute('data-trait-reset')){resetTraitFilter(b);return;}
    const action=b.dataset.audienceAction;if(!action)return;
    if(action==='auto'){await recommend();return;}
@@ -288,14 +293,37 @@ export function mountAudienceBuilder(host:HTMLElement,options:{get:()=>Study;key
   }catch(e){if(options.key()!==startedKey)return;error=e instanceof Error?e.message:'처리하지 못했어요.';render();}
  }
  const closeFilters=(except?:Element)=>host.querySelectorAll<HTMLDetailsElement>('.ab-filter-select[open]').forEach(d=>{if(d!==except)d.open=false;});
+ // Native dialog provides keyboard focus management. The inline details remain a fallback.
+ const showProfile=(event:Event)=>{
+  const target=(event.target as HTMLElement).closest<HTMLElement>('[data-audience-profile],.ab-review-profile');
+  const card=target?.closest<HTMLElement>('.ab-review-person');
+  if(!card)return;
+  const info=card.querySelector<HTMLElement>('.ab-profile-body');
+  const dialog=host.ownerDocument.createElement('dialog');
+  if(!info||!dialog.showModal)return;
+  event.preventDefault();
+  dialog.className='studio-profile';
+  dialog.setAttribute('aria-label','페르소나 특성');
+  dialog.innerHTML='<form method="dialog"><button aria-label="닫기">×</button></form>';
+  dialog.append(card.querySelector('.ab-review-profile')!.cloneNode(true),info.cloneNode(true));
+  host.append(dialog);
+  dialog.onclose=()=>dialog.remove();
+  dialog.onclick=e=>{if(e.target===dialog)dialog.close();};
+  dialog.showModal();
+ };
+ host.addEventListener('click',showProfile);
  const toggle=(event:Event)=>{const target=event.target as HTMLDetailsElement;if(target.matches?.('.ab-filter-select')&&target.open)closeFilters(target);};
  const outside=(event:Event)=>{if(!(event.target as Element)?.closest?.('.ab-filter-select'))closeFilters();};
  const filterKeys=(event:KeyboardEvent)=>{if(event.key==='Escape'){const open=host.querySelector<HTMLDetailsElement>('.ab-filter-select[open]');if(open){closeFilters();open.querySelector<HTMLElement>('summary')?.focus();event.stopPropagation();}}};
  host.addEventListener('click',click);host.addEventListener('toggle',toggle,true);host.addEventListener('keydown',filterKeys);host.ownerDocument.addEventListener('click',outside);
  const input=(event:Event)=>{
   if(locked()||saving||(loading&&!['audienceDescription','audienceContext'].includes((event.target as HTMLElement).id)))return;
+  const target=event.target as HTMLInputElement;
+  if(target.id==='audienceDescription'||target.id==='audienceContext'){
+   host.querySelector('[data-length="'+target.id+'"]')!.textContent=target.value.length+' / '+target.maxLength;
+  }
   pendingShortfall=undefined;persist(event.target);renderSelection();renderShortfall();
  };host.addEventListener('input',input);
  const disposePointers=mountTraitRangePointers(host);
- return {sync,isDirty,save,showPage,validateDescription,state:()=>({selected:selected.size,description:audience.description.trim(),dirty:isDirty(),loading,saving}),refresh:()=>{key='';sync();},dispose:()=>{generation++;key='';disposePointers();host.removeEventListener('click',click);host.removeEventListener('input',input);host.removeEventListener('toggle',toggle,true);host.removeEventListener('keydown',filterKeys);host.ownerDocument.removeEventListener('click',outside);host.replaceChildren();}};
+ return {sync,isDirty,save,showPage,validateDescription,state:()=>({selected:selected.size,description:audience.description.trim(),dirty:isDirty(),loading,saving}),refresh:()=>{key='';sync();},dispose:()=>{generation++;key='';disposePointers();host.removeEventListener('click',click);host.removeEventListener('click',showProfile);host.removeEventListener('input',input);host.removeEventListener('toggle',toggle,true);host.removeEventListener('keydown',filterKeys);host.ownerDocument.removeEventListener('click',outside);host.replaceChildren();}};
 }

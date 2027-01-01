@@ -111,6 +111,24 @@ def test_observations_and_suggestions_must_add_information():
     assert not evidence_rules.copy_only(fix, ["AI 추천 설명"])
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        "추천을 처음 표시할 때 ‘오늘 특별 할인’을 넣지 말아 주세요.",
+        "‘오늘 특별 할인’은 확인된 뒤에만 표시해 주세요.",
+        "‘오늘 특별 할인’을 ‘할인 확인하기’로 바꿔 표시해 주세요.",
+    ],
+)
+def test_removal_replacement_and_conditional_display_are_not_copy(step):
+    existing = ["오늘 특별 할인"]
+    issue = Row(evidence=[Row(visible_notices=existing)])
+    fix = ReviewFix(change="추천 조건 조정", steps=[step], retest="다시 확인")
+    assert not evidence_rules.copy_only(fix, existing)
+    assert not review_audit.repeats_existing_notice(issue, fix)
+    fix.steps.append("‘오늘 특별 할인’을 표시해 주세요.")
+    assert evidence_rules.copy_only(fix, existing)
+
+
 def test_feature_requires_visible_control_at_action_time():
     screens = {
         "A": {"elements": [dict(text="photo_library\n사진 불러오기")]},
@@ -185,6 +203,11 @@ def test_no_claim_of_failed_registration_before_first_attempt():
     assert not evidence_rules.evidence_gap(claim, Row(), note)
     failed = Row(submitted_before=True, saved_before=False)
     assert evidence_rules.evidence_gap(claim, failed, note)
+    assert evidence_rules.evidence_gap(
+        Row(title="등록 완료와 0개 목록 혼동"),
+        failed,
+        "상품 등록 완료를 눌렀는데 상세 원산지 입력을 다시 요구했다.",
+    )
     assert not evidence_rules.evidence_gap(claim, Row(saved_before=True), note)
     assert not evidence_rules.evidence_gap(
         Row(title="원산지 오류 안내 부족"), failed, "안내가 헷갈렸다."

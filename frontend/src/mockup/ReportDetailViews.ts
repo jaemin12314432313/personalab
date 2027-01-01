@@ -1,5 +1,5 @@
 import type {Study,UXReview} from '../studio/model';
-import {controlLabel,screenInsights,type ControlStats} from './ElementAnalysis';
+import {activeRow,controlLabel,screenInsights,type ControlStats} from './ElementAnalysis';
 import {dropLabel,outcome,outcomeLabel} from './ReportModel';
 import {displayAttributes,portraitMarkup} from './DisplayPersona';
 import {audienceTraits} from './AudienceTraits';
@@ -7,9 +7,10 @@ import {personaId} from '../studio/model';
 import {analyzeGroups,analyzePaths,type Feedback} from './ReportAnalysis';
 import {controlName,groupLabel} from './ReviewScreens';
 import {observedBox,evidenceRect} from './ReportDashboard';
-import {esc,icon,heading,hint,meter,shortLabel,visitor,visitName} from './ReportDetailUI';
+import {esc,icon,heading,hint,meter,shortLabel,visitor,visitName,visibleIssue} from './ReportDetailUI';
 import {reactionSplit,reactions} from './ReviewReactions';
 import {linkedFindings} from './ReviewOverview';
+import {featureMatrix,taskResults} from './ReviewChecks';
 import './report-detail-views.css';
 
 const photo=(s:Study,id:number)=>{
@@ -21,94 +22,108 @@ const imageFor=(s:Study,f:Feedback,index:number)=>{
   return v.capture?.image||(!s.evidence?.length&&s.screens.find(x=>f.screens.byScreen.get(x.id)===v)?.image)||'';
 };
 type Control=ControlStats['data'][number];
-const elementName=(label:string)=>shortLabel(label.replace(/\s+클릭 시 미리보기$/,' · 미리보기'));
-const sample=(row?:Control)=>row?.action||row?.sample;
-function frame(s:Study,f:Feedback,index:number,rows:Control[],current:number){
+const elementName=(label:string)=>label==='info'?'정보 아이콘':shortLabel(label.replace(/\s+클릭 시 미리보기$/,' · 미리보기'));
+// Group by the exact recorded page. An issue can span several screens.
+export function pageFindings(r:UXReview,f:Feedback){
+  const issues=r.issues.map(issue=>visibleIssue(issue,r));
+  return f.screens.visits.map(v=>issues.flatMap((q,index)=>{
+    const refs=q.evidence.filter(e=>f.screens.byScreen.get(e.screen)===v&&v.analyzed.has(e.persona_id));
+    if(!refs.length)return [];
+    const affected=new Set(refs.map(e=>e.persona_id)).size;
+    return [{q,index,affected,turn:q.evidence.indexOf(refs[0])}];
+  }).sort((a,b)=>b.affected-a.affected||a.index-b.index));
+}
+type ScreenNote=Feedback['rows'][number];
+function selectedEvidence(s:Study,f:Feedback,row:Control|undefined,notes:ScreenNote[]){
+  if(!row)return {};
+  const matches=notes.filter(o=>controlLabel(o.element)===row.label);
+  const note=matches.find(o=>o.polarity==='issue'&&o.severity==='blocking')
+    ||matches.find(o=>o.polarity==='issue')||matches[0];
+  const event=note&&s.results.find(p=>p.id===note.id)?.act?.events.find(e=>e.turn===note.turn);
+  const exact=note&&event&&s.evidence?.find(shot=>shot.image&&shot.persona_id===note.id
+    &&shot.turn===note.turn-1&&shot.screen.id===event.screen&&f.screens.byScreen.get(event.screen)?.id===note.page);
+  return {note,shot:exact||row.action?.shot||row.sample?.shot};
+}
+function frame(s:Study,f:Feedback,index:number,rows:Control[],current:number,evidence:ReturnType<typeof selectedEvidence>){
   const v=f.screens.visits[index];
-  const shot=sample(rows[current])?.shot||v.capture;
+  const shot=evidence.shot||v.capture;
   const image=shot?.image||imageFor(s,f,index);
   if(!image)return '<div class="board">저장된 캡처 없음</div>';
   const vp=shot?.screen.viewport,ratio=vp?.width&&vp.height?vp.width/vp.height:0;
   const marks:string[]=[];
   // Only show labels found on this exact capture. Registration states may differ by turn.
   if(shot&&ratio){
-    const entries=rows.flatMap((row,i)=>{
-      const matches=shot.screen.elements.filter(x=>x.in_view!==false&&controlLabel(x.text)===row.label);
-      const text=matches.length===1?matches[0].text:'';
-      const box=observedBox(shot,text);
-      return box?[{i,text,y:(box.y+box.h/2)/box.v.height}]:[];
-    });
-    const selected=entries.find(x=>x.i===current);
-    const occupied:number[]=[];
-    for(const item of selected?[selected,...entries.filter(x=>x!==selected)]:entries){
-      if(occupied.some(pos=>Math.abs(pos-item.y)<(ratio>1?.11:.064)))continue;
-      occupied.push(item.y);
-      marks.push(`<i class="marker ${item.i===current?'chosen':''}" style="${evidenceRect(shot,item.text)}"><b>${item.i+1}</b></i>`);
+    const row=rows[current];
+    const matches=shot.screen.elements.filter(x=>x.in_view!==false&&row&&controlLabel(x.text)===row.label);
+    if(matches.length===1&&observedBox(shot,matches[0].text)){
+      marks.push(`<i class="marker chosen" style="${evidenceRect(shot,matches[0].text)}"><b>${current+1}</b></i>`);
     }
   }
+  const matched=shot&&image===shot.image&&s.results.some(p=>p.id===shot.persona_id&&p.act?.events.some(e=>e.screen===shot.screen.id&&e.turn===shot.turn+1));
+  const fallback=evidence.note&&(!shot||evidence.note.id!==shot.persona_id||evidence.note.turn!==shot.turn+1);
+  const provenance=matched?`<button type="button" class="shot-detail" data-rv-record="${shot.persona_id}" data-rv-record-turn="${shot.turn+1}">${fallback?'참고 화면 · ':''}${visitor(s,shot.persona_id)} · ${shot.turn+1}번째 행동 ${icon('right',14)}</button>`:'';
   return `<div class="board"><button type="button" data-ur-zoom class="screen-zoom" aria-label="전체 화면 확대">
-    <span class="expand">${icon('zoom')}</span><span class="rd-frame" style="--aspect:${ratio||.6}"><img alt="${visitName(f,v)}" src="${esc(image)}">${marks.join('')}</span></button></div>`;
+    <span class="expand">${icon('zoom')}</span><span class="rd-frame" style="--aspect:${ratio||.6}"><img alt="${visitName(f,v)}" src="${esc(image)}">${marks.join('')}</span></button>${provenance}</div>`;
 }
-// Exposure here means an in-view control on a saved frame, not eye tracking.
-function controlSignals(rows:Control[],selected:number){
-  const measures=[
-    {label:'불편 언급',score:(x:Control)=>x.friction.size},
-    {label:'반복 클릭',score:(x:Control)=>x.repeated},
-    {label:'노출 후 미사용',score:(x:Control)=>x.unused??0}
-  ];
-  const signals=measures.map(({label,score})=>{
-    const scores=rows.map(score),n=Math.max(...scores);
-    if(!n)return '';
-    const index=scores.reduce((best,v,i)=>v===n&&(best<0||rows[i].friction.size>rows[best].friction.size)?i:best,-1),ties=scores.filter(v=>v===n).length-1;
-    return `<button type="button" data-inspect-control="${index}" aria-pressed="${index===selected}">
-      <span>${label} <b>${n}명</b>${ties?` · 외 ${ties}개 동률`:''}</span>
-      <strong>${esc(elementName(rows[index].label))} ${icon('right',14)}</strong></button>`;
-  }).join('');
-  return signals?`<div class="signals" aria-label="항목별 인원이 가장 많은 요소">${signals}</div>`:'';
-}
-
-function controlFocus(row:Control,index:number){
-  const acted=row.seen.size-(row.unused??0);
+function controlFocus(row:Control,index:number,evidence:ReturnType<typeof selectedEvidence>,candidates:ReturnType<typeof pageFindings>[number]){
+  const {note}=evidence;
+  const linked=note?.polarity==='issue'&&candidates.flatMap(({q,index})=>{
+    const turn=q.evidence.findIndex(e=>e.persona_id===note.id&&e.turn===note.turn&&
+      (e.observation_index!=null?e.observation_index===note.index:e.note===note.note));
+    return turn<0?[]:[{index,turn}];
+  })[0];
   const usedWithIssue=[...row.friction].filter(id=>row.used.has(id)).length;
-  const pieces=[];
-  if(row.seen.size)pieces.push(`화면에 노출된 ${row.seen.size}명 중 <b>${acted}명 사용</b>`);
-  if(row.friction.size)pieces.push(`불편 언급 ${row.friction.size}명 중 <b>${usedWithIssue}명 사용</b> · ${row.friction.size-usedWithIssue}명 사용 기록 없음`);
-  return pieces.length?`<div class="control-focus"><b>${index+1}</b>${pieces.map(t=>`<span>${t}</span>`).join('')}</div>`:'';
+  const usage=row.seen.size?`노출 ${row.seen.size}명 중 ${row.seen.size-(row.unused??0)}명 사용`:`사용 ${row.used.size}명`;
+  const gap=row.friction.size-usedWithIssue;
+  const text=note?`<button type="button" class="control-comment" data-rv-record="${note.id}" data-rv-record-turn="${note.turn}">
+      <span>“${esc(note.note)}”</span><small>${esc(note.name)} · ${note.turn}번째 행동 ${icon('right',13)}</small></button>`:'';
+  return `<div class="control-focus">
+    <div class="focus-title"><b>${index+1}</b><strong title="${esc(row.label)}">${esc(elementName(row.label))}</strong>
+      ${note?`<em class="tone ${note.polarity==='good'?'good':'issue'}">${note.polarity==='good'?'긍정':'불편'} 언급 ${note.polarity==='good'?row.positive.size:row.friction.size}명</em>`:''}
+    </div>
+    ${text}
+    <div class="focus-counts"><span>${usage}${gap?` · 불편을 언급한 ${row.friction.size}명 중 ${gap}명 사용 기록 없음`:''}</span>
+      ${linked?`<button type="button" data-open-issue="${linked.index}" data-rd-turn="${linked.turn}">문제 상세 ${icon('right',14)}</button>`:''}</div>
+  </div>`;
 }
 
-function controlTable(rows:Control[],index:number,n:number,measured:boolean){
+function controlTable(rows:Control[],index:number,n:number,measured:boolean,all:boolean){
   const metric=(value:number,color:string)=>`<span class="metric">${meter(value,n,color)}<strong>${value}명</strong></span>`;
-  const other=rows.some(row=>row.other);
-  const number=(value:number,unit:string)=>`<span class="${value?'':'zero'}">${value}${unit}</span>`;
-  return `<div class="chart${other?' extra':''}"><div class="hd band"><span>화면 요소</span><span>사용 인원</span><span>클릭</span><span>입력</span>${other?'<span>기타</span>':''}<span>노출 후 미사용</span><span>반복 클릭</span><span>불편 언급</span></div>${rows.map((row,i)=>{
-    return `<button type="button" class="rd ${i===index?'hot':''}" data-control="${i}" aria-pressed="${i===index}">
+  const reaction=(value:number,color:string)=>measured?metric(value,color):'<span class="zero" title="관찰 기록 없음">—</span>';
+  const active=rows.filter(activeRow).length;
+  const toggle=active>0&&active<rows.length;
+  const full=all||!toggle||!activeRow(rows[index]);
+  return `<div class="sub element-heading"><h4>요소별 반응</h4>
+    ${toggle?`<div class="control-mode" role="group" aria-label="표시할 요소">
+      <button type="button" data-control-mode="active" aria-pressed="${!full}">사용·언급 ${active}개</button>
+      <button type="button" data-control-mode="all" aria-pressed="${full}">전체 ${rows.length}개</button></div>`:''}</div>
+    <div class="chart"><div class="hd band"><span>화면 요소</span><span title="직접 누르거나 입력한 인원">사용 인원</span><span title="사용 여부와 관계없이 긍정적으로 언급한 인원">긍정 언급</span><span title="사용 여부와 관계없이 불편을 언급한 인원">불편 언급</span></div>${rows.map((row,i)=>{
+    return `<button type="button" class="rd ${i===index?'hot':''}" data-control="${i}" ${!activeRow(row)?(full?'data-idle':'data-idle hidden'):''} aria-pressed="${i===index}">
       <span title="${esc(row.label)}"><b>${i+1}</b>${esc(elementName(row.label))}</span>
-      ${metric(row.used.size,'#5067ee')}${number(row.count,'회')}${number(row.inputs,'회')}${other?number(row.other,'회'):''}
-      ${row.unused==null?'<span class="zero">—</span>':number(row.unused,'명')}${number(row.repeated,'명')}${measured?metric(row.friction.size,'#f58555'):'<span>—</span>'}</button>`;
+      ${metric(row.used.size,'#5067ee')}${reaction(row.positive.size,'#14a58c')}${reaction(row.friction.size,'#f58555')}</button>`;
   }).join('')}</div>`;
 }
-function screenComparison(s:Study,r:UXReview,f:Feedback,index:number){
-  const {stats}=analyzePaths(s,f);
+function screenComparison(s:Study,f:Feedback,index:number,stats:ReturnType<typeof analyzePaths>['stats'],findings:ReturnType<typeof pageFindings>){
   const total=Math.max(s.personas.length,...stats.map(x=>x.v.visitors.size));
-  const scopes=r.issues.map(q=>f.screens.scope(q));
   const types=['불편만','둘 다','긍정만','언급 없음'];
   const errors=stats.some(x=>x.v.failures.size);
-  const value=(n:number|undefined,color:string)=>n==null?'—':
-    `<span class="comparison-value">${meter(n,total,color)}<b>${n}명</b></span>`;
   return `<section class="comparison">
-    <div class="sub"><h3>화면별 비교</h3><small>${stats.length}개 화면</small></div>
+    <div class="sub"><h3>화면별 비교</h3><div class="split-key">${types.map((type,i)=>`<span class="tone-label part-${i}">${type}</span>`).join('')}</div></div>
     <div class="comparison-scroll"><table aria-label="화면별 비교"><thead><tr>
-      <th>화면</th><th>방문</th><th>분석</th><th>평균 행동</th><th>반응 분포</th>${types.map((type,i)=>`<th><span class="tone-label part-${i}">${type}</span></th>`).join('')}<th>재방문</th><th>자발적 이탈</th><th>개선 후보</th>${errors?'<th>오류</th>':''}
+      <th>화면</th><th>방문</th><th>분석</th><th>평균 행동</th><th>반응 분포</th><th>재방문</th><th>자발적 이탈</th>${errors?'<th>오류</th>':''}<th>개선 후보</th><th class="top-finding">가장 많이 겪은 문제</th>
     </tr></thead><tbody>${stats.map(({v,i,label,actions,returns,drop})=>{
-      const split=reactionSplit(f,v),n=v.analyzed.size;
+      const split=reactionSplit(f,v),n=v.analyzed.size,lead=findings[i][0];
+      const distribution=split.map((count,k)=>count?`<i class="part-${k}" style="flex:${count}" title="${types[k]} ${count}명" aria-label="${types[k]} ${count}명">${count}</i>`:'').join('');
       return `<tr class="${i===index?'current':''}">
         <th scope="row"><button type="button" data-open-screen="${i}" aria-pressed="${i===index}">${esc(label)}${icon('right',15)}</button></th>
-        <td>${value(v.visitors.size,'#5067ee')}</td><td>${n}명</td><td>${n?(actions/n).toFixed(1)+'회':'—'}</td>
-        <td><div class="reaction-bar" aria-hidden="true">${split.map((count,k)=>count?`<i class="part-${k}" style="flex:${count}"></i>`:'').join('')}</div></td>
-        ${split.map(count=>`<td class="${count?'has-count':'no-count'}">${n?count+'명':'—'}</td>`).join('')}
-        <td>${returns.size}명</td><td class="${drop?'loss':''}">${drop}명</td><td>${scopes.filter(scope=>scope.screens.has(v)).length}건</td>${errors?`<td>${v.failures.size}명</td>`:''}</tr>`;
+        <td><span class="comparison-value">${meter(v.visitors.size,total,'#5067ee')}<b>${v.visitors.size}명</b></span></td>
+        <td>${n}명</td><td>${n?(actions/n).toFixed(1)+'회':'—'}</td>
+        <td>${n?`<div class="reaction-bar">${distribution}</div>`:'—'}</td>
+        <td>${returns.size}명</td><td class="${drop?'loss':''}">${drop}명</td>${errors?`<td>${v.failures.size}명</td>`:''}
+        <td>${findings[i].length}건</td>
+        <td class="top-finding">${lead?`<button type="button" data-open-issue="${lead.index}" data-rd-turn="${lead.turn}"><span>${esc(lead.q.title)}</span><b>${lead.affected}명</b>${icon('right',14)}</button>`:'—'}</td></tr>`;
     }).join('')}</tbody></table></div>
-    ${hint('한 화면에서 한 사람은 한 번만 세요. 긍정과 불편을 모두 언급하면 ‘둘 다’에 포함해요.')}
+    ${hint('반응 분포는 분석 인원 기준이에요. 한 화면에서 불편과 긍정을 모두 언급한 사람은 ‘둘 다’에만 포함해요.')}
   </section>`;
 }
 
@@ -213,7 +228,7 @@ function screenNotes(s:Study,notes:Feedback['rows'],rows:Control[],picked:number
   }).join('');
   const issues=notes.filter(o=>o.polarity==='issue').length;
   const more=notes.length>2;
-  return `<section class="screen-notes"><div class="sub lower"><h4>페르소나의 말 <em>${notes.length}건</em></h4>
+  return `<section class="screen-notes"><div class="sub lower"><h4>AI 페르소나의 관찰 <em>${notes.length}건</em></h4>
     ${more?`<button type="button" data-show-notes aria-expanded="false">전체 보기 ${icon('down',15)}</button>`:''}</div>
     <div class="quotes">${preview}</div>
     ${more?`<div class="note-browser" hidden>
@@ -225,34 +240,42 @@ function screenNotes(s:Study,notes:Feedback['rows'],rows:Control[],picked:number
     </div>`:''}</section>`;
 }
 
-export function screenDetail(s:Study,r:UXReview,f:Feedback,screen:number,control:number){
+export function screenDetail(s:Study,r:UXReview,f:Feedback,screen:number,control:number,all=false){
   const {visits,byScreen}=f.screens;
-  if(!visits.length)return heading('화면별 분석','')+hint('저장된 방문 화면이 없어요.');
-  const primary=r.issues.find(q=>q.priority==='우선 수정')||r.issues[0];
-  const first=primary?.evidence[0];
-  const index=visits[screen]?screen:Math.max(0,visits.findIndex(v=>v===byScreen.get(first?.screen)));
+  if(!visits.length)return heading('화면별 분석','')+hint('저장된 방문 화면이 없어요.')+taskResults(r);
+  const first=s.results.find(person=>person.act?.path.length)?.act?.path[0];
+  const start=first?byScreen.get(first):undefined;
+  const index=visits[screen]?screen:start?visits.indexOf(start):0;
   const insights=screenInsights(s,f);
   const {v,controls:stats,notes,examples}=insights.pages[index];
   const rows=stats.data;
   const peak=Math.max(...rows.map(x=>x.friction.size));
-  const picked=rows[control]?control:Math.max(0,rows.findIndex(x=>x.friction.size===peak));
+  const picked=rows[control]?control:Math.max(0,rows.findIndex(x=>peak?x.friction.size===peak:activeRow(x)));
+  const evidence=selectedEvidence(s,f,rows[picked],notes);
+  const screenStats=analyzePaths(s,f).stats;
+  const {drop}=screenStats[index];
+  const reactions=f.byPage.get(v.id);
   const links=visits.map((t,i)=>`<button type="button" data-screen="${i}" aria-pressed="${i===index}" class="${i===index?'selected':''}">${visitName(f,t)}</button>`).join('');
   const failure=v.failures.values().next().value;
-  const candidates=r.issues.filter(q=>f.screens.scope(q).screens.has(v));
+  const findings=pageFindings(r,f),candidates=findings[index];
   const failureKind=failure?.action.stage;
   const failureLabel=failureKind==='decision'?'AI 행동 선택 실패':failureKind==='policy'?'실행 범위 제한':failureKind==='control'?'브라우저 조작 실패':'실행 오류';
   const excluded=[stats.unlinked&&`행동 ${stats.unlinked}건`,stats.unmatched&&`관찰 ${stats.unmatched}건`].filter(Boolean);
-  return heading('화면별 분석','',links)+`<div class="split">${frame(s,f,index,rows,picked)}
+  return `<nav class="screen-nav headline" aria-label="화면 선택"><h2>화면별 분석</h2><div class="aside">${links}</div>
+  </nav>
+    <div class="split">${frame(s,f,index,rows,picked,evidence)}
     <article><div class="title"><h3>${visitName(f,v)}</h3><span>방문 <b>${v.visitors.size}명</b></span>
-    ${candidates.length?`<button type="button" data-ar-jump="related">개선 후보 <b>${candidates.length}건 ↓</b></button>`:''}</div>
+    <span class="screen-positive">긍정 언급 <b>${reactions?reactions.good+'명':'—'}</b></span>
+    <span class="screen-negative">불편 언급 <b>${reactions?reactions.friction+'명':'—'}</b></span>
+    ${reactions?.both?`<small>둘 다 ${reactions.both}명</small>`:''}
+    <span class="${drop?'screen-loss':''}">자발적 이탈 <b>${drop}명</b></span></div>
     ${failure?`<div class="screen-error">실행 오류 ${v.failures.size}명 · ${failureLabel} · ${esc(controlName(failure))} · ${esc(failure.action.error||'오류 내용 없음')}</div>`:''}
-    <div class="sub"><h4>요소별 행동</h4><small>분석 ${v.analyzed.size}명 기준</small></div>
-    ${rows.length?controlSignals(rows,picked)+controlTable(rows,picked,v.analyzed.size,stats.reactions)+controlFocus(rows[picked],picked):hint('이 화면에는 연결된 요소 기록이 없어요.')}
-    ${rows.length?hint('노출 후 미사용은 화면에 보였지만 조작하지 않은 인원, 반복 클릭은 두 번 이상 누른 인원이에요.'+(!stats.reactions?' —는 요소별 관찰 기록이 없다는 뜻이에요.':'')):''}
+    ${rows.length?controlFocus(rows[picked],picked,evidence,candidates)+controlTable(rows,picked,v.analyzed.size,stats.reactions,all):hint('이 화면에는 연결된 요소 기록이 없어요.')}
+    ${rows.length&&!stats.reactions?hint('—는 요소별 관찰 기록이 없다는 뜻이에요.'):''}
     ${excluded.length?`<p class="unlinked">요소와 연결되지 않은 ${excluded.join(' · ')}은 표에서 제외했어요.</p>`:''}
-    ${candidates.length?`<div class="related"><h4>연결된 문제</h4>${candidates.map(q=>`<button type="button" data-open-issue="${r.issues.indexOf(q)}"><span>${esc(q.title)}</span><small>${q.affected} / ${f.screens.scope(q).exposed}명</small>${icon('right',15)}</button>`).join('')}</div>`:''}
+    ${candidates.length?`<div class="related"><h4>연결된 문제</h4>${candidates.map(({q,index,affected,turn})=>`<button type="button" data-open-issue="${index}" data-rd-turn="${turn}"><span>${esc(q.title)}</span>${meter(affected,v.analyzed.size)}<small>${affected} / ${v.analyzed.size}명</small>${icon('right',15)}</button>`).join('')}</div>`:''}
     ${screenNotes(s,notes,rows,picked,control<0?examples:[])}
-    </article></div>${actionsChart(s,r)}${secondClicks(s,f,insights)}${screenComparison(s,r,f,index)}${frictionHeatmap(f,insights,index)}`;
+    </article></div>${screenComparison(s,f,index,screenStats,findings)}${frictionHeatmap(f,insights,index)}${taskResults(r)}${secondClicks(s,f,insights)}${actionsChart(s,r)}`;
 }
 
 type Comparison=ReturnType<typeof analyzeGroups> & {key:string};
@@ -410,7 +433,7 @@ function individualReactions(s:Study,r:UXReview,f:Feedback){
 function outcomeSummary(members:{result:Study['results'][number]|undefined}[]){
   if(!members.length)return '';
   const parts=[['complete','목표 도달','#0a9c82'],['explored','탐색 마침','#167fa2'],['limited','실행 제약','#9061bf'],['system','시스템 종료','#566dea'],['drop','자발적 이탈','#ee7747'],['pending','기록 없음','#bbc4d3']] as const;
-  const data=parts.map(([key,label,color])=>({key,label,color,n:members.filter(m=>outcome(m.result)===key).length})).filter(d=>d.n||!['explored','limited'].includes(d.key));
+  const data=parts.map(([key,label,color])=>({key,label,color,n:members.filter(m=>outcome(m.result)===key).length})).filter(d=>d.n);
   return `<div class="outcome-summary" role="group" aria-label="종료 유형별 인원">
     <div class="end-bar" aria-hidden="true">${data.map(d=>d.n?`<i style="flex:${d.n};background:${d.color}"></i>`:'').join('')}</div>
     ${data.map(d=>`<span data-outcome="${d.key}"><i style="background:${d.color}"></i>${d.label} <b>${d.n}명</b></span>`).join('')}
@@ -440,14 +463,14 @@ export function personaDetail(s:Study,r:UXReview,f:Feedback){
         <small>${person?.attributes.profile.age?esc(person.attributes.profile.age)+'세':''}</small><span>${esc(job||'—')}${act?` · 행동 ${act.events.length}회`:''}</span></div></th>
       <td class="feedback negative">${act?reactionsFor(id,'issue'):'기록 없음'}</td>
       <td class="feedback positive">${act?reactionsFor(id,'good'):'기록 없음'}</td>
-      <td class="ending"><span class="${drop?'drop':complete?'complete':'normal'}">${esc(state)}</span>${last?`<b>${visitName(f,last)}</b>`:''}${drop?`<small>${esc(dropLabel(reason))}</small>`:result?.act?.end.reason?`<small>${esc(result.act.end.reason)}</small>`:''}${act?.end.task_progress?`<small>${esc(act.end.task_progress)}</small>`:''}</td>
+      <td class="ending" title="${esc([act?.end.reason,act?.end.task_progress].filter(Boolean).join(' · '))}"><span class="${drop?'drop':complete?'complete':'normal'}">${esc(state)}</span>${drop?`<small>${last?visitName(f,last)+' · ':''}${esc(dropLabel(reason))}</small>`:''}${act?.end.reason||act?.end.task_progress?`<span class="sr-only">${esc(act.end.reason)} ${esc(act.end.task_progress)}</span>`:''}</td>
       <td>${interviewLink(s,id,label)}</td>
     </tr>`;
   }).join('');
 
   return title+personaComparison(s,r,f)+`<div class="headline matrix-title"><h3>개인별 탐색 결과</h3>
     <div class="reading-mode" role="group" aria-label="대표 반응 표시"><button type="button" data-reading="summary" aria-pressed="true">요약</button><button type="button" data-reading="original" aria-pressed="false">관찰 원문</button></div></div>
-    <div class="matrix"><table aria-label="개인별 탐색 결과"><thead><tr><th>페르소나</th><th class="negative">대표 불편</th><th class="positive">대표 긍정</th><th>종료 결과</th><th>1대1 인터뷰</th></tr></thead>
+    <div class="matrix"><table aria-label="개인별 탐색 결과"><thead><tr><th>페르소나</th><th class="negative">불편했던 점</th><th class="positive">좋았던 점</th><th>종료 결과</th><th>1대1 인터뷰</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    ${hint('대표 반응은 한 사람당 불편과 긍정 각 한 건이에요. 이탈 사유는 종료 기록을 기준으로 해요.')}${journeyAnalysis(s,r,f)}`;
+    ${hint('대표 반응은 한 사람당 불편과 긍정 각 한 건이에요. 이탈 사유는 종료 기록을 기준으로 해요.')}${featureMatrix(s,r)}${journeyAnalysis(s,r,f)}`;
 }

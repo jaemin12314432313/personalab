@@ -16,6 +16,20 @@ const distributionOrder = [
 const orderedTraits = [...audienceTraits].sort((a, b) => distributionOrder.indexOf(a.key) - distributionOrder.indexOf(b.key));
 
 export function audienceTraitDistributionMarkup(people: readonly Persona['attributes'][], total: number) {
+  const ages = new Map<number,number>();
+  for(const p of people){
+    const bucket=Math.floor(p.profile.age/10)*10;
+    if(Number.isFinite(bucket))ages.set(bucket,(ages.get(bucket)||0)+1);
+  }
+  const ageCounts=Array.from(ages).sort(([a],[b])=>a-b);
+  const unknown=total-ageCounts.reduce((sum,[,n])=>sum+n,0);
+  if(unknown>0)ageCounts.push([-1,unknown]);
+  const ageRow=`<div class="ab-distribution-row studio-age" role="row">
+    <strong role="rowheader">연령대</strong>
+    <div class="ab-distribution-summary" role="cell">
+      <div class="ab-distribution-track" aria-hidden="true">${ageCounts.map(([,n],i)=>`<i data-grade="${1+i%5}" style="--segment-size:${n}"></i>`).join('')}</div>
+      <ul class="ab-distribution-breakdown">${ageCounts.map(([age,n],i)=>`<li data-grade="${1+i%5}">${age<0?'미등록':age+'대'} <strong>${n}명</strong></li>`).join('')}</ul>
+    </div></div>`;
   const rows = orderedTraits.map(scale => {
     const grades = scale.values.map((value, index) => ({
       label: traitValueLabel(scale, value),
@@ -33,7 +47,7 @@ export function audienceTraitDistributionMarkup(people: readonly Persona['attrib
     const segments = responses.map(({count, column}) =>
       `<i data-grade="${column}" style="--segment-size:${count}"></i>`).join('');
     const breakdown = responses.map(({label, count, column}) =>
-      `<li data-grade="${column}">${label} <strong>${percent.format(count / total)}</strong>${column === 'missing' ? ` <small>(${count}명)</small>` : ''}</li>`).join('');
+      `<li data-grade="${column}">${label} <strong>${count}명</strong><small class="sr-only"> (${percent.format(count / total)})</small></li>`).join('');
 
     return `<div class="ab-distribution-row" role="row" data-trait-distribution="${scale.key}">
       <div class="ab-distribution-metric" role="rowheader">
@@ -55,8 +69,8 @@ export function audienceTraitDistributionMarkup(people: readonly Persona['attrib
   const legend = levels.map((label, index) => `<li data-grade="${index + 1}">${label}</li>`).join('');
   return `<div class="ab-distribution-scroll" tabindex="0" role="region" aria-label="참여자 분포 표">
     <div class="ab-trait-distribution" role="table" aria-label="테스트 참여자의 특성별 분포">
-      <div class="ab-distribution-row ab-distribution-header" role="row"><span role="columnheader">지표 및 특성</span>${header}<div class="ab-distribution-header-total" role="columnheader"><strong>전체 응답 분포</strong><small>${total}명 기준</small></div></div>
-      ${rows}
+      <div class="ab-distribution-row ab-distribution-header" role="row"><span role="columnheader">참여자 특성</span>${header}<div class="ab-distribution-header-total" role="columnheader"><strong>인원 분포</strong><strong>항목별 인원</strong></div></div>
+      ${ageRow}${rows}
     </div>
   </div>
   <div class="ab-distribution-legend">

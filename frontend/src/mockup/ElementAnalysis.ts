@@ -9,6 +9,7 @@ export type ControlRow={
   other:number;friction:Set<number>;positive:Set<number>;sample?:Sample;action?:Sample;
 };
 export type ControlStats=ReturnType<typeof controlStats>;
+export const activeRow=(row:ControlRow)=>row.used.size>0||row.friction.size>0||row.positive.size>0;
 
 // DOM id는 장면별로 재사용된다. 같은 사람·화면·행동 직전의 캡처 안에서만 id로 연결한다.
 const ref=(id:number,screen:string,turn:number)=>JSON.stringify([id,screen,turn]);
@@ -81,7 +82,7 @@ export function controlStats(s:Study,feedback:Feedback,visit:Visit){
     const count=clicks.reduce((a,b)=>a+b,0);
     const unused=row.seen.size?[...row.seen].filter(id=>!row.used.has(id)).length:null;
     return {...row,count,unused,repeated:clicks.filter(n=>n>1).length,actions:count+row.inputs+row.other};
-  }).sort((a,b)=>b.used.size-a.used.size||b.actions-a.actions||b.friction.size-a.friction.size);
+  }).sort((a,b)=>b.used.size-a.used.size||b.actions-a.actions||b.friction.size-a.friction.size||b.positive.size-a.positive.size);
   return {data,repeats,unlinked,unmatched,used:data.filter(row=>row.used.size).length,
     reactions:feedback.rows.some(n=>n.page===visit.id&&n.element&&rows.has(nameOf(n.element)))};
 }

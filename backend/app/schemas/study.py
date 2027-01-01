@@ -19,6 +19,7 @@ class StudyOut(BaseModel):
     id: int
     name: str
     status: str
+    saved_sample: str = ""
     root_study_id: int | None = None
     revision: int = 1
     product_id: str = ""

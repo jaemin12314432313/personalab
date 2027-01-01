@@ -180,3 +180,5 @@
   #v-product :is(#sourceWeb, #sourceFigma) > div { display: flex; flex-wrap: wrap; }
   #v-product :is(#sourceUrl, #sourceFigmaUrl) { flex: 1 1 190px; }
 }
+
+/* 초안과 분리한 마켓로그 체험 */

@@ -128,6 +128,7 @@ async def test_final_check_uses_only_audited_evidence(monkeypatch, stage):
         (runner.workflow_repo, "annotations", {}),
         (runner.workflow_repo, "observed_screens_meta", list(SCREENS.values())),
         (runner.workflow_repo, "review_images", {}),
+        (runner.workflow_repo, "audit_frames", {}),
     ]:
         monkeypatch.setattr(obj, name, AsyncMock(return_value=ret))
     monkeypatch.setattr(runner, "build_results", lambda *_: [])

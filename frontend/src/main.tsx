@@ -19,8 +19,20 @@ import "./mockup/source-review-layout.css";
 import "./mockup/audience-definition-layout.css";
 import "./mockup/scope-layout.css";
 import "./mockup/global-font.css";
+import "./mockup/studio-design.css";
+import "./mockup/studio-results.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Root element not found");
-mountMockup(root);
+if (new URLSearchParams(location.search).get("sample") === "marketlog") {
+  void import("./mockup/MarketLogSample").then(({loadMarketLogSample})=>loadMarketLogSample())
+    .then(recording=>mountMockup(root,recording))
+    .catch(error=>{
+      console.error(error);
+      root.innerHTML='<p role="alert">샘플을 열 수 없어요. <button>다시 불러오기</button></p>';
+      root.querySelector('button')!.onclick=()=>location.reload();
+    });
+} else {
+  mountMockup(root);
+}
 
